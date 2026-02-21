@@ -1,0 +1,98 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.backends._legacy:_Backend"
+
+[project]
+name = "sovereign-titan"
+version = "100.0.0"
+description = "Sovereign Titan - Unified Autonomous Operating System"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+authors = [
+    { name = "Sovereign Titan Team" },
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+]
+
+# Zero hard dependencies - everything is optional with graceful degradation
+dependencies = []
+
+[project.optional-dependencies]
+core = [
+    "numpy>=1.24",
+    "scipy>=1.10",
+]
+gpu = [
+    "torch>=2.0",
+]
+llm = [
+    "openai>=1.0",
+    "anthropic>=0.18",
+    "tiktoken>=0.5",
+    "transformers>=4.30",
+]
+api = [
+    "fastapi>=0.100",
+    "uvicorn>=0.23",
+    "pydantic>=2.0",
+]
+memory = [
+    "chromadb>=0.4",
+]
+web = [
+    "requests>=2.31",
+    "beautifulsoup4>=4.12",
+    "aiohttp>=3.8",
+]
+vision = [
+    "Pillow>=10.0",
+    "pytesseract>=0.3",
+]
+desktop = [
+    "pyautogui>=0.9",
+    "pyperclip>=1.8",
+]
+voice = [
+    "openai-whisper>=20230918",
+    "sounddevice>=0.4",
+    "soundfile>=0.12",
+]
+observability = [
+    "prometheus-client>=0.17",
+]
+verification = [
+    "z3-solver>=4.12",
+    "sympy>=1.12",
+]
+plugins = [
+    "watchdog>=3.0",
+]
+database = [
+    "aiosqlite>=0.19",
+    "asyncpg>=0.28",
+    "motor>=3.3",
+]
+email = [
+    "aiosmtplib>=2.0",
+]
+all = [
+    "sovereign-titan[core,gpu,llm,api,memory,web,vision,desktop,voice,observability,verification,plugins,database,email]",
+]
+
+[project.scripts]
+sovereign-titan = "sovereign_titan.cli.entry:main"
+
+[tool.setuptools.packages.find]
+include = ["sovereign_titan*"]
+
+[tool.setuptools.package-data]
+sovereign_titan = ["py.typed"]
+"sovereign_titan.web_ui" = ["dashboard.html"]

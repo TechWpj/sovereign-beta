@@ -1,0 +1,318 @@
+"""CLI entry point for Sovereign Titan."""
+from __future__ import annotations
+
+import asyncio
+import json
+import sys
+from typing import Any, Dict, Optional
+
+# FastAPI availability check
+try:
+    from fastapi import FastAPI  # noqa: F401
+    FASTAPI_AVAILABLE = True
+except ImportError:
+    FASTAPI_AVAILABLE = False
+
+
+def create_enhanced_titan(config: Optional[Dict] = None):
+    """
+    Create an enhanced Sovereign Titan instance with ALL capabilities.
+
+    Includes:
+    - Tool registry with ReAct agent
+    - Vector memory store with RAG pipeline
+    - Multi-agent orchestration system
+    - Vision engine for multimodal
+    - Observability stack (metrics, logging, health)
+    - Plugin manager
+    - Autonomous task runner
+    - Document ingestion pipeline
+    - Voice interface
+    - Computer use (desktop + browser)
+    - MCP client support
+    - Speculative decoding (when enabled)
+    - Web UI dashboard
+    - API server
+    """
+    from sovereign_titan.kernel.v101 import SovereignTitanV101Unified
+    from sovereign_titan.tools.registry import ToolRegistry
+    from sovereign_titan.tools.rag_tool import RAGQueryTool
+    from sovereign_titan.memory.vector_store import VectorMemoryStore
+    from sovereign_titan.memory.conversation import ConversationMemory
+    from sovereign_titan.memory.rag import RAGPipeline
+    from sovereign_titan.agents.react import ReActAgent
+    from sovereign_titan.agents.orchestrator import AgentOrchestrator
+    from sovereign_titan.vision.engine import VisionEngine
+    from sovereign_titan.observability.stack import ObservabilityStack
+    from sovereign_titan.plugins.manager import PluginManager
+    from sovereign_titan.autonomous.runner import AutonomousRunner
+    from sovereign_titan.documents.pipeline import DocumentIngestionPipeline
+    from sovereign_titan.voice.interface import VoiceInterface
+    from sovereign_titan.computer_use.interface import ComputerUseInterface
+    from sovereign_titan.mcp.manager import MCPManager
+    from sovereign_titan.api.server import TitanAPIServer
+    from sovereign_titan.web_ui.server import WebUIServer
+    from sovereign_titan.knowledge.graph import KnowledgeGraph
+    from sovereign_titan.workflows.engine import WorkflowEngine
+    from sovereign_titan.database.manager import DatabaseManager
+    from sovereign_titan.finetuning.pipeline import FineTuningPipeline
+    from sovereign_titan.email_calendar.assistant import EmailCalendarAssistant
+    from sovereign_titan.routing.router import ModelRouter
+    from sovereign_titan.image_gen.generator import ImageGenerator
+    from sovereign_titan.self_improvement.engine import SelfImprovementEngine
+
+    titan = SovereignTitanV101Unified(config)
+
+    # Core components
+    titan.vector_store = VectorMemoryStore()
+    titan.tool_registry = ToolRegistry()
+    titan.conversation_memory = ConversationMemory(titan.vector_store)
+
+    # Wire up RAG tool
+    rag_tool = titan.tool_registry.get("memory_search")
+    if rag_tool and isinstance(rag_tool, RAGQueryTool):
+        rag_tool.set_memory_store(titan.vector_store)
+
+    # Vision engine
+    titan.vision = VisionEngine(
+        titan.cognitive_core.model_nexus if titan.cognitive_core else None
+    )
+
+    # Agents and orchestration
+    if titan.cognitive_core and hasattr(titan.cognitive_core, 'model_nexus'):
+        model = titan.cognitive_core.model_nexus
+
+        titan.react_agent = ReActAgent(model, titan.tool_registry)
+        titan.rag_pipeline = RAGPipeline(model, titan.vector_store)
+        titan.orchestrator = AgentOrchestrator(model, titan.tool_registry)
+        titan.autonomous_runner = AutonomousRunner(model, titan.tool_registry, titan.orchestrator)
+
+    # Document ingestion
+    titan.ingestion = DocumentIngestionPipeline(titan.vector_store)
+
+    # Voice interface
+    titan.voice = VoiceInterface()
+
+    # Computer use
+    titan.computer = ComputerUseInterface(titan.vision)
+
+    # MCP manager
+    titan.mcp = MCPManager()
+
+    # Observability
+    titan.observability = ObservabilityStack("sovereign_titan")
+
+    titan.observability.health.register(
+        "cognitive_core",
+        lambda: titan.cognitive_core is not None
+    )
+    titan.observability.health.register(
+        "vector_store",
+        lambda: titan.vector_store is not None
+    )
+    titan.observability.health.register(
+        "tools",
+        lambda: len(titan.tool_registry.list_tools()) > 0
+    )
+
+    # Plugin manager
+    titan.plugins = PluginManager()
+
+    # API server
+    titan.api_server = TitanAPIServer(titan)
+
+    # Web UI
+    if FASTAPI_AVAILABLE and titan.api_server.app:
+        titan.web_ui = WebUIServer(titan.api_server)
+        titan.web_ui.register_routes(titan.api_server.app)
+
+    # Knowledge Graph
+    titan.knowledge_graph = KnowledgeGraph()
+
+    # Workflow Engine
+    titan.workflows = WorkflowEngine(titan)
+
+    # Database Manager
+    if titan.cognitive_core:
+        titan.database = DatabaseManager(titan.cognitive_core.model_nexus)
+    else:
+        titan.database = DatabaseManager()
+
+    # Fine-tuning Pipeline
+    titan.finetuning = FineTuningPipeline()
+
+    # Email/Calendar Assistant
+    if titan.cognitive_core:
+        titan.assistant = EmailCalendarAssistant(titan.cognitive_core.model_nexus)
+    else:
+        titan.assistant = EmailCalendarAssistant()
+
+    # Model Router
+    titan.router = ModelRouter()
+
+    # Image Generator
+    titan.image_gen = ImageGenerator()
+
+    # Self-Improvement Engine
+    titan.self_improve = SelfImprovementEngine(
+        titan.cognitive_core.model_nexus if titan.cognitive_core else None,
+        titan.vector_store
+    )
+
+    return titan
+
+
+def main() -> int:
+    """Main CLI entry point."""
+    from sovereign_titan.cli.banners import print_banner
+    from sovereign_titan.cli.shell import enhanced_interactive_shell
+
+    args = sys.argv[1:]
+    admin_key = None
+    single_query = None
+    api_mode = False
+    api_port = 8000
+    voice_mode = False
+    ingest_path = None
+
+    i = 0
+    while i < len(args):
+        if args[i] == '--admin-key' and i + 1 < len(args):
+            admin_key = args[i + 1]
+            i += 2
+        elif args[i] == '--demo':
+            admin_key = "demo-key-2024"
+            i += 1
+        elif args[i] == '--api':
+            api_mode = True
+            i += 1
+        elif args[i] == '--port' and i + 1 < len(args):
+            api_port = int(args[i + 1])
+            i += 2
+        elif args[i] == '--voice':
+            voice_mode = True
+            i += 1
+        elif args[i] == '--ingest' and i + 1 < len(args):
+            ingest_path = args[i + 1]
+            i += 2
+        elif args[i] in ['--help', '-h']:
+            help_text = """
+==============================================================================
+  SOVEREIGN TITAN v101 - UNIFIED AUTONOMOUS OPERATING SYSTEM
+==============================================================================
+
+Usage:
+  sovereign-titan [options] [query]
+
+Options:
+  --admin-key KEY    Set admin authentication key
+  --demo             Use demo mode with example key
+  --api              Start REST API server with Web UI
+  --port PORT        API server port (default: 8000)
+  --voice            Start voice conversation mode
+  --ingest PATH      Ingest documents from directory into memory
+  --help, -h         Show this help
+
+Examples:
+  sovereign-titan                        # Interactive mode
+  sovereign-titan --api                  # API server + Web UI
+  sovereign-titan --api --port 3000      # Custom port
+  sovereign-titan --voice                # Voice mode
+  sovereign-titan --ingest ./docs        # Ingest documents
+  sovereign-titan "your question"        # Single query
+"""
+            print(help_text)
+            return 0
+        elif not args[i].startswith('--'):
+            single_query = ' '.join(args[i:])
+            break
+        else:
+            i += 1
+
+    # Create enhanced titan with all capabilities
+    titan = create_enhanced_titan()
+
+    # Print deployment info
+    print_banner("unified")
+    status = titan.get_status()
+    print(f"[DEPLOY] Version: {status['version']}")
+    print(f"[DEPLOY] Core Components: {sum(status['components'].values())}/4 active")
+    print(f"[DEPLOY] Tools: {len(titan.tool_registry.list_tools())} registered")
+    print(f"[DEPLOY] Agents: {len(titan.orchestrator.agents) if hasattr(titan, 'orchestrator') and titan.orchestrator else 0}")
+    print(f"[DEPLOY] Vector Memory: {'ChromaDB' if titan.vector_store.get_stats()['chromadb_available'] else 'In-Memory'}")
+    print(f"[DEPLOY] Vision: {'Available' if titan.vision.ocr_available else 'Limited'}")
+    print(f"[DEPLOY] Voice: {'Available' if titan.voice.available else 'Unavailable'}")
+    print(f"[DEPLOY] Computer Use: Desktop={'Yes' if titan.computer.desktop.available else 'No'}, Browser={'Yes' if titan.computer.browser.available else 'No'}")
+    print(f"[DEPLOY] API Server: {'Ready' if FASTAPI_AVAILABLE else 'Unavailable'}")
+
+    if 'training' in status:
+        print(f"[DEPLOY] Training: {status['training'].get('loaded_count', 0)} examples")
+
+    # Handle document ingestion
+    if ingest_path:
+        print(f"\n[INGEST] Ingesting documents from: {ingest_path}")
+        result = titan.ingestion.ingest_directory(
+            ingest_path,
+            progress_callback=lambda p: print(f"  [{p['current']}/{p['total']}] {p['file']}")
+        )
+        print(f"[INGEST] Complete: {result['files_processed']} files, {result['total_chunks']} chunks")
+        if not api_mode and not single_query and not voice_mode:
+            return 0
+
+    # Authenticate
+    if admin_key:
+        titan.authenticate(admin_key)
+    else:
+        print("\n[AUTH] Enter admin key (or press Enter for demo):")
+        try:
+            key = input("Admin Key: ").strip()
+            titan.authenticate(key if key else "demo-key-2024")
+        except Exception:
+            titan.authenticate("demo-key-2024")
+
+    # Handle modes
+    if api_mode:
+        if not FASTAPI_AVAILABLE:
+            print("\n[ERROR] FastAPI not available. Install with: pip install fastapi uvicorn")
+            return 1
+
+        print(f"\n[API] Starting server on port {api_port}...")
+        print(f"[API] Web UI: http://localhost:{api_port}/")
+        print(f"[API] OpenAI Endpoint: http://localhost:{api_port}/v1/chat/completions")
+        print(f"[API] API Docs: http://localhost:{api_port}/docs")
+        titan.api_server.run(port=api_port)
+
+    elif voice_mode:
+        if not titan.voice.available:
+            print("\n[ERROR] Voice not available. Install: pip install openai-whisper sounddevice soundfile")
+            return 1
+
+        print("\n[VOICE] Starting voice conversation mode...")
+        print("[VOICE] Speak after the prompt. Say 'goodbye' to exit.")
+
+        def process_voice(text):
+            result = titan.process(text)
+            return result.get('response', 'I could not process that.')
+
+        asyncio.run(titan.voice.conversation_loop(process_voice))
+
+    elif single_query:
+        if titan.react_agent and any(kw in single_query.lower() for kw in ['search', 'find', 'calculate', 'run', 'execute', 'fetch', 'read']):
+            print("\n[Using ReAct Agent with Tools]\n")
+            result = titan.react_agent.run(single_query)
+            print(f"Answer: {result['answer']}")
+            print(f"\nTools used: {[t['tool'] for t in result['tools_used']]}")
+        else:
+            result = titan.process(single_query)
+            print(f"\n{result.get('response', 'No response')}")
+
+    else:
+        # Interactive mode with all features
+        with titan:
+            enhanced_interactive_shell(titan)
+
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

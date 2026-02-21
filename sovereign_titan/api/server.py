@@ -1,0 +1,425 @@
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import time
+import uuid
+from typing import TYPE_CHECKING, Any, Dict, List, Optional
+
+# FastAPI (optional)
+try:
+    from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+    from fastapi.middleware.cors import CORSMiddleware
+    from fastapi.responses import StreamingResponse
+    from pydantic import BaseModel, Field
+    import uvicorn
+    FASTAPI_AVAILABLE = True
+except ImportError:
+    FASTAPI_AVAILABLE = False
+    FastAPI = None  # type: ignore[assignment,misc]
+    uvicorn = None  # type: ignore[assignment]
+
+from sovereign_titan.tools.registry import ToolRegistry
+from sovereign_titan.tools.rag_tool import RAGQueryTool
+from sovereign_titan.memory.vector_store import VectorMemoryStore
+from sovereign_titan.memory.conversation import ConversationMemory
+from sovereign_titan.memory.rag import RAGPipeline
+from sovereign_titan.agents.react import ReActAgent
+
+if TYPE_CHECKING:
+    from sovereign_titan.kernel.v101 import SovereignTitanV101Unified
+
+
+# Pydantic models for API (only defined if FastAPI available)
+if FASTAPI_AVAILABLE:
+    class ChatMessage(BaseModel):
+        role: str
+        content: str
+
+    class ChatCompletionRequest(BaseModel):
+        model: str = "sovereign-titan"
+        messages: List[ChatMessage]
+        temperature: float = 0.7
+        max_tokens: int = 2048
+        stream: bool = False
+        tools: Optional[List[Dict]] = None
+
+    class ChatCompletionChoice(BaseModel):
+        index: int
+        message: ChatMessage
+        finish_reason: str
+
+    class Usage(BaseModel):
+        prompt_tokens: int
+        completion_tokens: int
+        total_tokens: int
+
+    class ChatCompletionResponse(BaseModel):
+        id: str
+        object: str = "chat.completion"
+        created: int
+        model: str
+        choices: List[ChatCompletionChoice]
+        usage: Usage
+
+    class MemoryAddRequest(BaseModel):
+        text: str
+        metadata: Dict[str, Any] = {}
+        collection: str = "default"
+
+    class MemorySearchRequest(BaseModel):
+        query: str
+        n_results: int = 5
+        collection: str = "default"
+
+    class ToolExecuteRequest(BaseModel):
+        tool: str
+        parameters: Dict[str, Any] = {}
+
+
+class TitanAPIServer:
+    """
+    REST API Server for Sovereign Titan.
+
+    Provides:
+    - OpenAI-compatible chat completions endpoint
+    - Streaming responses via SSE
+    - Memory/RAG endpoints
+    - Tool execution endpoints
+    - WebSocket for real-time chat
+    """
+
+    def __init__(self, titan: SovereignTitanV101Unified):
+        self.titan = titan
+        self.logger = logging.getLogger("TitanAPI")
+
+        # Components
+        self.vector_store: Optional[VectorMemoryStore] = None
+        self.tool_registry: Optional[ToolRegistry] = None
+        self.react_agent: Optional[ReActAgent] = None
+        self.rag_pipeline: Optional[RAGPipeline] = None
+        self.conversation_memory: Optional[ConversationMemory] = None
+
+        self._initialize_components()
+
+        self.app = self._create_app() if FASTAPI_AVAILABLE else None
+
+        self._stats = {
+            "requests": 0,
+            "errors": 0,
+            "start_time": time.time()
+        }
+
+    def _initialize_components(self):
+        """Initialize API components."""
+        self.vector_store = VectorMemoryStore()
+        self.logger.info("Vector memory initialized")
+
+        self.tool_registry = ToolRegistry()
+
+        rag_tool = self.tool_registry.get("memory_search")
+        if rag_tool and isinstance(rag_tool, RAGQueryTool):
+            rag_tool.set_memory_store(self.vector_store)
+
+        self.logger.info(f"Tools registered: {self.tool_registry.list_tools()}")
+
+        if self.titan.cognitive_core and hasattr(self.titan.cognitive_core, 'model_nexus'):
+            self.react_agent = ReActAgent(
+                self.titan.cognitive_core.model_nexus,
+                self.tool_registry
+            )
+            self.logger.info("ReAct agent initialized")
+
+        if self.titan.cognitive_core and hasattr(self.titan.cognitive_core, 'model_nexus'):
+            self.rag_pipeline = RAGPipeline(
+                self.titan.cognitive_core.model_nexus,
+                self.vector_store
+            )
+            self.logger.info("RAG pipeline initialized")
+
+        self.conversation_memory = ConversationMemory(self.vector_store)
+        self.logger.info("Conversation memory initialized")
+
+    def _create_app(self) -> FastAPI:
+        """Create and configure the FastAPI application."""
+        app = FastAPI(
+            title="Sovereign Titan API",
+            description="Enterprise AI Operating System API - OpenAI Compatible",
+            version="101.0.0"
+        )
+
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=["*"],
+            allow_credentials=True,
+            allow_methods=["*"],
+            allow_headers=["*"],
+        )
+
+        self._register_routes(app)
+
+        return app
+
+    def _register_routes(self, app: FastAPI):
+        """Register API routes."""
+
+        @app.get("/")
+        async def root():
+            return {
+                "name": "Sovereign Titan API",
+                "version": "101.0.0",
+                "status": "operational",
+                "endpoints": {
+                    "chat": "/v1/chat/completions",
+                    "models": "/v1/models",
+                    "memory": "/v1/memory",
+                    "tools": "/v1/tools",
+                    "health": "/health"
+                }
+            }
+
+        @app.get("/health")
+        async def health():
+            return {
+                "status": "healthy",
+                "uptime": time.time() - self._stats["start_time"],
+                "requests": self._stats["requests"],
+                "errors": self._stats["errors"]
+            }
+
+        @app.get("/v1/models")
+        async def list_models():
+            return {
+                "object": "list",
+                "data": [
+                    {
+                        "id": "sovereign-titan",
+                        "object": "model",
+                        "created": int(time.time()),
+                        "owned_by": "sovereign-titan"
+                    },
+                    {
+                        "id": "sovereign-titan-agent",
+                        "object": "model",
+                        "created": int(time.time()),
+                        "owned_by": "sovereign-titan"
+                    }
+                ]
+            }
+
+        @app.post("/v1/chat/completions")
+        async def chat_completions(request: ChatCompletionRequest):
+            self._stats["requests"] += 1
+
+            try:
+                system_prompt = None
+                user_messages = []
+
+                for msg in request.messages:
+                    if msg.role == "system":
+                        system_prompt = msg.content
+                    else:
+                        user_messages.append({"role": msg.role, "content": msg.content})
+
+                last_user_msg = ""
+                for msg in reversed(request.messages):
+                    if msg.role == "user":
+                        last_user_msg = msg.content
+                        break
+
+                if self.conversation_memory:
+                    self.conversation_memory.add_turn("user", last_user_msg)
+
+                use_agent = request.tools is not None or request.model == "sovereign-titan-agent"
+
+                if use_agent and self.react_agent:
+                    result = self.react_agent.run(last_user_msg)
+                    response_text = result["answer"]
+                else:
+                    if self.titan.cognitive_core:
+                        result = self.titan.process(last_user_msg)
+                        response_text = result.get("response", "")
+                    else:
+                        response_text = "Cognitive core not available"
+
+                if self.conversation_memory:
+                    self.conversation_memory.add_turn("assistant", response_text)
+
+                completion_id = f"chatcmpl-{uuid.uuid4().hex[:8]}"
+
+                if request.stream:
+                    return StreamingResponse(
+                        self._stream_response(response_text, completion_id, request.model),
+                        media_type="text/event-stream"
+                    )
+
+                return ChatCompletionResponse(
+                    id=completion_id,
+                    created=int(time.time()),
+                    model=request.model,
+                    choices=[
+                        ChatCompletionChoice(
+                            index=0,
+                            message=ChatMessage(role="assistant", content=response_text),
+                            finish_reason="stop"
+                        )
+                    ],
+                    usage=Usage(
+                        prompt_tokens=len(last_user_msg) // 4,
+                        completion_tokens=len(response_text) // 4,
+                        total_tokens=(len(last_user_msg) + len(response_text)) // 4
+                    )
+                )
+
+            except Exception as e:
+                self._stats["errors"] += 1
+                self.logger.error(f"Chat completion error: {e}")
+                raise HTTPException(status_code=500, detail=str(e))
+
+        @app.post("/v1/memory/add")
+        async def memory_add(request: MemoryAddRequest):
+            if not self.vector_store:
+                raise HTTPException(status_code=503, detail="Memory store not available")
+
+            doc_id = self.vector_store.add(
+                text=request.text,
+                metadata=request.metadata,
+                collection=request.collection
+            )
+
+            return {"success": True, "id": doc_id}
+
+        @app.post("/v1/memory/search")
+        async def memory_search(request: MemorySearchRequest):
+            if not self.vector_store:
+                raise HTTPException(status_code=503, detail="Memory store not available")
+
+            results = self.vector_store.search(
+                query=request.query,
+                n_results=request.n_results,
+                collection=request.collection
+            )
+
+            return {"results": results}
+
+        @app.get("/v1/memory/stats")
+        async def memory_stats():
+            if not self.vector_store:
+                raise HTTPException(status_code=503, detail="Memory store not available")
+            return self.vector_store.get_stats()
+
+        @app.get("/v1/tools")
+        async def list_tools():
+            if not self.tool_registry:
+                raise HTTPException(status_code=503, detail="Tool registry not available")
+            return {
+                "tools": self.tool_registry.list_tools(),
+                "schemas": self.tool_registry.get_schemas()
+            }
+
+        @app.post("/v1/tools/execute")
+        async def execute_tool(request: ToolExecuteRequest):
+            if not self.tool_registry:
+                raise HTTPException(status_code=503, detail="Tool registry not available")
+
+            result = self.tool_registry.execute(request.tool, **request.parameters)
+            return result.to_dict()
+
+        @app.get("/v1/tools/stats")
+        async def tool_stats():
+            if not self.tool_registry:
+                raise HTTPException(status_code=503, detail="Tool registry not available")
+            return self.tool_registry.get_stats()
+
+        @app.post("/v1/rag/query")
+        async def rag_query(query: str, n_context: int = 5, collection: str = "knowledge"):
+            if not self.rag_pipeline:
+                raise HTTPException(status_code=503, detail="RAG pipeline not available")
+            return self.rag_pipeline.query(query, n_context, collection)
+
+        @app.post("/v1/agent/run")
+        async def agent_run(task: str, context: Optional[str] = None):
+            if not self.react_agent:
+                raise HTTPException(status_code=503, detail="Agent not available")
+            return self.react_agent.run(task, context)
+
+        @app.websocket("/ws/chat")
+        async def websocket_chat(websocket: WebSocket):
+            await websocket.accept()
+
+            try:
+                while True:
+                    data = await websocket.receive_json()
+                    message = data.get("message", "")
+
+                    if self.titan.cognitive_core:
+                        result = self.titan.process(message)
+                        response = result.get("response", "")
+                    else:
+                        response = "Cognitive core not available"
+
+                    await websocket.send_json({
+                        "type": "response",
+                        "content": response
+                    })
+
+            except WebSocketDisconnect:
+                self.logger.info("WebSocket disconnected")
+            except Exception as e:
+                self.logger.error(f"WebSocket error: {e}")
+                await websocket.close()
+
+    async def _stream_response(self, text: str, completion_id: str, model: str):
+        """Stream response as SSE events."""
+        words = text.split()
+
+        for i, word in enumerate(words):
+            chunk = {
+                "id": completion_id,
+                "object": "chat.completion.chunk",
+                "created": int(time.time()),
+                "model": model,
+                "choices": [{
+                    "index": 0,
+                    "delta": {"content": word + " "},
+                    "finish_reason": None
+                }]
+            }
+
+            yield f"data: {json.dumps(chunk)}\n\n"
+            await asyncio.sleep(0.02)
+
+        final_chunk = {
+            "id": completion_id,
+            "object": "chat.completion.chunk",
+            "created": int(time.time()),
+            "model": model,
+            "choices": [{
+                "index": 0,
+                "delta": {},
+                "finish_reason": "stop"
+            }]
+        }
+
+        yield f"data: {json.dumps(final_chunk)}\n\n"
+        yield "data: [DONE]\n\n"
+
+    def run(self, host: str = "0.0.0.0", port: int = 8000):
+        """Run the API server."""
+        if not FASTAPI_AVAILABLE:
+            self.logger.error("FastAPI not available. Install: pip install fastapi uvicorn")
+            return
+
+        self.logger.info(f"Starting Sovereign Titan API on {host}:{port}")
+        uvicorn.run(self.app, host=host, port=port)
+
+    async def run_async(self, host: str = "0.0.0.0", port: int = 8000):
+        """Run the API server asynchronously."""
+        if not FASTAPI_AVAILABLE:
+            self.logger.error("FastAPI not available")
+            return
+
+        config = uvicorn.Config(self.app, host=host, port=port)
+        server = uvicorn.Server(config)
+        await server.serve()

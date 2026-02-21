@@ -1,0 +1,271 @@
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sovereign Titan v101</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <style>
+        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+        .animate-pulse { animation: pulse 2s infinite; }
+        .scrollbar-thin::-webkit-scrollbar { width: 6px; }
+        .scrollbar-thin::-webkit-scrollbar-track { background: #1f2937; }
+        .scrollbar-thin::-webkit-scrollbar-thumb { background: #4b5563; border-radius: 3px; }
+    </style>
+</head>
+<body class="bg-gray-900 text-white">
+    <div id="root"></div>
+    <script type="text/babel">
+        const { useState, useEffect, useRef } = React;
+        
+        // API client
+        const api = {
+            baseUrl: window.location.origin,
+            
+            async chat(message, useAgent = false) {
+                const response = await fetch(`${this.baseUrl}/v1/chat/completions`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        model: useAgent ? 'sovereign-titan-agent' : 'sovereign-titan',
+                        messages: [{ role: 'user', content: message }]
+                    })
+                });
+                return response.json();
+            },
+            
+            async getHealth() {
+                const response = await fetch(`${this.baseUrl}/health`);
+                return response.json();
+            },
+            
+            async getTools() {
+                const response = await fetch(`${this.baseUrl}/v1/tools`);
+                return response.json();
+            },
+            
+            async searchMemory(query) {
+                const response = await fetch(`${this.baseUrl}/v1/memory/search`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ query, n_results: 5 })
+                });
+                return response.json();
+            }
+        };
+        
+        // Chat message component
+        function ChatMessage({ message, isUser }) {
+            return (
+                <div className={`flex ${isUser ? 'justify-end' : 'justify-start'} mb-4`}>
+                    <div className={`max-w-3xl px-4 py-3 rounded-lg ${
+                        isUser 
+                            ? 'bg-blue-600 text-white' 
+                            : 'bg-gray-700 text-gray-100'
+                    }`}>
+                        <pre className="whitespace-pre-wrap font-sans text-sm">{message}</pre>
+                    </div>
+                </div>
+            );
+        }
+        
+        // Main App
+        function App() {
+            const [messages, setMessages] = useState([]);
+            const [input, setInput] = useState('');
+            const [loading, setLoading] = useState(false);
+            const [useAgent, setUseAgent] = useState(false);
+            const [health, setHealth] = useState(null);
+            const [tools, setTools] = useState([]);
+            const [activeTab, setActiveTab] = useState('chat');
+            const messagesEndRef = useRef(null);
+            
+            useEffect(() => {
+                // Fetch initial data
+                api.getHealth().then(setHealth);
+                api.getTools().then(data => setTools(data.tools || []));
+                
+                // Refresh health every 30s
+                const interval = setInterval(() => {
+                    api.getHealth().then(setHealth);
+                }, 30000);
+                
+                return () => clearInterval(interval);
+            }, []);
+            
+            useEffect(() => {
+                messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+            }, [messages]);
+            
+            const sendMessage = async () => {
+                if (!input.trim()) return;
+                
+                const userMessage = input;
+                setInput('');
+                setMessages(prev => [...prev, { text: userMessage, isUser: true }]);
+                setLoading(true);
+                
+                try {
+                    const response = await api.chat(userMessage, useAgent);
+                    const assistantMessage = response.choices?.[0]?.message?.content || 'No response';
+                    setMessages(prev => [...prev, { text: assistantMessage, isUser: false }]);
+                } catch (error) {
+                    setMessages(prev => [...prev, { text: `Error: ${error.message}`, isUser: false }]);
+                }
+                
+                setLoading(false);
+            };
+            
+            const handleKeyPress = (e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    sendMessage();
+                }
+            };
+            
+            return (
+                <div className="min-h-screen flex flex-col">
+                    {/* Header */}
+                    <header className="bg-gray-800 border-b border-gray-700 px-6 py-4">
+                        <div className="flex items-center justify-between">
+                            <div className="flex items-center space-x-4">
+                                <h1 className="text-2xl font-bold bg-gradient-to-r from-blue-400 to-purple-500 bg-clip-text text-transparent">
+                                    SOVEREIGN TITAN
+                                </h1>
+                                <span className="text-xs bg-gray-700 px-2 py-1 rounded">v101</span>
+                            </div>
+                            <div className="flex items-center space-x-4">
+                                {health && (
+                                    <div className="flex items-center space-x-2">
+                                        <div className={`w-2 h-2 rounded-full ${health.status === 'healthy' ? 'bg-green-500' : 'bg-red-500'}`}></div>
+                                        <span className="text-sm text-gray-400">{health.status}</span>
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+                        
+                        {/* Tabs */}
+                        <div className="flex space-x-4 mt-4">
+                            {['chat', 'tools', 'memory', 'agents'].map(tab => (
+                                <button
+                                    key={tab}
+                                    onClick={() => setActiveTab(tab)}
+                                    className={`px-4 py-2 rounded-lg capitalize ${
+                                        activeTab === tab 
+                                            ? 'bg-blue-600 text-white' 
+                                            : 'bg-gray-700 text-gray-300 hover:bg-gray-600'
+                                    }`}
+                                >
+                                    {tab}
+                                </button>
+                            ))}
+                        </div>
+                    </header>
+                    
+                    {/* Main Content */}
+                    <main className="flex-1 overflow-hidden">
+                        {activeTab === 'chat' && (
+                            <div className="h-full flex flex-col">
+                                {/* Messages */}
+                                <div className="flex-1 overflow-y-auto p-6 scrollbar-thin">
+                                    {messages.length === 0 ? (
+                                        <div className="text-center text-gray-500 mt-20">
+                                            <h2 className="text-xl mb-2">Welcome to Sovereign Titan</h2>
+                                            <p>Start a conversation or enable Agent mode for complex tasks</p>
+                                        </div>
+                                    ) : (
+                                        messages.map((msg, i) => (
+                                            <ChatMessage key={i} message={msg.text} isUser={msg.isUser} />
+                                        ))
+                                    )}
+                                    {loading && (
+                                        <div className="flex justify-start mb-4">
+                                            <div className="bg-gray-700 px-4 py-3 rounded-lg">
+                                                <div className="flex space-x-2">
+                                                    <div className="w-2 h-2 bg-gray-400 rounded-full animate-pulse"></div>
+                                                    <div className="w-2 h-2 bg-gray-400 rounded-full animate-pulse" style={{animationDelay: '0.2s'}}></div>
+                                                    <div className="w-2 h-2 bg-gray-400 rounded-full animate-pulse" style={{animationDelay: '0.4s'}}></div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    )}
+                                    <div ref={messagesEndRef} />
+                                </div>
+                                
+                                {/* Input */}
+                                <div className="border-t border-gray-700 p-4">
+                                    <div className="flex items-center space-x-4 mb-2">
+                                        <label className="flex items-center space-x-2 text-sm">
+                                            <input
+                                                type="checkbox"
+                                                checked={useAgent}
+                                                onChange={(e) => setUseAgent(e.target.checked)}
+                                                className="rounded"
+                                            />
+                                            <span>Agent Mode (use tools)</span>
+                                        </label>
+                                    </div>
+                                    <div className="flex space-x-4">
+                                        <textarea
+                                            value={input}
+                                            onChange={(e) => setInput(e.target.value)}
+                                            onKeyPress={handleKeyPress}
+                                            placeholder="Type your message..."
+                                            className="flex-1 bg-gray-700 border border-gray-600 rounded-lg px-4 py-3 focus:outline-none focus:border-blue-500 resize-none"
+                                            rows="2"
+                                        />
+                                        <button
+                                            onClick={sendMessage}
+                                            disabled={loading || !input.trim()}
+                                            className="px-6 py-3 bg-blue-600 hover:bg-blue-700 disabled:bg-gray-600 disabled:cursor-not-allowed rounded-lg font-medium"
+                                        >
+                                            Send
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+                        
+                        {activeTab === 'tools' && (
+                            <div className="p-6">
+                                <h2 className="text-xl font-bold mb-4">Available Tools ({tools.length})</h2>
+                                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                                    {tools.map(tool => (
+                                        <div key={tool} className="bg-gray-800 border border-gray-700 rounded-lg p-4">
+                                            <h3 className="font-bold text-blue-400">{tool}</h3>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
+                        
+                        {activeTab === 'memory' && (
+                            <div className="p-6">
+                                <h2 className="text-xl font-bold mb-4">Vector Memory</h2>
+                                <p className="text-gray-400">Search and manage your knowledge base</p>
+                            </div>
+                        )}
+                        
+                        {activeTab === 'agents' && (
+                            <div className="p-6">
+                                <h2 className="text-xl font-bold mb-4">Multi-Agent System</h2>
+                                <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
+                                    {['Researcher', 'Coder', 'Analyst', 'Writer', 'Critic', 'Planner'].map(agent => (
+                                        <div key={agent} className="bg-gray-800 border border-gray-700 rounded-lg p-4">
+                                            <h3 className="font-bold">{agent}</h3>
+                                            <p className="text-sm text-gray-400">Ready</p>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
+                    </main>
+                </div>
+            );
+        }
+        
+        ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+    </script>
+</body>

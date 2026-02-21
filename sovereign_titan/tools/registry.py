@@ -1,0 +1,82 @@
+from __future__ import annotations
+
+import logging
+from typing import Dict, List, Any, Optional
+
+from sovereign_titan.tools.base import BaseTool, ToolResult
+from sovereign_titan.tools.web import WebSearchTool, WebFetchTool
+from sovereign_titan.tools.code import CodeExecutionTool
+from sovereign_titan.tools.calculator import CalculatorTool
+from sovereign_titan.tools.file_ops import FileReadTool, FileWriteTool
+from sovereign_titan.tools.shell import ShellTool
+from sovereign_titan.tools.rag_tool import RAGQueryTool
+
+
+class ToolRegistry:
+    """Registry and manager for all tools."""
+
+    def __init__(self):
+        self.tools: Dict[str, BaseTool] = {}
+        self.logger = logging.getLogger("ToolRegistry")
+
+        # Register default tools
+        self._register_default_tools()
+
+    def _register_default_tools(self):
+        """Register the default set of tools."""
+        default_tools = [
+            WebSearchTool(),
+            WebFetchTool(),
+            CodeExecutionTool(),
+            CalculatorTool(),
+            FileReadTool(),
+            FileWriteTool(),
+            ShellTool(),
+            RAGQueryTool(),
+        ]
+
+        for tool in default_tools:
+            self.register(tool)
+
+    def register(self, tool: BaseTool) -> None:
+        """Register a tool."""
+        self.tools[tool.name] = tool
+        self.logger.info(f"Registered tool: {tool.name}")
+
+    def unregister(self, name: str) -> bool:
+        """Unregister a tool."""
+        if name in self.tools:
+            del self.tools[name]
+            return True
+        return False
+
+    def get(self, name: str) -> Optional[BaseTool]:
+        """Get a tool by name."""
+        return self.tools.get(name)
+
+    def execute(self, name: str, **kwargs) -> ToolResult:
+        """Execute a tool by name."""
+        tool = self.get(name)
+        if not tool:
+            return ToolResult(False, None, f"Unknown tool: {name}")
+        return tool(**kwargs)
+
+    def list_tools(self) -> List[str]:
+        """List all registered tool names."""
+        return list(self.tools.keys())
+
+    def get_schemas(self) -> List[Dict[str, Any]]:
+        """Get OpenAI-compatible function schemas for all tools."""
+        return [tool.get_schema() for tool in self.tools.values()]
+
+    def get_tools_description(self) -> str:
+        """Get a formatted description of all tools for prompts."""
+        lines = ["Available Tools:"]
+        for name, tool in self.tools.items():
+            params = ", ".join(tool.parameters.keys())
+            lines.append(f"  - {name}({params}): {tool.description}")
+        return "\n".join(lines)
+
+    def get_stats(self) -> Dict[str, Any]:
+        """Get statistics for all tools."""
+        return {name: tool.get_stats() for name, tool in self.tools.items()}
