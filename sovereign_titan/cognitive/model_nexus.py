@@ -3,428 +3,527 @@ from __future__ import annotations
 import logging
 import random
 import time
+from abc import ABC, abstractmethod
 from collections import deque
 from typing import Any, Deque, Dict, List, Optional
 
-from sovereign_titan._compat import TORCH_AVAILABLE, torch
+from sovereign_titan._compat import (
+    LLAMA_CPP_AVAILABLE,
+    HF_AVAILABLE,
+    TORCH_AVAILABLE,
+    VLLM_AVAILABLE,
+    torch,
+)
 from sovereign_titan.utils import INTERNAL_LOG, HardwareInfo
+from sovereign_titan import settings
+
 
 # ---------------------------------------------------------------------------
-# Optional: vLLM + transformers
+# Abstract inference backend
 # ---------------------------------------------------------------------------
-try:
-    from vllm import LLM, SamplingParams
-    from transformers import AutoTokenizer
-    VLLM_AVAILABLE = True
-except ImportError:
-    VLLM_AVAILABLE = False
-    LLM = None  # type: ignore[assignment,misc]
-    SamplingParams = None  # type: ignore[assignment,misc]
-    AutoTokenizer = None  # type: ignore[assignment]
 
+class InferenceBackend(ABC):
+    """Base class for inference backends."""
+
+    name: str = "base"
+
+    @abstractmethod
+    def load(self, config: Dict[str, Any]) -> bool:
+        """Load the model. Return True on success."""
+        ...
+
+    @abstractmethod
+    def generate(self, prompt: str, max_tokens: int, temperature: float,
+                 top_p: float, stop: Optional[List[str]]) -> Dict[str, Any]:
+        """Generate text. Return dict with 'text' and 'tokens_generated'."""
+        ...
+
+    @abstractmethod
+    def unload(self) -> None:
+        ...
+
+    @property
+    @abstractmethod
+    def model_name(self) -> str:
+        ...
+
+
+# ---------------------------------------------------------------------------
+# llama-cpp-python backend (PRIMARY for AMD + Windows)
+# ---------------------------------------------------------------------------
+
+class LlamaCppBackend(InferenceBackend):
+    """Inference via llama-cpp-python (Vulkan / CUDA / CPU)."""
+
+    name = "llama_cpp"
+
+    def __init__(self) -> None:
+        self._llm: Any = None
+        self._model_path: Optional[str] = None
+        self.logger = logging.getLogger("LlamaCppBackend")
+
+    def load(self, config: Dict[str, Any]) -> bool:
+        from llama_cpp import Llama
+
+        model_path = config.get("model_path") or settings.TITAN_MODEL_PATH
+        n_gpu_layers = config.get("gpu_layers", settings.TITAN_GPU_LAYERS)
+        n_ctx = config.get("context_length", settings.TITAN_CONTEXT_LENGTH)
+
+        # Auto-download from HuggingFace Hub if no local path
+        if model_path is None:
+            model_path = self._download_model(config)
+            if model_path is None:
+                return False
+
+        self.logger.info(f"Loading GGUF model: {model_path}")
+        self.logger.info(f"GPU layers: {n_gpu_layers}, Context: {n_ctx}")
+
+        self._llm = Llama(
+            model_path=model_path,
+            n_gpu_layers=n_gpu_layers,
+            n_ctx=n_ctx,
+            verbose=False,
+        )
+        self._model_path = model_path
+        self.logger.info("Model loaded successfully")
+        return True
+
+    def _download_model(self, config: Dict[str, Any]) -> Optional[str]:
+        """Download GGUF model from HuggingFace Hub."""
+        if not HF_AVAILABLE:
+            self.logger.error("huggingface-hub not installed — cannot auto-download model")
+            return None
+
+        from huggingface_hub import hf_hub_download
+
+        repo_id = config.get("model_name") or settings.TITAN_MODEL_NAME
+        filename = config.get("model_file") or settings.TITAN_MODEL_FILE
+
+        self.logger.info(f"Downloading {repo_id}/{filename} …")
+        try:
+            path = hf_hub_download(repo_id=repo_id, filename=filename)
+            self.logger.info(f"Downloaded to {path}")
+            return path
+        except Exception as e:
+            self.logger.error(f"Download failed: {e}")
+            return None
+
+    def generate(self, prompt: str, max_tokens: int, temperature: float,
+                 top_p: float, stop: Optional[List[str]]) -> Dict[str, Any]:
+        output = self._llm(
+            prompt,
+            max_tokens=max_tokens,
+            temperature=temperature,
+            top_p=top_p,
+            stop=stop or [],
+        )
+        text = output["choices"][0]["text"]
+        tokens = output["usage"]["completion_tokens"]
+        return {"text": text, "tokens_generated": tokens}
+
+    def unload(self) -> None:
+        if self._llm is not None:
+            del self._llm
+            self._llm = None
+
+    @property
+    def model_name(self) -> str:
+        return self._model_path or "llama-cpp"
+
+
+# ---------------------------------------------------------------------------
+# HuggingFace Transformers backend (fallback)
+# ---------------------------------------------------------------------------
+
+class TransformersBackend(InferenceBackend):
+    """Inference via HuggingFace transformers."""
+
+    name = "transformers"
+
+    def __init__(self) -> None:
+        self._pipeline: Any = None
+        self._model_id: Optional[str] = None
+        self.logger = logging.getLogger("TransformersBackend")
+
+    def load(self, config: Dict[str, Any]) -> bool:
+        try:
+            from transformers import pipeline as hf_pipeline
+        except ImportError:
+            self.logger.error("transformers not installed")
+            return False
+
+        model_id = config.get("transformers_model", "mistralai/Mistral-7B-Instruct-v0.2")
+        self.logger.info(f"Loading transformers model: {model_id}")
+
+        device = "cuda" if TORCH_AVAILABLE else "cpu"
+        self._pipeline = hf_pipeline(
+            "text-generation",
+            model=model_id,
+            device_map="auto" if device == "cuda" else None,
+            torch_dtype="auto",
+        )
+        self._model_id = model_id
+        self.logger.info("Model loaded successfully")
+        return True
+
+    def generate(self, prompt: str, max_tokens: int, temperature: float,
+                 top_p: float, stop: Optional[List[str]]) -> Dict[str, Any]:
+        out = self._pipeline(
+            prompt,
+            max_new_tokens=max_tokens,
+            temperature=max(temperature, 0.01),
+            top_p=top_p,
+            do_sample=temperature > 0,
+            return_full_text=False,
+        )
+        text = out[0]["generated_text"]
+        tokens = len(text.split())  # rough estimate
+        return {"text": text, "tokens_generated": tokens}
+
+    def unload(self) -> None:
+        if self._pipeline is not None:
+            del self._pipeline
+            self._pipeline = None
+            if TORCH_AVAILABLE and torch is not None:
+                torch.cuda.empty_cache()
+
+    @property
+    def model_name(self) -> str:
+        return self._model_id or "transformers"
+
+
+# ---------------------------------------------------------------------------
+# vLLM backend (Linux / WSL2 only)
+# ---------------------------------------------------------------------------
+
+class VllmBackend(InferenceBackend):
+    """Inference via vLLM (Linux/WSL2 only, CUDA required)."""
+
+    name = "vllm"
+
+    def __init__(self) -> None:
+        self._llm: Any = None
+        self._tokenizer: Any = None
+        self._model_id: Optional[str] = None
+        self.logger = logging.getLogger("VllmBackend")
+
+    def load(self, config: Dict[str, Any]) -> bool:
+        from vllm import LLM, SamplingParams  # noqa: F811
+        from transformers import AutoTokenizer
+
+        model_id = config.get("vllm_model", "mistralai/Mistral-7B-Instruct-v0.2")
+        tp = config.get("tensor_parallel_size", 1)
+
+        self.logger.info(f"Loading vLLM model: {model_id} (TP={tp})")
+        self._tokenizer = AutoTokenizer.from_pretrained(model_id, trust_remote_code=True)
+        self._llm = LLM(
+            model=model_id,
+            tensor_parallel_size=tp,
+            trust_remote_code=True,
+            dtype="auto",
+            gpu_memory_utilization=0.90,
+            max_model_len=8192,
+        )
+        self._model_id = model_id
+        self.logger.info("Model loaded successfully")
+        return True
+
+    def generate(self, prompt: str, max_tokens: int, temperature: float,
+                 top_p: float, stop: Optional[List[str]]) -> Dict[str, Any]:
+        from vllm import SamplingParams
+
+        params = SamplingParams(
+            max_tokens=max_tokens,
+            temperature=temperature,
+            top_p=top_p,
+            stop=stop or [],
+        )
+        outputs = self._llm.generate([prompt], params)
+        text = outputs[0].outputs[0].text
+        tokens = len(outputs[0].outputs[0].token_ids)
+        return {"text": text, "tokens_generated": tokens}
+
+    def unload(self) -> None:
+        if self._llm is not None:
+            del self._llm
+            self._llm = None
+            if TORCH_AVAILABLE and torch is not None:
+                torch.cuda.empty_cache()
+
+    @property
+    def model_name(self) -> str:
+        return self._model_id or "vllm"
+
+
+# ---------------------------------------------------------------------------
+# ModelNexus – main facade
+# ---------------------------------------------------------------------------
 
 class ModelNexus:
     """
-    Advanced Model Management with vLLM Multi-GPU Support.
+    Advanced Model Management with multi-backend support.
 
-    Supports:
-    - Real inference via vLLM with tensor parallelism
-    - Automatic model selection based on available VRAM
-    - Graceful fallback to simulation mode
-    - Chat template formatting
+    Backend priority (configurable via TITAN_BACKEND):
+      config override → llama-cpp → transformers → vllm → simulation
     """
-
-    # Updated VRAM profiles for enterprise GPU clusters
-    VRAM_PROFILES = {
-        "enterprise_8xa100": {
-            "min_vram": 600,  # 8x A100 80GB = 640GB
-            "models": [
-                "neuralmagic/Meta-Llama-3.1-405B-Instruct-FP8",
-                "meta-llama/Meta-Llama-3.1-405B-Instruct"
-            ],
-            "tensor_parallel_size": 8
-        },
-        "enterprise_4xa100": {
-            "min_vram": 300,  # 4x A100 80GB = 320GB
-            "models": [
-                "neuralmagic/Meta-Llama-3.1-70B-Instruct-FP8",
-                "meta-llama/Meta-Llama-3.1-70B-Instruct"
-            ],
-            "tensor_parallel_size": 4
-        },
-        "enterprise": {
-            "min_vram": 96,
-            "models": ["meta-llama/Meta-Llama-3.1-70B-Instruct"],
-            "tensor_parallel_size": 2
-        },
-        "enterprise_quantized": {
-            "min_vram": 48,
-            "models": ["neuralmagic/Meta-Llama-3.1-70B-Instruct-FP8"],
-            "tensor_parallel_size": 1
-        },
-        "standard": {
-            "min_vram": 24,
-            "models": ["mistralai/Mixtral-8x7B-Instruct-v0.1"],
-            "tensor_parallel_size": 1
-        },
-        "consumer": {
-            "min_vram": 8,
-            "models": ["mistralai/Mistral-7B-Instruct-v0.2"],
-            "tensor_parallel_size": 1
-        }
-    }
 
     def __init__(self, config: Optional[Dict[str, Any]] = None):
         self.config = config or {}
         self.logger = logging.getLogger("ModelNexus")
 
-        # State
-        self._llm: Optional[Any] = None  # vLLM LLM instance
-        self._tokenizer: Optional[Any] = None
-        self._current_model: Optional[str] = None
-        self._profile: Optional[str] = None
+        # Backend
+        self._backend: Optional[InferenceBackend] = None
         self._simulation_mode = False
 
-        # Context management (for compatibility)
+        # Context management
         self.context_buffer: Deque[Dict[str, str]] = deque(maxlen=100)
-        self.max_context = 8192
+        self.max_context = settings.TITAN_CONTEXT_LENGTH
 
         # Statistics
         self._stats = {
             "total_generations": 0,
             "total_tokens_generated": 0,
             "total_inference_time": 0.0,
-            "errors": 0
+            "errors": 0,
         }
 
         # Compatibility aliases
         self.inference_count = 0
         self.total_tokens = 0
-        self.current_model = None
+        self.current_model: Optional[str] = None
 
-        # Auto-detect and initialize
         self._detect_and_initialize()
 
+    # ------------------------------------------------------------------
+    # Initialization
+    # ------------------------------------------------------------------
+
     def _detect_and_initialize(self) -> None:
-        """Detect hardware and initialize appropriate model."""
-        # Check if vLLM is available
-        if not VLLM_AVAILABLE:
-            self.logger.warning("vLLM not installed - running in SIMULATION mode")
-            self.logger.warning("Install with: pip install vllm transformers")
+        """Auto-select and load the best available backend."""
+        requested = self.config.get("backend") or settings.TITAN_BACKEND
+
+        if requested == "simulation":
             self._simulation_mode = True
-            INTERNAL_LOG.info("ModelNexus", "Initialized in SIMULATION mode (vLLM not available)")
+            INTERNAL_LOG.info("ModelNexus", "Forced SIMULATION mode via config")
             return
 
-        # Detect GPU configuration
-        hw_info = HardwareInfo.detect()
-        total_vram = hw_info["gpu"].get("total_vram_gb", 0)
-        gpu_count = hw_info["gpu"].get("device_count", 0)
+        backend_order: List[type] = []
 
-        self.logger.info(f"Detected {gpu_count} GPUs with {total_vram:.1f}GB total VRAM")
-        INTERNAL_LOG.info("ModelNexus", f"Detected {gpu_count} GPUs with {total_vram:.1f}GB VRAM")
+        if requested == "auto":
+            # Priority: llama_cpp → transformers → vllm
+            if LLAMA_CPP_AVAILABLE:
+                backend_order.append(LlamaCppBackend)
+            if VLLM_AVAILABLE:
+                backend_order.append(VllmBackend)
+            # transformers is common, try last to avoid slow torch load
+        elif requested == "llama_cpp":
+            if LLAMA_CPP_AVAILABLE:
+                backend_order.append(LlamaCppBackend)
+        elif requested == "transformers":
+            backend_order.append(TransformersBackend)
+        elif requested == "vllm":
+            if VLLM_AVAILABLE:
+                backend_order.append(VllmBackend)
 
-        # Select appropriate profile
-        self._profile = self._select_profile(total_vram, gpu_count)
+        for cls in backend_order:
+            try:
+                backend = cls()
+                self.logger.info(f"Trying backend: {backend.name}")
+                if backend.load(self.config):
+                    self._backend = backend
+                    self.current_model = backend.model_name
+                    INTERNAL_LOG.info("ModelNexus", f"Backend loaded: {backend.name} ({backend.model_name})")
+                    return
+            except Exception as e:
+                self.logger.warning(f"Backend {cls.name} failed: {e}")
 
-        if self._profile:
-            self.logger.info(f"Selected profile: {self._profile}")
-            self._load_model()
-        else:
-            self.logger.warning("No suitable GPU profile found - running in SIMULATION mode")
-            self._simulation_mode = True
+        # Final fallback
+        self._simulation_mode = True
+        self.logger.warning("No inference backend available — running in SIMULATION mode")
+        INTERNAL_LOG.info("ModelNexus", "Initialized in SIMULATION mode")
 
-    def _select_profile(self, total_vram: float, gpu_count: int) -> Optional[str]:
-        """Select the best profile based on available resources."""
-        if total_vram >= 600 and gpu_count >= 8:
-            return "enterprise_8xa100"
-        elif total_vram >= 300 and gpu_count >= 4:
-            return "enterprise_4xa100"
-        elif total_vram >= 96 and gpu_count >= 2:
-            return "enterprise"
-        elif total_vram >= 48:
-            return "enterprise_quantized"
-        elif total_vram >= 24:
-            return "standard"
-        elif total_vram >= 8:
-            return "consumer"
-        return None
-
-    def _load_model(self) -> bool:
-        """Load the model using vLLM."""
-        if not self._profile or self._profile not in self.VRAM_PROFILES:
-            return False
-
-        profile = self.VRAM_PROFILES[self._profile]
-        model_id = profile["models"][0]
-        tensor_parallel = profile["tensor_parallel_size"]
-
-        self.logger.info(f"Loading model: {model_id}")
-        self.logger.info(f"Tensor parallel size: {tensor_parallel}")
-        INTERNAL_LOG.info("ModelNexus", f"Loading {model_id} with TP={tensor_parallel}")
-
-        try:
-            # Load tokenizer first
-            self._tokenizer = AutoTokenizer.from_pretrained(
-                model_id,
-                trust_remote_code=True
-            )
-
-            # Initialize vLLM with tensor parallelism
-            self._llm = LLM(
-                model=model_id,
-                tensor_parallel_size=tensor_parallel,
-                trust_remote_code=True,
-                dtype="auto",
-                gpu_memory_utilization=0.90,
-                max_model_len=8192,
-                enforce_eager=False,
-            )
-
-            self._current_model = model_id
-            self.current_model = model_id
-            self.logger.info(f"Model loaded successfully: {model_id}")
-            INTERNAL_LOG.info("ModelNexus", f"Model loaded: {model_id}")
-            return True
-
-        except Exception as e:
-            self.logger.error(f"Failed to load model: {e}")
-            INTERNAL_LOG.error("ModelNexus", f"Model load failed: {e}")
-            self.logger.warning("Falling back to SIMULATION mode")
-            self._simulation_mode = True
-            return False
+    # ------------------------------------------------------------------
+    # Generation
+    # ------------------------------------------------------------------
 
     def generate(self, prompt: str, temperature: float = 0.7,
-                max_tokens: int = 2048, system: Optional[str] = None,
-                top_p: float = 0.9, stop_sequences: Optional[List[str]] = None) -> str:
-        """
-        Generate text using the loaded model.
-
-        Args:
-            prompt: User prompt/query
-            temperature: Sampling temperature
-            max_tokens: Maximum tokens to generate
-            system: Optional system prompt
-            top_p: Top-p sampling parameter
-            stop_sequences: Optional stop sequences
-
-        Returns:
-            Generated text string
-        """
+                 max_tokens: int = 2048, system: Optional[str] = None,
+                 top_p: float = 0.9, stop_sequences: Optional[List[str]] = None) -> str:
+        """Generate text. Returns generated string."""
         result = self._generate_internal(prompt, system, max_tokens, temperature, top_p, stop_sequences)
         return result.get("text", "")
 
     def _generate_internal(self,
-                          prompt: str,
-                          system_prompt: Optional[str] = None,
-                          max_tokens: int = 2048,
-                          temperature: float = 0.7,
-                          top_p: float = 0.9,
-                          stop_sequences: Optional[List[str]] = None) -> Dict[str, Any]:
-        """Internal generation with full result dictionary."""
+                           prompt: str,
+                           system_prompt: Optional[str] = None,
+                           max_tokens: int = 2048,
+                           temperature: float = 0.7,
+                           top_p: float = 0.9,
+                           stop_sequences: Optional[List[str]] = None) -> Dict[str, Any]:
+        """Internal generation returning full result dict."""
         start_time = time.time()
-
-        # Update compatibility stats
         self.inference_count += 1
 
-        # Use simulation mode if no real model
-        if self._simulation_mode or self._llm is None:
+        if self._simulation_mode or self._backend is None:
             return self._simulate_generation(prompt, system_prompt, max_tokens, temperature)
 
         try:
-            # Format prompt using chat template
-            formatted_prompt = self._format_prompt(prompt, system_prompt)
-
-            # Configure sampling parameters
-            sampling_params = SamplingParams(
+            formatted = self._format_prompt(prompt, system_prompt)
+            raw = self._backend.generate(
+                formatted,
                 max_tokens=max_tokens,
                 temperature=temperature,
                 top_p=top_p,
-                stop=stop_sequences or [],
+                stop=stop_sequences,
             )
 
-            # Generate
-            outputs = self._llm.generate([formatted_prompt], sampling_params)
+            text = raw["text"]
+            tokens = raw["tokens_generated"]
+            elapsed = time.time() - start_time
 
-            # Extract result
-            generated_text = outputs[0].outputs[0].text
-            tokens_generated = len(outputs[0].outputs[0].token_ids)
-
-            # Update stats
-            inference_time = time.time() - start_time
             self._stats["total_generations"] += 1
-            self._stats["total_tokens_generated"] += tokens_generated
-            self._stats["total_inference_time"] += inference_time
-            self.total_tokens += tokens_generated
+            self._stats["total_tokens_generated"] += tokens
+            self._stats["total_inference_time"] += elapsed
+            self.total_tokens += tokens
 
-            INTERNAL_LOG.debug("ModelNexus", f"Generated {tokens_generated} tokens in {inference_time:.2f}s")
+            INTERNAL_LOG.debug("ModelNexus", f"Generated {tokens} tokens in {elapsed:.2f}s")
 
             return {
-                "text": generated_text,
-                "tokens_generated": tokens_generated,
-                "inference_time": inference_time,
-                "tokens_per_second": tokens_generated / inference_time if inference_time > 0 else 0,
-                "model": self._current_model,
-                "simulation": False
+                "text": text,
+                "tokens_generated": tokens,
+                "inference_time": elapsed,
+                "tokens_per_second": tokens / elapsed if elapsed > 0 else 0,
+                "model": self._backend.model_name,
+                "simulation": False,
             }
-
         except Exception as e:
             self.logger.error(f"Generation error: {e}")
-            INTERNAL_LOG.error("ModelNexus", f"Generation error: {e}")
             self._stats["errors"] += 1
             return self._simulate_generation(prompt, system_prompt, max_tokens, temperature)
 
     def _format_prompt(self, user_prompt: str, system_prompt: Optional[str] = None) -> str:
-        """Format prompt using the tokenizer's chat template."""
-        if self._tokenizer is None:
-            if system_prompt:
-                return f"System: {system_prompt}\n\nUser: {user_prompt}\n\nAssistant:"
-            return f"User: {user_prompt}\n\nAssistant:"
-
-        messages = []
+        """Format prompt for the loaded model."""
         if system_prompt:
-            messages.append({"role": "system", "content": system_prompt})
-        messages.append({"role": "user", "content": user_prompt})
-
-        try:
-            formatted = self._tokenizer.apply_chat_template(
-                messages,
-                tokenize=False,
-                add_generation_prompt=True
+            return (
+                f"<|begin_of_text|><|start_header_id|>system<|end_header_id|>\n\n"
+                f"{system_prompt}<|eot_id|>"
+                f"<|start_header_id|>user<|end_header_id|>\n\n"
+                f"{user_prompt}<|eot_id|>"
+                f"<|start_header_id|>assistant<|end_header_id|>\n\n"
             )
-            return formatted
-        except Exception as e:
-            self.logger.warning(f"Chat template failed: {e}")
-            if system_prompt:
-                return f"<|begin_of_text|><|start_header_id|>system<|end_header_id|>\n\n{system_prompt}<|eot_id|><|start_header_id|>user<|end_header_id|>\n\n{user_prompt}<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n"
-            return f"<|begin_of_text|><|start_header_id|>user<|end_header_id|>\n\n{user_prompt}<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n"
-
-    def _simulate_generation(self,
-                            prompt: str,
-                            system_prompt: Optional[str],
-                            max_tokens: int,
-                            temperature: float) -> Dict[str, Any]:
-        """Simulate generation when no real model is available."""
-        start_time = time.time()
-
-        simulated_tokens = min(max_tokens, random.randint(50, 200))
-        time.sleep(simulated_tokens * 0.01)
-
-        simulation_response = (
-            f"[SIMULATION MODE - vLLM not loaded]\n\n"
-            f"This simulates the system architecture. With vLLM and Llama-3.1-405B, "
-            f"this would contain actual AI-generated content.\n\n"
-            f"Query: {prompt[:100]}{'...' if len(prompt) > 100 else ''}\n"
-            f"Temperature: {temperature}, Max tokens: {max_tokens}\n\n"
-            f"To enable real inference: pip install vllm transformers"
+        return (
+            f"<|begin_of_text|><|start_header_id|>user<|end_header_id|>\n\n"
+            f"{user_prompt}<|eot_id|>"
+            f"<|start_header_id|>assistant<|end_header_id|>\n\n"
         )
 
-        inference_time = time.time() - start_time
+    def _simulate_generation(self,
+                             prompt: str,
+                             system_prompt: Optional[str],
+                             max_tokens: int,
+                             temperature: float) -> Dict[str, Any]:
+        """Fallback simulation when no real model is loaded."""
+        start_time = time.time()
+        simulated_tokens = min(max_tokens, random.randint(50, 200))
+        time.sleep(simulated_tokens * 0.005)
+
+        text = (
+            f"[SIMULATION MODE — no inference backend loaded]\n\n"
+            f"Query: {prompt[:100]}{'…' if len(prompt) > 100 else ''}\n"
+            f"Temperature: {temperature}, Max tokens: {max_tokens}\n\n"
+            f"To enable real inference:\n"
+            f"  pip install llama-cpp-python --extra-index-url "
+            f"https://abetlen.github.io/llama-cpp-python/whl/vulkan\n"
+            f"  pip install huggingface-hub"
+        )
+
+        elapsed = time.time() - start_time
         self._stats["total_generations"] += 1
         self._stats["total_tokens_generated"] += simulated_tokens
-        self._stats["total_inference_time"] += inference_time
+        self._stats["total_inference_time"] += elapsed
         self.total_tokens += simulated_tokens
 
         return {
-            "text": simulation_response,
+            "text": text,
             "tokens_generated": simulated_tokens,
-            "inference_time": inference_time,
-            "tokens_per_second": simulated_tokens / inference_time if inference_time > 0 else 0,
+            "inference_time": elapsed,
+            "tokens_per_second": simulated_tokens / elapsed if elapsed > 0 else 0,
             "model": "simulation",
-            "simulation": True
+            "simulation": True,
         }
 
-    # Compatibility methods for existing code
+    # ------------------------------------------------------------------
+    # Context management (compatibility)
+    # ------------------------------------------------------------------
+
     def add_to_context(self, role: str, content: str) -> None:
-        """Add message to context buffer."""
-        self.context_buffer.append({
-            "role": role,
-            "content": content,
-            "timestamp": time.time()
-        })
+        self.context_buffer.append({"role": role, "content": content, "timestamp": time.time()})
 
     def get_context(self, max_tokens: Optional[int] = None) -> List[Dict[str, str]]:
-        """Get context window up to max tokens."""
         max_tokens = max_tokens or self.max_context
-        result = []
+        result: List[Dict[str, str]] = []
         total_chars = 0
         max_chars = max_tokens * 4
-
         for msg in reversed(list(self.context_buffer)):
             msg_chars = len(msg["content"])
             if total_chars + msg_chars > max_chars:
                 break
             result.insert(0, {"role": msg["role"], "content": msg["content"]})
             total_chars += msg_chars
-
         return result
 
     def clear_context(self) -> int:
-        """Clear context buffer."""
         count = len(self.context_buffer)
         self.context_buffer.clear()
         return count
 
     def select_model(self, task_type: str = "general") -> str:
-        """Select model for task (compatibility method)."""
-        return self._current_model or "simulation"
+        if self._backend:
+            return self._backend.model_name
+        return "simulation"
 
     def get_recommended_models(self) -> List[str]:
-        """Get recommended models for current profile."""
-        if self._profile and self._profile in self.VRAM_PROFILES:
-            return self.VRAM_PROFILES[self._profile]["models"]
+        if self._backend:
+            return [self._backend.model_name]
         return ["simulation"]
 
     def estimate_tokens(self, text: str) -> int:
-        """Estimate token count."""
         return len(text) // 4 + 1
 
+    # ------------------------------------------------------------------
+    # Stats / lifecycle
+    # ------------------------------------------------------------------
+
     def get_stats(self) -> Dict[str, Any]:
-        """Get model nexus statistics."""
-        avg_time = (
-            self._stats["total_inference_time"] / self._stats["total_generations"]
-            if self._stats["total_generations"] > 0 else 0
-        )
-        avg_tps = (
-            self._stats["total_tokens_generated"] / self._stats["total_inference_time"]
-            if self._stats["total_inference_time"] > 0 else 0
-        )
-
+        gens = self._stats["total_generations"]
+        t = self._stats["total_inference_time"]
         hw_info = HardwareInfo.detect()
-
         return {
-            "profile": self._profile,
-            "current_model": self._current_model,
+            "backend": self._backend.name if self._backend else None,
+            "current_model": self._backend.model_name if self._backend else None,
             "simulation_mode": self._simulation_mode,
-            "vllm_available": VLLM_AVAILABLE,
             "inference_count": self.inference_count,
             "total_tokens": self.total_tokens,
-            "total_generations": self._stats["total_generations"],
-            "average_inference_time": avg_time,
-            "average_tokens_per_second": avg_tps,
+            "total_generations": gens,
+            "average_inference_time": t / gens if gens > 0 else 0,
+            "average_tokens_per_second": self._stats["total_tokens_generated"] / t if t > 0 else 0,
             "errors": self._stats["errors"],
             "context_size": len(self.context_buffer),
             "recommended_models": self.get_recommended_models(),
             "hardware": {
                 "gpu": hw_info["gpu"]["available"],
                 "vram_gb": hw_info["gpu"].get("total_vram_gb", 0),
-                "device_count": hw_info["gpu"].get("device_count", 0)
-            }
+                "device_count": hw_info["gpu"].get("device_count", 0),
+            },
         }
 
     def is_ready(self) -> bool:
-        """Check if model is ready."""
-        return self._llm is not None or self._simulation_mode
+        return self._backend is not None or self._simulation_mode
 
     def unload(self) -> None:
-        """Unload model to free VRAM."""
-        if self._llm is not None:
-            del self._llm
-            self._llm = None
-            self._current_model = None
+        if self._backend is not None:
+            self._backend.unload()
+            self._backend = None
             self.current_model = None
-
-            if TORCH_AVAILABLE and torch is not None:
-                torch.cuda.empty_cache()
-
             self.logger.info("Model unloaded")
             INTERNAL_LOG.info("ModelNexus", "Model unloaded")

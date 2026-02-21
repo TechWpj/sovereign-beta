@@ -83,8 +83,17 @@ database = [
 email = [
     "aiosmtplib>=2.0",
 ]
+inference = [
+    "llama-cpp-python>=0.2.0",
+    "huggingface-hub>=0.20",
+]
+test = [
+    "pytest>=7.4",
+    "pytest-asyncio>=0.21",
+    "pytest-cov>=4.0",
+]
 all = [
-    "sovereign-titan[core,gpu,llm,api,memory,web,vision,desktop,voice,observability,verification,plugins,database,email]",
+    "sovereign-titan[core,gpu,llm,api,memory,web,vision,desktop,voice,observability,verification,plugins,database,email,inference]",
 ]
 
 [project.scripts]

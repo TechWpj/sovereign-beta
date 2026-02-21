@@ -3,8 +3,11 @@ from __future__ import annotations
 
 import asyncio
 import json
+import secrets
 import sys
 from typing import Any, Dict, Optional
+
+from sovereign_titan import settings
 
 # FastAPI availability check
 try:
@@ -181,7 +184,7 @@ def main() -> int:
             admin_key = args[i + 1]
             i += 2
         elif args[i] == '--demo':
-            admin_key = "demo-key-2024"
+            admin_key = secrets.token_urlsafe(32)
             i += 1
         elif args[i] == '--api':
             api_mode = True
@@ -263,12 +266,20 @@ Examples:
     if admin_key:
         titan.authenticate(admin_key)
     else:
-        print("\n[AUTH] Enter admin key (or press Enter for demo):")
-        try:
-            key = input("Admin Key: ").strip()
-            titan.authenticate(key if key else "demo-key-2024")
-        except Exception:
-            titan.authenticate("demo-key-2024")
+        configured_key = settings.TITAN_ADMIN_KEY
+        if configured_key:
+            titan.authenticate(configured_key)
+        else:
+            print("\n[AUTH] Enter admin key (or press Enter to generate ephemeral key):")
+            try:
+                key = input("Admin Key: ").strip()
+                if not key:
+                    key = secrets.token_urlsafe(32)
+                    print(f"[AUTH] Generated ephemeral key: {key[:8]}…")
+                titan.authenticate(key)
+            except Exception:
+                ephemeral = secrets.token_urlsafe(32)
+                titan.authenticate(ephemeral)
 
     # Handle modes
     if api_mode:

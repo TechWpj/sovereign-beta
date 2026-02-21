@@ -1,0 +1,97 @@
+"""Centralized settings loaded from environment and .env file."""
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from typing import List, Optional
+
+
+def _load_dotenv(path: Optional[Path] = None) -> None:
+    """Load .env file into os.environ (simple parser, no dependency)."""
+    if path is None:
+        # Walk up from this file to find .env
+        candidate = Path(__file__).resolve().parent.parent / ".env"
+        if not candidate.exists():
+            return
+        path = candidate
+    elif not path.exists():
+        return
+
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            if "=" not in line:
+                continue
+            key, _, value = line.partition("=")
+            key = key.strip()
+            value = value.strip()
+            # Strip surrounding quotes
+            if len(value) >= 2 and value[0] == value[-1] and value[0] in ('"', "'"):
+                value = value[1:-1]
+            os.environ.setdefault(key, value)
+
+
+# Load .env on import
+_load_dotenv()
+
+
+def _bool(value: str) -> bool:
+    return value.strip().lower() in ("1", "true", "yes", "on")
+
+
+# ---------------------------------------------------------------------------
+# Inference
+# ---------------------------------------------------------------------------
+TITAN_BACKEND: str = os.environ.get("TITAN_BACKEND", "auto")
+"""Backend selection: auto | llama_cpp | transformers | vllm | simulation"""
+
+TITAN_MODEL_PATH: Optional[str] = os.environ.get("TITAN_MODEL_PATH")
+"""Explicit path to a GGUF / model directory. Overrides auto-download."""
+
+TITAN_MODEL_NAME: str = os.environ.get(
+    "TITAN_MODEL_NAME",
+    "bartowski/Meta-Llama-3.1-8B-Instruct-GGUF",
+)
+"""HuggingFace repo id for auto-download (llama-cpp backend)."""
+
+TITAN_MODEL_FILE: str = os.environ.get(
+    "TITAN_MODEL_FILE",
+    "Meta-Llama-3.1-8B-Instruct-Q4_K_M.gguf",
+)
+"""Specific GGUF filename within the repo."""
+
+TITAN_GPU_LAYERS: int = int(os.environ.get("TITAN_GPU_LAYERS", "-1"))
+"""Number of layers to offload to GPU (-1 = all)."""
+
+TITAN_CONTEXT_LENGTH: int = int(os.environ.get("TITAN_CONTEXT_LENGTH", "8192"))
+"""Context window size for the model."""
+
+# ---------------------------------------------------------------------------
+# API / Security
+# ---------------------------------------------------------------------------
+TITAN_API_KEY: Optional[str] = os.environ.get("TITAN_API_KEY")
+"""API bearer-token key. If set, all API requests (except /health) require it."""
+
+TITAN_ADMIN_KEY: Optional[str] = os.environ.get("TITAN_ADMIN_KEY")
+"""Admin key for CLI authentication. Generated at runtime if not set."""
+
+TITAN_REQUIRE_AUTH: bool = _bool(os.environ.get("TITAN_REQUIRE_AUTH", "true"))
+"""Whether the API server requires authentication."""
+
+TITAN_CORS_ORIGINS: List[str] = [
+    o.strip()
+    for o in os.environ.get("TITAN_CORS_ORIGINS", "http://localhost:3000,http://localhost:8000").split(",")
+    if o.strip()
+]
+"""Allowed CORS origins (comma-separated in env)."""
+
+# ---------------------------------------------------------------------------
+# Network
+# ---------------------------------------------------------------------------
+TITAN_API_HOST: str = os.environ.get("TITAN_API_HOST", "127.0.0.1")
+"""API server bind address."""
+
+TITAN_API_PORT: int = int(os.environ.get("TITAN_API_PORT", "8000"))
+"""API server port."""

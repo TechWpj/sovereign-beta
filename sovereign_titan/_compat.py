@@ -26,3 +26,31 @@ try:
     RESOURCE_AVAILABLE = True
 except ImportError:
     RESOURCE_AVAILABLE = False
+
+# llama-cpp-python
+try:
+    from llama_cpp import Llama  # noqa: F401
+    LLAMA_CPP_AVAILABLE = True
+except ImportError:
+    LLAMA_CPP_AVAILABLE = False
+
+# HuggingFace Hub (for model downloads)
+try:
+    import huggingface_hub  # noqa: F401
+    HF_AVAILABLE = True
+except ImportError:
+    HF_AVAILABLE = False
+
+# bitsandbytes (Linux/CUDA only)
+try:
+    import bitsandbytes  # noqa: F401
+    BNB_AVAILABLE = True
+except ImportError:
+    BNB_AVAILABLE = False
+
+# vLLM (Linux only)
+try:
+    from vllm import LLM  # noqa: F401
+    VLLM_AVAILABLE = True
+except ImportError:
+    VLLM_AVAILABLE = False

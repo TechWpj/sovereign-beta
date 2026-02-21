@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from pathlib import Path
 from typing import Any, TYPE_CHECKING
 
@@ -20,7 +21,7 @@ def _load_html() -> str:
 
 class WebUIServer:
     """
-    Serves the web UI dashboard.
+    Serves the web UI dashboard and data endpoints.
     """
 
     def __init__(self, titan_api: Any):
@@ -40,5 +41,52 @@ class WebUIServer:
         @app.get("/ui", response_class=HTMLResponse)
         async def serve_ui_alt():
             return html_content
+
+        @app.get("/ui/status")
+        async def ui_status():
+            """Return real system status for the dashboard."""
+            titan = self.titan_api.titan
+            status = titan.get_status() if titan else {}
+
+            model_stats = {}
+            if titan and titan.cognitive_core and hasattr(titan.cognitive_core, "model_nexus"):
+                model_stats = titan.cognitive_core.model_nexus.get_stats()
+
+            tools = []
+            if self.titan_api.tool_registry:
+                tools = self.titan_api.tool_registry.list_tools()
+
+            memory_stats = {}
+            if self.titan_api.vector_store:
+                memory_stats = self.titan_api.vector_store.get_stats()
+
+            return {
+                "system": status,
+                "model": model_stats,
+                "tools": tools,
+                "memory": memory_stats,
+            }
+
+        @app.get("/ui/health")
+        async def ui_health():
+            """Return API stats and observability data."""
+            api_stats = self.titan_api._stats.copy()
+            api_stats["uptime"] = time.time() - api_stats.get("start_time", time.time())
+
+            observability = {}
+            titan = self.titan_api.titan
+            if hasattr(titan, "observability") and titan.observability:
+                try:
+                    observability = {
+                        "health": titan.observability.health.check_all()
+                        if hasattr(titan.observability, "health") else {},
+                    }
+                except Exception:
+                    pass
+
+            return {
+                "api": api_stats,
+                "observability": observability,
+            }
 
         self.logger.info("Web UI routes registered")

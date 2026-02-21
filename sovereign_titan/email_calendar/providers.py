@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import logging
+import smtplib
 from abc import ABC, abstractmethod
-from typing import Dict, List
+from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
+from typing import Dict, List, Optional
 
 from .types import EmailMessage
 
@@ -28,21 +31,33 @@ class EmailProvider(ABC):
 
 
 class IMAPEmailProvider(EmailProvider):
-    """IMAP email provider."""
+    """IMAP/SMTP email provider."""
 
     def __init__(self):
         self.connection = None
         self.logger = logging.getLogger("IMAP")
+
+        # SMTP credentials (populated from connect())
+        self._smtp_host: Optional[str] = None
+        self._smtp_port: int = 587
+        self._email: Optional[str] = None
+        self._password: Optional[str] = None
 
     def connect(self, credentials: Dict[str, str]) -> bool:
         try:
             import imaplib
 
             host = credentials.get("imap_host", "imap.gmail.com")
-            port = credentials.get("imap_port", 993)
+            port = int(credentials.get("imap_port", 993))
 
             self.connection = imaplib.IMAP4_SSL(host, port)
             self.connection.login(credentials["email"], credentials["password"])
+
+            # Store SMTP credentials for sending
+            self._smtp_host = credentials.get("smtp_host", host.replace("imap", "smtp", 1))
+            self._smtp_port = int(credentials.get("smtp_port", 587))
+            self._email = credentials["email"]
+            self._password = credentials["password"]
 
             self.logger.info(f"Connected to IMAP: {host}")
             return True
@@ -98,9 +113,30 @@ class IMAPEmailProvider(EmailProvider):
             return []
 
     def send_message(self, message: EmailMessage) -> bool:
-        # Would use SMTP for sending
-        self.logger.warning("SMTP sending not implemented in this provider")
-        return False
+        """Send an email via SMTP with STARTTLS."""
+        if not self._smtp_host or not self._email or not self._password:
+            self.logger.error("SMTP credentials not available — call connect() first")
+            return False
+
+        try:
+            msg = MIMEMultipart()
+            msg["From"] = self._email
+            msg["To"] = ", ".join(message.recipients)
+            msg["Subject"] = message.subject
+            msg.attach(MIMEText(message.body, "plain", "utf-8"))
+
+            with smtplib.SMTP(self._smtp_host, self._smtp_port) as server:
+                server.ehlo()
+                server.starttls()
+                server.ehlo()
+                server.login(self._email, self._password)
+                server.send_message(msg)
+
+            self.logger.info(f"Sent email to {message.recipients}: {message.subject}")
+            return True
+        except Exception as e:
+            self.logger.error(f"SMTP send failed: {e}")
+            return False
 
     def search(self, query: str) -> List[EmailMessage]:
         if not self.connection:

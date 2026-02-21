@@ -6,6 +6,24 @@ from typing import Dict, Any
 from sovereign_titan.tools.base import BaseTool, ToolResult
 
 
+def _is_within_allowed(target: Path, allowed_dirs: list) -> bool:
+    """Check that *resolved* target is under an allowed directory."""
+    # Resolve BEFORE checking — defeats symlink traversal
+    try:
+        resolved = target.resolve(strict=False)
+    except (OSError, ValueError):
+        return False
+
+    for d in allowed_dirs:
+        try:
+            d_resolved = d.resolve(strict=False)
+            if d_resolved.exists() and resolved.is_relative_to(d_resolved):
+                return True
+        except (OSError, ValueError):
+            continue
+    return False
+
+
 class FileReadTool(BaseTool):
     """Read file contents."""
 
@@ -19,23 +37,24 @@ class FileReadTool(BaseTool):
     def execute(self, path: str, encoding: str = "utf-8") -> ToolResult:
         try:
             file_path = Path(path)
-
-            # Security: Restrict to certain directories
             allowed_dirs = [Path.cwd(), Path.home(), Path("/tmp")]
-            if not any(file_path.resolve().is_relative_to(d.resolve()) for d in allowed_dirs if d.exists()):
+
+            if not _is_within_allowed(file_path, allowed_dirs):
                 return ToolResult(False, None, "Access denied: Path not in allowed directories")
 
-            if not file_path.exists():
+            resolved = file_path.resolve(strict=False)
+
+            if not resolved.exists():
                 return ToolResult(False, None, f"File not found: {path}")
 
-            if not file_path.is_file():
+            if not resolved.is_file():
                 return ToolResult(False, None, f"Not a file: {path}")
 
             # Check file size
-            if file_path.stat().st_size > 10 * 1024 * 1024:  # 10MB limit
+            if resolved.stat().st_size > 10 * 1024 * 1024:  # 10MB limit
                 return ToolResult(False, None, "File too large (>10MB)")
 
-            content = file_path.read_text(encoding=encoding)
+            content = resolved.read_text(encoding=encoding)
 
             # Truncate if too long
             if len(content) > 50000:
@@ -60,23 +79,24 @@ class FileWriteTool(BaseTool):
     def execute(self, path: str, content: str, mode: str = "w") -> ToolResult:
         try:
             file_path = Path(path)
-
-            # Security: Only allow writing to certain directories
             allowed_dirs = [Path.cwd(), Path("/tmp"), Path.home() / "titan_outputs"]
-            if not any(file_path.resolve().parent.is_relative_to(d.resolve()) for d in allowed_dirs if d.exists()):
+
+            if not _is_within_allowed(file_path, allowed_dirs):
                 return ToolResult(False, None, "Access denied: Cannot write to this location")
 
+            resolved = file_path.resolve(strict=False)
+
             # Create parent directories
-            file_path.parent.mkdir(parents=True, exist_ok=True)
+            resolved.parent.mkdir(parents=True, exist_ok=True)
 
             # Write
-            if mode not in ['w', 'a']:
+            if mode not in ('w', 'a'):
                 mode = 'w'
 
-            with open(file_path, mode, encoding='utf-8') as f:
+            with open(resolved, mode, encoding='utf-8') as f:
                 f.write(content)
 
             return ToolResult(True, f"Written {len(content)} bytes to {path}",
-                            metadata={"path": str(path), "size": len(content), "mode": mode})
+                              metadata={"path": str(path), "size": len(content), "mode": mode})
         except Exception as e:
             return ToolResult(False, None, f"Write error: {e}")

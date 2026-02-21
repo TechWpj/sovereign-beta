@@ -1,17 +1,21 @@
 from __future__ import annotations
 
 import asyncio
+import hmac
 import json
 import logging
+import secrets
 import time
 import uuid
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
+from sovereign_titan import settings
+
 # FastAPI (optional)
 try:
-    from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+    from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
     from fastapi.middleware.cors import CORSMiddleware
-    from fastapi.responses import StreamingResponse
+    from fastapi.responses import JSONResponse, StreamingResponse
     from pydantic import BaseModel, Field
     import uvicorn
     FASTAPI_AVAILABLE = True
@@ -26,6 +30,7 @@ from sovereign_titan.memory.vector_store import VectorMemoryStore
 from sovereign_titan.memory.conversation import ConversationMemory
 from sovereign_titan.memory.rag import RAGPipeline
 from sovereign_titan.agents.react import ReActAgent
+from sovereign_titan.security.types import ActionCategory
 
 if TYPE_CHECKING:
     from sovereign_titan.kernel.v101 import SovereignTitanV101Unified
@@ -78,6 +83,10 @@ if FASTAPI_AVAILABLE:
         parameters: Dict[str, Any] = {}
 
 
+# Endpoints that never require authentication
+_PUBLIC_PATHS = frozenset({"/", "/health", "/docs", "/openapi.json", "/redoc"})
+
+
 class TitanAPIServer:
     """
     REST API Server for Sovereign Titan.
@@ -88,35 +97,40 @@ class TitanAPIServer:
     - Memory/RAG endpoints
     - Tool execution endpoints
     - WebSocket for real-time chat
+    - API-key authentication middleware
+    - Configurable CORS
     """
 
     def __init__(self, titan: SovereignTitanV101Unified):
         self.titan = titan
         self.logger = logging.getLogger("TitanAPI")
 
-        # Components
-        self.vector_store: Optional[VectorMemoryStore] = None
-        self.tool_registry: Optional[ToolRegistry] = None
-        self.react_agent: Optional[ReActAgent] = None
-        self.rag_pipeline: Optional[RAGPipeline] = None
-        self.conversation_memory: Optional[ConversationMemory] = None
+        # Reuse titan's components instead of creating new ones (3a fix)
+        self.vector_store: Optional[VectorMemoryStore] = getattr(titan, "vector_store", None)
+        self.tool_registry: Optional[ToolRegistry] = getattr(titan, "tool_registry", None)
+        self.react_agent: Optional[ReActAgent] = getattr(titan, "react_agent", None)
+        self.rag_pipeline: Optional[RAGPipeline] = getattr(titan, "rag_pipeline", None)
+        self.conversation_memory: Optional[ConversationMemory] = getattr(titan, "conversation_memory", None)
 
-        self._initialize_components()
+        # Fallback: initialize own components if titan doesn't have them yet
+        self._initialize_fallback_components()
 
         self.app = self._create_app() if FASTAPI_AVAILABLE else None
 
         self._stats = {
             "requests": 0,
             "errors": 0,
-            "start_time": time.time()
+            "start_time": time.time(),
         }
 
-    def _initialize_components(self):
-        """Initialize API components."""
-        self.vector_store = VectorMemoryStore()
-        self.logger.info("Vector memory initialized")
+    def _initialize_fallback_components(self):
+        """Initialize components only if titan didn't provide them."""
+        if self.vector_store is None:
+            self.vector_store = VectorMemoryStore()
+            self.logger.info("Vector memory initialized (API-local)")
 
-        self.tool_registry = ToolRegistry()
+        if self.tool_registry is None:
+            self.tool_registry = ToolRegistry()
 
         rag_tool = self.tool_registry.get("memory_search")
         if rag_tool and isinstance(rag_tool, RAGQueryTool):
@@ -124,38 +138,92 @@ class TitanAPIServer:
 
         self.logger.info(f"Tools registered: {self.tool_registry.list_tools()}")
 
-        if self.titan.cognitive_core and hasattr(self.titan.cognitive_core, 'model_nexus'):
+        if self.react_agent is None and self.titan.cognitive_core and hasattr(self.titan.cognitive_core, 'model_nexus'):
             self.react_agent = ReActAgent(
                 self.titan.cognitive_core.model_nexus,
-                self.tool_registry
+                self.tool_registry,
             )
             self.logger.info("ReAct agent initialized")
 
-        if self.titan.cognitive_core and hasattr(self.titan.cognitive_core, 'model_nexus'):
+        if self.rag_pipeline is None and self.titan.cognitive_core and hasattr(self.titan.cognitive_core, 'model_nexus'):
             self.rag_pipeline = RAGPipeline(
                 self.titan.cognitive_core.model_nexus,
-                self.vector_store
+                self.vector_store,
             )
             self.logger.info("RAG pipeline initialized")
 
-        self.conversation_memory = ConversationMemory(self.vector_store)
-        self.logger.info("Conversation memory initialized")
+        if self.conversation_memory is None:
+            self.conversation_memory = ConversationMemory(self.vector_store)
+            self.logger.info("Conversation memory initialized")
+
+    # ------------------------------------------------------------------
+    # Authentication helpers
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _extract_api_key(request: 'Request') -> Optional[str]:
+        """Extract API key from Authorization header or X-API-Key."""
+        auth = request.headers.get("authorization", "")
+        if auth.lower().startswith("bearer "):
+            return auth[7:].strip()
+        return request.headers.get("x-api-key")
+
+    def _verify_api_key(self, key: Optional[str]) -> bool:
+        """Timing-safe comparison of API key."""
+        expected = settings.TITAN_API_KEY
+        if not expected:
+            return True  # No key configured → auth disabled
+        if not key:
+            return False
+        return hmac.compare_digest(key, expected)
+
+    # ------------------------------------------------------------------
+    # SecurityKernel gate
+    # ------------------------------------------------------------------
+
+    def _authorize_action(self, category: ActionCategory, params: Optional[Dict] = None) -> bool:
+        """Check clearance via SecurityKernel. Returns True if allowed."""
+        if not self.titan.security:
+            return True
+        session = self.titan.security.get_current_session()
+        if not session:
+            return True  # No session → security kernel not enforcing
+        ok, _, _ = self.titan.security.authorize_action(session, category, params or {})
+        return ok
+
+    # ------------------------------------------------------------------
+    # App factory
+    # ------------------------------------------------------------------
 
     def _create_app(self) -> FastAPI:
         """Create and configure the FastAPI application."""
         app = FastAPI(
             title="Sovereign Titan API",
-            description="Enterprise AI Operating System API - OpenAI Compatible",
-            version="101.0.0"
+            description="Enterprise AI Operating System API — OpenAI Compatible",
+            version="101.0.0",
         )
 
+        # --- CORS (3c fix) ---
         app.add_middleware(
             CORSMiddleware,
-            allow_origins=["*"],
-            allow_credentials=True,
-            allow_methods=["*"],
-            allow_headers=["*"],
+            allow_origins=settings.TITAN_CORS_ORIGINS,
+            allow_credentials=False,
+            allow_methods=["GET", "POST", "OPTIONS"],
+            allow_headers=["Authorization", "Content-Type", "X-API-Key"],
         )
+
+        # --- Auth middleware (3b fix) ---
+        @app.middleware("http")
+        async def auth_middleware(request: Request, call_next):
+            if settings.TITAN_REQUIRE_AUTH and request.url.path not in _PUBLIC_PATHS:
+                key = self._extract_api_key(request)
+                if not self._verify_api_key(key):
+                    return JSONResponse(
+                        status_code=401,
+                        content={"detail": "Invalid or missing API key"},
+                    )
+            response = await call_next(request)
+            return response
 
         self._register_routes(app)
 
@@ -175,8 +243,8 @@ class TitanAPIServer:
                     "models": "/v1/models",
                     "memory": "/v1/memory",
                     "tools": "/v1/tools",
-                    "health": "/health"
-                }
+                    "health": "/health",
+                },
             }
 
         @app.get("/health")
@@ -185,7 +253,7 @@ class TitanAPIServer:
                 "status": "healthy",
                 "uptime": time.time() - self._stats["start_time"],
                 "requests": self._stats["requests"],
-                "errors": self._stats["errors"]
+                "errors": self._stats["errors"],
             }
 
         @app.get("/v1/models")
@@ -197,15 +265,15 @@ class TitanAPIServer:
                         "id": "sovereign-titan",
                         "object": "model",
                         "created": int(time.time()),
-                        "owned_by": "sovereign-titan"
+                        "owned_by": "sovereign-titan",
                     },
                     {
                         "id": "sovereign-titan-agent",
                         "object": "model",
                         "created": int(time.time()),
-                        "owned_by": "sovereign-titan"
-                    }
-                ]
+                        "owned_by": "sovereign-titan",
+                    },
+                ],
             }
 
         @app.post("/v1/chat/completions")
@@ -234,6 +302,9 @@ class TitanAPIServer:
                 use_agent = request.tools is not None or request.model == "sovereign-titan-agent"
 
                 if use_agent and self.react_agent:
+                    # SecurityKernel gate (3h)
+                    if not self._authorize_action(ActionCategory.EXECUTE_TRADE, {"source": "api_agent"}):
+                        raise HTTPException(status_code=403, detail="Action denied by security policy")
                     result = self.react_agent.run(last_user_msg)
                     response_text = result["answer"]
                 else:
@@ -251,7 +322,7 @@ class TitanAPIServer:
                 if request.stream:
                     return StreamingResponse(
                         self._stream_response(response_text, completion_id, request.model),
-                        media_type="text/event-stream"
+                        media_type="text/event-stream",
                     )
 
                 return ChatCompletionResponse(
@@ -262,16 +333,18 @@ class TitanAPIServer:
                         ChatCompletionChoice(
                             index=0,
                             message=ChatMessage(role="assistant", content=response_text),
-                            finish_reason="stop"
+                            finish_reason="stop",
                         )
                     ],
                     usage=Usage(
                         prompt_tokens=len(last_user_msg) // 4,
                         completion_tokens=len(response_text) // 4,
-                        total_tokens=(len(last_user_msg) + len(response_text)) // 4
-                    )
+                        total_tokens=(len(last_user_msg) + len(response_text)) // 4,
+                    ),
                 )
 
+            except HTTPException:
+                raise
             except Exception as e:
                 self._stats["errors"] += 1
                 self.logger.error(f"Chat completion error: {e}")
@@ -285,9 +358,8 @@ class TitanAPIServer:
             doc_id = self.vector_store.add(
                 text=request.text,
                 metadata=request.metadata,
-                collection=request.collection
+                collection=request.collection,
             )
-
             return {"success": True, "id": doc_id}
 
         @app.post("/v1/memory/search")
@@ -298,9 +370,8 @@ class TitanAPIServer:
             results = self.vector_store.search(
                 query=request.query,
                 n_results=request.n_results,
-                collection=request.collection
+                collection=request.collection,
             )
-
             return {"results": results}
 
         @app.get("/v1/memory/stats")
@@ -315,13 +386,17 @@ class TitanAPIServer:
                 raise HTTPException(status_code=503, detail="Tool registry not available")
             return {
                 "tools": self.tool_registry.list_tools(),
-                "schemas": self.tool_registry.get_schemas()
+                "schemas": self.tool_registry.get_schemas(),
             }
 
         @app.post("/v1/tools/execute")
         async def execute_tool(request: ToolExecuteRequest):
             if not self.tool_registry:
                 raise HTTPException(status_code=503, detail="Tool registry not available")
+
+            # SecurityKernel gate (3h)
+            if not self._authorize_action(ActionCategory.EXECUTE_TRADE, {"tool": request.tool}):
+                raise HTTPException(status_code=403, detail="Action denied by security policy")
 
             result = self.tool_registry.execute(request.tool, **request.parameters)
             return result.to_dict()
@@ -342,6 +417,8 @@ class TitanAPIServer:
         async def agent_run(task: str, context: Optional[str] = None):
             if not self.react_agent:
                 raise HTTPException(status_code=503, detail="Agent not available")
+            if not self._authorize_action(ActionCategory.EXECUTE_TRADE, {"source": "api_agent"}):
+                raise HTTPException(status_code=403, detail="Action denied by security policy")
             return self.react_agent.run(task, context)
 
         @app.websocket("/ws/chat")
@@ -361,7 +438,7 @@ class TitanAPIServer:
 
                     await websocket.send_json({
                         "type": "response",
-                        "content": response
+                        "content": response,
                     })
 
             except WebSocketDisconnect:
@@ -374,7 +451,7 @@ class TitanAPIServer:
         """Stream response as SSE events."""
         words = text.split()
 
-        for i, word in enumerate(words):
+        for word in words:
             chunk = {
                 "id": completion_id,
                 "object": "chat.completion.chunk",
@@ -383,10 +460,9 @@ class TitanAPIServer:
                 "choices": [{
                     "index": 0,
                     "delta": {"content": word + " "},
-                    "finish_reason": None
-                }]
+                    "finish_reason": None,
+                }],
             }
-
             yield f"data: {json.dumps(chunk)}\n\n"
             await asyncio.sleep(0.02)
 
@@ -398,28 +474,31 @@ class TitanAPIServer:
             "choices": [{
                 "index": 0,
                 "delta": {},
-                "finish_reason": "stop"
-            }]
+                "finish_reason": "stop",
+            }],
         }
-
         yield f"data: {json.dumps(final_chunk)}\n\n"
         yield "data: [DONE]\n\n"
 
-    def run(self, host: str = "0.0.0.0", port: int = 8000):
+    def run(self, host: Optional[str] = None, port: Optional[int] = None):
         """Run the API server."""
         if not FASTAPI_AVAILABLE:
             self.logger.error("FastAPI not available. Install: pip install fastapi uvicorn")
             return
 
+        host = host or settings.TITAN_API_HOST
+        port = port or settings.TITAN_API_PORT
         self.logger.info(f"Starting Sovereign Titan API on {host}:{port}")
         uvicorn.run(self.app, host=host, port=port)
 
-    async def run_async(self, host: str = "0.0.0.0", port: int = 8000):
+    async def run_async(self, host: Optional[str] = None, port: Optional[int] = None):
         """Run the API server asynchronously."""
         if not FASTAPI_AVAILABLE:
             self.logger.error("FastAPI not available")
             return
 
+        host = host or settings.TITAN_API_HOST
+        port = port or settings.TITAN_API_PORT
         config = uvicorn.Config(self.app, host=host, port=port)
         server = uvicorn.Server(config)
         await server.serve()
