@@ -1,0 +1,71 @@
+import { getApiKey } from '../lib/storage';
+
+function headers() {
+  const h = { 'Content-Type': 'application/json' };
+  const key = getApiKey();
+  if (key) h['Authorization'] = `Bearer ${key}`;
+  return h;
+}
+
+export async function fetchModels() {
+  const res = await fetch('/v1/models', { headers: headers() });
+  if (!res.ok) throw new Error(`Models request failed: ${res.status}`);
+  const json = await res.json();
+  return json.data || [];
+}
+
+export async function checkHealth() {
+  try {
+    const res = await fetch('/health', { signal: AbortSignal.timeout(5000) });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function* chatStream(messages, model, signal) {
+  const res = await fetch('/v1/chat/completions', {
+    method: 'POST',
+    headers: headers(),
+    signal,
+    body: JSON.stringify({
+      model,
+      messages,
+      stream: true,
+    }),
+  });
+
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    throw new Error(`Chat request failed (${res.status}): ${text}`);
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split('\n');
+    buffer = lines.pop();
+
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed || !trimmed.startsWith('data:')) continue;
+
+      const payload = trimmed.slice(5).trim();
+      if (payload === '[DONE]') return;
+
+      try {
+        const parsed = JSON.parse(payload);
+        const content = parsed.choices?.[0]?.delta?.content;
+        if (content) yield content;
+      } catch {
+        // skip malformed chunks
+      }
+    }
+  }
+}
