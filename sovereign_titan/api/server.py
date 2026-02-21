@@ -232,20 +232,10 @@ class TitanAPIServer:
     def _register_routes(self, app: FastAPI):
         """Register API routes."""
 
-        @app.get("/")
+        @app.get("/", include_in_schema=False)
         async def root():
-            return {
-                "name": "Sovereign Titan API",
-                "version": "101.0.0",
-                "status": "operational",
-                "endpoints": {
-                    "chat": "/v1/chat/completions",
-                    "models": "/v1/models",
-                    "memory": "/v1/memory",
-                    "tools": "/v1/tools",
-                    "health": "/health",
-                },
-            }
+            from fastapi.responses import RedirectResponse
+            return RedirectResponse(url="/docs")
 
         @app.get("/health")
         async def health():
@@ -308,7 +298,18 @@ class TitanAPIServer:
                     result = self.react_agent.run(last_user_msg)
                     response_text = result["answer"]
                 else:
-                    if self.titan.cognitive_core:
+                    # Prefer calling the LLM directly for chat completions
+                    model_nexus = None
+                    if self.titan.cognitive_core and hasattr(self.titan.cognitive_core, 'model_nexus'):
+                        model_nexus = self.titan.cognitive_core.model_nexus
+                    if model_nexus and not model_nexus._simulation_mode:
+                        response_text = model_nexus.generate(
+                            last_user_msg,
+                            system=system_prompt,
+                            temperature=request.temperature,
+                            max_tokens=request.max_tokens,
+                        )
+                    elif self.titan.cognitive_core:
                         result = self.titan.process(last_user_msg)
                         response_text = result.get("response", "")
                     else:

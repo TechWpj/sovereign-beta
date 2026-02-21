@@ -402,17 +402,21 @@ class ModelNexus:
             return self._simulate_generation(prompt, system_prompt, max_tokens, temperature)
 
     def _format_prompt(self, user_prompt: str, system_prompt: Optional[str] = None) -> str:
-        """Format prompt for the loaded model."""
+        """Format prompt for the loaded model.
+
+        Note: llama-cpp-python automatically prepends <|begin_of_text|>,
+        so we omit it here to avoid duplication.
+        """
         if system_prompt:
             return (
-                f"<|begin_of_text|><|start_header_id|>system<|end_header_id|>\n\n"
+                f"<|start_header_id|>system<|end_header_id|>\n\n"
                 f"{system_prompt}<|eot_id|>"
                 f"<|start_header_id|>user<|end_header_id|>\n\n"
                 f"{user_prompt}<|eot_id|>"
                 f"<|start_header_id|>assistant<|end_header_id|>\n\n"
             )
         return (
-            f"<|begin_of_text|><|start_header_id|>user<|end_header_id|>\n\n"
+            f"<|start_header_id|>user<|end_header_id|>\n\n"
             f"{user_prompt}<|eot_id|>"
             f"<|start_header_id|>assistant<|end_header_id|>\n\n"
         )
