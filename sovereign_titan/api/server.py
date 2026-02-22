@@ -25,6 +25,8 @@ except ImportError:
     FastAPI = None  # type: ignore[assignment,misc]
     uvicorn = None  # type: ignore[assignment]
 
+from pathlib import Path
+
 from sovereign_titan.tools.registry import ToolRegistry
 from sovereign_titan.tools.rag_tool import RAGQueryTool
 from sovereign_titan.memory.vector_store import VectorMemoryStore
@@ -90,7 +92,8 @@ if FASTAPI_AVAILABLE:
 
 
 # Endpoints that never require authentication
-_PUBLIC_PATHS = frozenset({"/", "/health", "/docs", "/openapi.json", "/redoc"})
+_PUBLIC_PATHS = frozenset({"/", "/health", "/docs", "/openapi.json", "/redoc", "/favicon.svg"})
+_PUBLIC_PREFIXES = ("/assets/",)
 
 
 class TitanAPIServer:
@@ -205,6 +208,9 @@ class TitanAPIServer:
     # App factory
     # ------------------------------------------------------------------
 
+    # Path to built frontend (frontend/dist relative to project root)
+    _FRONTEND_DIR = Path(__file__).resolve().parent.parent.parent / "frontend" / "dist"
+
     def _create_app(self) -> FastAPI:
         """Create and configure the FastAPI application."""
         app = FastAPI(
@@ -225,7 +231,9 @@ class TitanAPIServer:
         # --- Auth middleware (3b fix) ---
         @app.middleware("http")
         async def auth_middleware(request: Request, call_next):
-            if settings.TITAN_REQUIRE_AUTH and request.url.path not in _PUBLIC_PATHS:
+            path = request.url.path
+            is_public = path in _PUBLIC_PATHS or any(path.startswith(p) for p in _PUBLIC_PREFIXES)
+            if settings.TITAN_REQUIRE_AUTH and not is_public:
                 key = self._extract_api_key(request)
                 if not self._verify_api_key(key):
                     return JSONResponse(
@@ -262,14 +270,54 @@ class TitanAPIServer:
                 asyncio.create_task(workflow_engine.start_scheduler())
 
         self._register_routes(app)
+        self._mount_frontend(app)
 
         return app
+
+    def _mount_frontend(self, app: FastAPI):
+        """Serve the React frontend from frontend/dist if it exists."""
+        dist = self._FRONTEND_DIR
+        if not dist.is_dir():
+            self.logger.info("No frontend/dist found — UI disabled, Swagger at /docs")
+            return
+
+        from fastapi.staticfiles import StaticFiles
+        from fastapi.responses import FileResponse
+
+        assets_dir = dist / "assets"
+        if assets_dir.is_dir():
+            app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="frontend-assets")
+
+        index_html = dist / "index.html"
+
+        @app.get("/favicon.svg", include_in_schema=False)
+        async def favicon():
+            fav = dist / "favicon.svg"
+            if fav.exists():
+                return FileResponse(str(fav), media_type="image/svg+xml")
+            from fastapi import HTTPException as _H
+            raise _H(status_code=404)
+
+        # SPA catch-all: any path not matched by API routes serves index.html
+        @app.get("/{path:path}", include_in_schema=False)
+        async def spa_catch_all(path: str):
+            if index_html.exists():
+                return FileResponse(str(index_html), media_type="text/html")
+            from fastapi import HTTPException as _H
+            raise _H(status_code=404)
+
+        self.logger.info(f"Frontend mounted from {dist}")
 
     def _register_routes(self, app: FastAPI):
         """Register API routes."""
 
         @app.get("/", include_in_schema=False)
         async def root():
+            # Serve frontend if available, otherwise fall back to Swagger
+            index_html = self._FRONTEND_DIR / "index.html"
+            if index_html.exists():
+                from fastapi.responses import FileResponse
+                return FileResponse(str(index_html), media_type="text/html")
             from fastapi.responses import RedirectResponse
             return RedirectResponse(url="/docs")
 
@@ -380,7 +428,15 @@ class TitanAPIServer:
                     if suffix in ("coding", "reasoning", "tool_calling"):
                         fleet_role = suffix
 
+                # Auto-detect tool_use for default model and route to ReAct agent
+                if not use_agent and not use_deep and not fleet_role and self.react_agent:
+                    from sovereign_titan.routing.classifier import TaskClassifier
+                    task_type = TaskClassifier.classify(last_user_msg)
+                    if task_type == "tool_use":
+                        use_agent = True
+
                 if fleet_role and fleet:
+                    # Direct fleet role routing (e.g. sovereign-titan-coding)
                     response_text = fleet.generate(
                         last_user_msg,
                         system=system_prompt,
@@ -400,9 +456,8 @@ class TitanAPIServer:
                         ),
                         media_type="text/event-stream",
                     )
-
-                if use_agent and self.react_agent:
-                    # SecurityKernel gate (3h)
+                elif use_agent and self.react_agent:
+                    # SecurityKernel gate
                     if not self._authorize_action(ActionCategory.EXECUTE_TRADE, {"source": "api_agent"}):
                         raise HTTPException(status_code=403, detail="Action denied by security policy")
 
@@ -418,7 +473,7 @@ class TitanAPIServer:
                     result = self.react_agent.run(last_user_msg, context=system_prompt)
                     response_text = result["answer"]
                 else:
-                    # Prefer calling the LLM directly for chat completions
+                    # Default: route through fleet (auto-classifies) or model_nexus
                     model_nexus = None
                     if self.titan.cognitive_core and hasattr(self.titan.cognitive_core, 'model_nexus'):
                         model_nexus = self.titan.cognitive_core.model_nexus
@@ -434,6 +489,13 @@ class TitanAPIServer:
                         response_text = result.get("response", "")
                     else:
                         response_text = "Cognitive core not available"
+
+                # Strip <think>...</think> tags from reasoning model output
+                import re
+                response_text = re.sub(r'<think>.*?</think>\s*', '', response_text, flags=re.DOTALL)
+                # Strip \boxed{...} LaTeX wrapper
+                response_text = re.sub(r'\\boxed\{([^}]*)\}', r'\1', response_text)
+                response_text = response_text.strip()
 
                 if self.conversation_memory:
                     self.conversation_memory.add_turn("assistant", response_text)

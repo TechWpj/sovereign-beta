@@ -68,6 +68,13 @@ def create_enhanced_titan(config: Optional[Dict] = None):
     from sovereign_titan.cognitive.inner_monologue import InnerMonologue
     from sovereign_titan.autonomous.background_tasks import BackgroundTaskManager
 
+    # When fleet mode is enabled, prevent the default ModelNexus from loading
+    # a model (it would waste VRAM). The fleet will replace it after init.
+    if settings.TITAN_FLEET_ENABLED:
+        config = config or {}
+        config.setdefault("cognitive_engines", {})
+        config["cognitive_engines"]["model_nexus"] = {"backend": "simulation"}
+
     titan = SovereignTitanV101Unified(config)
 
     # Core components
@@ -85,6 +92,9 @@ def create_enhanced_titan(config: Optional[Dict] = None):
         titan.cognitive_core.model_nexus if titan.cognitive_core else None
     )
 
+    # Model Router (create early so fleet can use it)
+    titan.router = ModelRouter()
+
     # ---------------------------------------------------------------
     # Fleet vs single-model wiring
     # ---------------------------------------------------------------
@@ -93,7 +103,7 @@ def create_enhanced_titan(config: Optional[Dict] = None):
     if settings.TITAN_FLEET_ENABLED:
         from sovereign_titan.cognitive.model_fleet import ModelFleet
 
-        fleet = ModelFleet()
+        fleet = ModelFleet(router=titan.router)
         titan.model_fleet = fleet
 
         # Role-locked proxies for each consumer
@@ -198,8 +208,7 @@ def create_enhanced_titan(config: Optional[Dict] = None):
     else:
         titan.assistant = EmailCalendarAssistant()
 
-    # Model Router
-    titan.router = ModelRouter()
+    # Model Router already created above (before fleet wiring)
 
     # Image Generator
     titan.image_gen = ImageGenerator()

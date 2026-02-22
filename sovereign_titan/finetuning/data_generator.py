@@ -71,20 +71,29 @@ class ToolTrainingDataGenerator:
         observation: str,
         answer: str,
     ) -> dict:
-        """Single tool-call example (THOUGHT -> ACTION -> OBSERVATION -> ANSWER)."""
-        assistant_content = (
-            f"THOUGHT: {thought}\n"
-            f"ACTION: {action}\n"
-            f"ACTION_INPUT: {json.dumps(action_input)}\n"
-            f"OBSERVATION: {observation}\n"
-            f"THOUGHT: I have the result.\n"
-            f"ANSWER: {answer}"
-        )
+        """Single tool-call example using proper multi-turn format.
+
+        Turn 1 (assistant): THOUGHT + ACTION + ACTION_INPUT — model STOPS here.
+        Turn 2 (user):      OBSERVATION provided by the system.
+        Turn 3 (assistant): THOUGHT + ANSWER.
+
+        This teaches the model to stop after ACTION_INPUT and wait for
+        the real observation instead of hallucinating one.
+        """
         return {
             "messages": [
                 {"role": "system", "content": self.system_prompt},
                 {"role": "user", "content": user_msg},
-                {"role": "assistant", "content": assistant_content},
+                {"role": "assistant", "content": (
+                    f"THOUGHT: {thought}\n"
+                    f"ACTION: {action}\n"
+                    f"ACTION_INPUT: {json.dumps(action_input)}"
+                )},
+                {"role": "user", "content": f"OBSERVATION: {observation}"},
+                {"role": "assistant", "content": (
+                    f"THOUGHT: I have the result.\n"
+                    f"ANSWER: {answer}"
+                )},
             ]
         }
 
@@ -100,29 +109,41 @@ class ToolTrainingDataGenerator:
         }
 
     def _make_multi_step_example(self, user_msg: str, steps: List[dict]) -> dict:
-        """Multi-step ReAct chain with 2+ tool calls.
+        """Multi-step ReAct chain with 2+ tool calls using multi-turn format.
+
+        Each tool call becomes its own assistant/user turn pair:
+          assistant: THOUGHT + ACTION + ACTION_INPUT  (model stops)
+          user:      OBSERVATION                       (system provides)
+        Final step:
+          assistant: THOUGHT + ANSWER
 
         Each step dict: {thought, action, action_input, observation}
-        The last step should have an ``answer`` key instead of/alongside observation.
+        The last step should have an ``answer`` key.
         """
-        parts: List[str] = []
-        for i, step in enumerate(steps):
-            parts.append(f"THOUGHT: {step['thought']}")
-            if "action" in step:
-                parts.append(f"ACTION: {step['action']}")
-                parts.append(f"ACTION_INPUT: {json.dumps(step['action_input'])}")
-                parts.append(f"OBSERVATION: {step.get('observation', 'Success.')}")
-            if "answer" in step:
-                parts.append(f"THOUGHT: {step.get('final_thought', 'I have all the information needed.')}")
-                parts.append(f"ANSWER: {step['answer']}")
+        messages: List[dict] = [
+            {"role": "system", "content": self.system_prompt},
+            {"role": "user", "content": user_msg},
+        ]
 
-        return {
-            "messages": [
-                {"role": "system", "content": self.system_prompt},
-                {"role": "user", "content": user_msg},
-                {"role": "assistant", "content": "\n".join(parts)},
-            ]
-        }
+        for step in steps:
+            if "action" in step:
+                messages.append({"role": "assistant", "content": (
+                    f"THOUGHT: {step['thought']}\n"
+                    f"ACTION: {step['action']}\n"
+                    f"ACTION_INPUT: {json.dumps(step['action_input'])}"
+                )})
+                messages.append({"role": "user", "content": (
+                    f"OBSERVATION: {step.get('observation', 'Success.')}"
+                )})
+
+            if "answer" in step:
+                final_thought = step.get('final_thought', 'I have all the information needed.')
+                messages.append({"role": "assistant", "content": (
+                    f"THOUGHT: {final_thought}\n"
+                    f"ANSWER: {step['answer']}"
+                )})
+
+        return {"messages": messages}
 
     # ------------------------------------------------------------------
     # A. Tool calling examples (~20-30 per tool)

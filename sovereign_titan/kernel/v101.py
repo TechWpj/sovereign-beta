@@ -34,7 +34,7 @@ class SovereignTitanV101Unified:
         # Phase 1: Cognitive Core
         self.cognitive_core = None
         try:
-            self.cognitive_core = SovereignTitan()
+            self.cognitive_core = SovereignTitan(self.config)
             self.logger.info("Cognitive Core initialized")
         except Exception as e:
             self.logger.warning(f"Cognitive Core failed: {e}")

@@ -39,18 +39,19 @@ class FineTuningConfig:
     def tool_calling_preset(cls) -> "FineTuningConfig":
         """Preset optimized for tool-calling / ReAct fine-tuning.
 
+        Uses Qwen2.5-3B-Instruct — fits on 20GB AMD GPU via DirectML.
         Targets all attention AND MLP projection layers for better
         structured-output (JSON) and tool-selection accuracy.
         """
         return cls(
             method="lora",
-            base_model="meta-llama/Meta-Llama-3.1-8B-Instruct",
+            base_model="Qwen/Qwen2.5-3B-Instruct",
             output_dir="./finetuned_model",
             epochs=3,
-            batch_size=1,           # Small batch for memory efficiency
+            batch_size=2,
             learning_rate=2e-4,
             warmup_steps=50,
-            max_length=2048,
+            max_length=1024,
             lora_r=16,
             lora_alpha=32,
             lora_dropout=0.05,

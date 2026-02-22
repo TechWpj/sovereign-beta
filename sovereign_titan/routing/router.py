@@ -51,7 +51,7 @@ class ModelRouter:
             strengths=["tool_use", "action", "fast"],
             speed=1.0,
             cost=0.0,
-            max_tokens=8192,
+            max_tokens=16384,
         ))
 
         self.add_model(ModelProfile(
@@ -60,7 +60,7 @@ class ModelRouter:
             strengths=["general", "analysis", "creative", "math"],
             speed=0.8,
             cost=0.0,
-            max_tokens=16384,
+            max_tokens=32768,
         ))
 
         self.add_model(ModelProfile(

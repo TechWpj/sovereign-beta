@@ -65,8 +65,8 @@ TITAN_MODEL_FILE: str = os.environ.get(
 TITAN_GPU_LAYERS: int = int(os.environ.get("TITAN_GPU_LAYERS", "-1"))
 """Number of layers to offload to GPU (-1 = all)."""
 
-TITAN_CONTEXT_LENGTH: int = int(os.environ.get("TITAN_CONTEXT_LENGTH", "25600"))
-"""Context window size for the model (default 25K — Llama 3.1 supports 131K, limited by Vulkan buffer size)."""
+TITAN_CONTEXT_LENGTH: int = int(os.environ.get("TITAN_CONTEXT_LENGTH", "32768"))
+"""Context window size for the model (default 32K — limited by Vulkan allocation caps with multi-model fleet)."""
 
 # ---------------------------------------------------------------------------
 # Fleet: Multi-Model Specialist Architecture
@@ -78,14 +78,14 @@ TITAN_FLEET_ENABLED: bool = _bool(os.environ.get("TITAN_FLEET_ENABLED", "false")
 TITAN_TOOL_MODEL_PATH: Optional[str] = os.environ.get("TITAN_TOOL_MODEL_PATH")
 TITAN_TOOL_MODEL_NAME: str = os.environ.get("TITAN_TOOL_MODEL_NAME", "bartowski/Qwen2.5-3B-Instruct-GGUF")
 TITAN_TOOL_MODEL_FILE: str = os.environ.get("TITAN_TOOL_MODEL_FILE", "Qwen2.5-3B-Instruct-Q4_K_M.gguf")
-TITAN_TOOL_CONTEXT_LENGTH: int = int(os.environ.get("TITAN_TOOL_CONTEXT_LENGTH", "8192"))
+TITAN_TOOL_CONTEXT_LENGTH: int = int(os.environ.get("TITAN_TOOL_CONTEXT_LENGTH", "16384"))
 TITAN_TOOL_GPU_LAYERS: int = int(os.environ.get("TITAN_TOOL_GPU_LAYERS", "-1"))
 
 # Reasoning Specialist (Phi-4-mini-reasoning)
 TITAN_REASONING_MODEL_PATH: Optional[str] = os.environ.get("TITAN_REASONING_MODEL_PATH")
 TITAN_REASONING_MODEL_NAME: str = os.environ.get("TITAN_REASONING_MODEL_NAME", "bartowski/microsoft_Phi-4-mini-reasoning-GGUF")
 TITAN_REASONING_MODEL_FILE: str = os.environ.get("TITAN_REASONING_MODEL_FILE", "microsoft_Phi-4-mini-reasoning-Q4_K_M.gguf")
-TITAN_REASONING_CONTEXT_LENGTH: int = int(os.environ.get("TITAN_REASONING_CONTEXT_LENGTH", "16384"))
+TITAN_REASONING_CONTEXT_LENGTH: int = int(os.environ.get("TITAN_REASONING_CONTEXT_LENGTH", "32768"))
 TITAN_REASONING_GPU_LAYERS: int = int(os.environ.get("TITAN_REASONING_GPU_LAYERS", "-1"))
 
 # Coding Specialist (DeepSeek-Coder-1.3B-Instruct)

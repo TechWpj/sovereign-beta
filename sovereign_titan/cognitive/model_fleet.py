@@ -11,12 +11,15 @@ import logging
 import time
 from collections import deque
 from dataclasses import dataclass, field
-from typing import Any, Deque, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Deque, Dict, List, Optional
 
 from sovereign_titan import settings
 from sovereign_titan.cognitive.prompt_templates import PromptFormatter, get_formatter
 from sovereign_titan.routing.classifier import TaskClassifier
 from sovereign_titan.utils import INTERNAL_LOG
+
+if TYPE_CHECKING:
+    from sovereign_titan.routing.router import ModelRouter
 
 
 # ---------------------------------------------------------------------------
@@ -62,8 +65,22 @@ _ROLE_MAP: Dict[str, str] = {
 }
 
 
-def _classify_to_role(query: str) -> str:
-    """Classify a query and map to a fleet role."""
+def _classify_to_role(query: str, router: Optional["ModelRouter"] = None) -> str:
+    """Classify a query and map to a fleet role.
+
+    If a ModelRouter is provided, routing decisions flow through it
+    (which uses TaskClassifier internally). Otherwise falls back to
+    direct TaskClassifier → role mapping.
+    """
+    if router is not None:
+        try:
+            profile = router.route(query)
+            # Fleet profile names are "fleet-{role}" e.g. "fleet-coding"
+            if profile.name.startswith("fleet-"):
+                return profile.name[len("fleet-"):]
+        except Exception:
+            pass  # fall through to direct classification
+
     task_type = TaskClassifier.classify(query)
     return _ROLE_MAP.get(task_type, "reasoning")
 
@@ -79,10 +96,11 @@ class ModelFleet:
     ``fleet.generate(prompt, ...)`` and it auto-routes to the best specialist.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, router: Optional["ModelRouter"] = None) -> None:
         self.logger = logging.getLogger("ModelFleet")
         self._specialists: Dict[str, SpecialistModel] = {}
         self._simulation_mode = False
+        self._router: Optional["ModelRouter"] = router
 
         # Context management (ModelNexus compat)
         self.context_buffer: Deque[Dict[str, str]] = deque(maxlen=100)
@@ -94,6 +112,11 @@ class ModelFleet:
         self.current_model: Optional[str] = "fleet"
 
         self._load_all()
+
+    def set_router(self, router: "ModelRouter") -> None:
+        """Attach a ModelRouter for intelligent routing decisions."""
+        self._router = router
+        self.logger.info("ModelRouter connected to fleet")
 
     # ------------------------------------------------------------------
     # Loading
@@ -211,7 +234,7 @@ class ModelFleet:
             )
 
         # Determine role
-        target_role = role or _classify_to_role(prompt)
+        target_role = role or _classify_to_role(prompt, self._router)
         specialist = self._specialists.get(target_role)
 
         # Fallback chain: reasoning → tool_calling → coding → any

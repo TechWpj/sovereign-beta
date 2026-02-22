@@ -22,6 +22,10 @@ class ReActAgent:
     4. Repeats until task is complete
     """
 
+    # Stop sequences to prevent the model from generating past ACTION_INPUT
+    # or hallucinating observations / looping.
+    STOP_SEQUENCES = ["\nOBSERVATION:", "\nOBSERVATION"]
+
     REACT_SYSTEM_PROMPT = """You are Sovereign Titan, an autonomous AI operating system running on local hardware with full system access.
 {time_context}
 You have access to tools for interacting with the computer. Use them when the user wants you to DO something (search, calculate, read/write files, run commands, control hardware). Do NOT use tools when the user is asking a question you can answer from knowledge.
@@ -122,12 +126,14 @@ RULES:
             # Build prompt
             full_prompt = "\n\n".join(messages)
 
-            # Generate response
+            # Generate response — stop sequences prevent the model from
+            # hallucinating OBSERVATION or looping after ACTION_INPUT.
             response = self.model.generate(
                 prompt=full_prompt,
                 system=system_prompt,
-                temperature=0.3,  # Lower temperature for more focused reasoning
-                max_tokens=1024
+                temperature=0.3,
+                max_tokens=512,
+                stop_sequences=self.STOP_SEQUENCES,
             )
 
             # Parse response
@@ -415,7 +421,8 @@ RULES:
                 prompt=full_prompt,
                 system=system_prompt,
                 temperature=0.3,
-                max_tokens=1024,
+                max_tokens=512,
+                stop_sequences=self.STOP_SEQUENCES,
             )
 
             parsed = self._parse_response(response)
