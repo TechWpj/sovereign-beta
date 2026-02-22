@@ -126,6 +126,23 @@ def create_enhanced_titan(config: Optional[Dict] = None):
     # Plugin manager
     titan.plugins = PluginManager()
 
+    # Consciousness (Inner Monologue) — must be before API server so it picks them up
+    if settings.TITAN_CONSCIOUSNESS_ENABLED:
+        titan.inner_monologue = InnerMonologue(config={
+            "idle_interval": settings.TITAN_CONSCIOUSNESS_INTERVAL,
+            "min_interval": 60,
+            "max_tokens": 80,
+        })
+    else:
+        titan.inner_monologue = None
+
+    # Background Task Manager
+    titan.bg_manager = BackgroundTaskManager()
+
+    # Wire time awareness into the ReAct agent
+    if hasattr(titan, 'react_agent') and titan.react_agent and titan.inner_monologue:
+        titan.react_agent.inner_monologue = titan.inner_monologue
+
     # API server
     titan.api_server = TitanAPIServer(titan)
 
@@ -173,23 +190,6 @@ def create_enhanced_titan(config: Optional[Dict] = None):
         titan.hardware_map = hw_mapper.build_map()
     except Exception:
         titan.hardware_map = {}
-
-    # Consciousness (Inner Monologue)
-    if settings.TITAN_CONSCIOUSNESS_ENABLED:
-        titan.inner_monologue = InnerMonologue(config={
-            "idle_interval": settings.TITAN_CONSCIOUSNESS_INTERVAL,
-            "min_interval": 60,
-            "max_tokens": 80,
-        })
-    else:
-        titan.inner_monologue = None
-
-    # Background Task Manager
-    titan.bg_manager = BackgroundTaskManager()
-
-    # Wire time awareness into the ReAct agent
-    if hasattr(titan, 'react_agent') and titan.react_agent and titan.inner_monologue:
-        titan.react_agent.inner_monologue = titan.inner_monologue
 
     return titan
 
