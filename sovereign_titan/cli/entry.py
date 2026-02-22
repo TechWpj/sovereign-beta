@@ -44,6 +44,7 @@ def create_enhanced_titan(config: Optional[Dict] = None):
     from sovereign_titan.memory.conversation import ConversationMemory
     from sovereign_titan.memory.rag import RAGPipeline
     from sovereign_titan.agents.react import ReActAgent
+    from sovereign_titan.agents.tool_memory import ToolOutcomeMemory
     from sovereign_titan.agents.orchestrator import AgentOrchestrator
     from sovereign_titan.vision.engine import VisionEngine
     from sovereign_titan.observability.stack import ObservabilityStack
@@ -96,6 +97,11 @@ def create_enhanced_titan(config: Optional[Dict] = None):
     titan.router = ModelRouter()
 
     # ---------------------------------------------------------------
+    # Tool outcome memory (persists tool success/failure knowledge)
+    # ---------------------------------------------------------------
+    titan.tool_memory = ToolOutcomeMemory("./tool_outcomes.json")
+
+    # ---------------------------------------------------------------
     # Fleet vs single-model wiring
     # ---------------------------------------------------------------
     titan.model_fleet = None
@@ -111,7 +117,10 @@ def create_enhanced_titan(config: Optional[Dict] = None):
         reasoning_model = fleet.get_model("reasoning")
         coding_model = fleet.get_model("coding")
 
-        titan.react_agent = ReActAgent(tool_model, titan.tool_registry, max_iterations=15)
+        titan.react_agent = ReActAgent(
+            tool_model, titan.tool_registry, max_iterations=15,
+            tool_memory=titan.tool_memory,
+        )
         titan.react_agent.coding_model = coding_model
         titan.deep_analysis = DeepAnalysisPipeline(reasoning_model, titan.tool_registry, titan.vector_store)
         titan.rag_pipeline = RAGPipeline(reasoning_model, titan.vector_store)
@@ -125,7 +134,10 @@ def create_enhanced_titan(config: Optional[Dict] = None):
     elif titan.cognitive_core and hasattr(titan.cognitive_core, 'model_nexus'):
         model = titan.cognitive_core.model_nexus
 
-        titan.react_agent = ReActAgent(model, titan.tool_registry, max_iterations=15)
+        titan.react_agent = ReActAgent(
+            model, titan.tool_registry, max_iterations=15,
+            tool_memory=titan.tool_memory,
+        )
         titan.deep_analysis = DeepAnalysisPipeline(model, titan.tool_registry, titan.vector_store)
         titan.rag_pipeline = RAGPipeline(model, titan.vector_store)
         titan.orchestrator = AgentOrchestrator(model, titan.tool_registry)
@@ -218,6 +230,10 @@ def create_enhanced_titan(config: Optional[Dict] = None):
         titan.cognitive_core.model_nexus if titan.cognitive_core else None,
         titan.vector_store
     )
+
+    # Wire self-improvement into ReAct agent
+    if hasattr(titan, 'react_agent') and titan.react_agent:
+        titan.react_agent.self_improvement = titan.self_improve
 
     # Hardware Map
     try:

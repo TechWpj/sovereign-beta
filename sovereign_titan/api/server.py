@@ -33,6 +33,7 @@ from sovereign_titan.memory.vector_store import VectorMemoryStore
 from sovereign_titan.memory.conversation import ConversationMemory
 from sovereign_titan.memory.rag import RAGPipeline
 from sovereign_titan.agents.react import ReActAgent
+from sovereign_titan.agents.tool_memory import ToolOutcomeMemory
 from sovereign_titan.agents.deep_analysis import DeepAnalysisPipeline
 from sovereign_titan.security.types import ActionCategory
 from sovereign_titan.tools.audio_tools import AudioControlTool
@@ -152,9 +153,15 @@ class TitanAPIServer:
         self.logger.info(f"Tools registered: {self.tool_registry.list_tools()}")
 
         if self.react_agent is None and self.titan.cognitive_core and hasattr(self.titan.cognitive_core, 'model_nexus'):
+            tool_memory = getattr(self.titan, 'tool_memory', None)
+            if tool_memory is None:
+                tool_memory = ToolOutcomeMemory("./tool_outcomes.json")
+            self_improve = getattr(self.titan, 'self_improve', None)
             self.react_agent = ReActAgent(
                 self.titan.cognitive_core.model_nexus,
                 self.tool_registry,
+                tool_memory=tool_memory,
+                self_improvement=self_improve,
             )
             self.logger.info("ReAct agent initialized")
 

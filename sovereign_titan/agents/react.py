@@ -9,6 +9,8 @@ from typing import TYPE_CHECKING, Any, Dict, Generator, List, Optional
 if TYPE_CHECKING:
     from sovereign_titan.models.nexus import ModelNexus
     from sovereign_titan.tools.registry import ToolRegistry
+    from sovereign_titan.agents.tool_memory import ToolOutcomeMemory
+    from sovereign_titan.self_improvement.engine import SelfImprovementEngine
 
 
 class ReActAgent:
@@ -20,6 +22,9 @@ class ReActAgent:
     2. Selects and executes a tool
     3. Observes the result
     4. Repeats until task is complete
+
+    Enhanced with ToolOutcomeMemory for learning from failures and
+    self-improvement feedback integration.
     """
 
     # Stop sequences to prevent the model from generating past ACTION_INPUT
@@ -48,7 +53,7 @@ TOOL SELECTION — ALWAYS pick the MOST SPECIFIC tool:
 - take a screenshot                  → screen_capture
 - Docker / WSL                       → container_control
 - ONLY use "shell" if no other tool fits. Never use shell to open programs.
-
+{tool_history_hints}
 MULTI-STEP TASKS: Some tasks need multiple tool calls. For example:
 - "Play song X on YouTube" → Step 1: web_search for "X YouTube" → Step 2: open the URL from results
 - "What's the weather?" → Step 1: web_search for "weather [city]" → Step 2: ANSWER with the result
@@ -74,20 +79,198 @@ RULES:
 - Stop and ANSWER as soon as you have enough information
 - NEVER fabricate URLs or data — use web_search to look things up
 - ANSWER must be plain natural language — never include THOUGHT/ACTION/ACTION_INPUT in your answer
+- If a tool fails, try a DIFFERENT tool or different parameters — do NOT repeat the same call
 """
 
     def __init__(self, model_nexus: ModelNexus, tool_registry: ToolRegistry,
                  max_iterations: int = 10, inner_monologue=None,
-                 coding_model=None):
+                 coding_model=None, tool_memory: Optional[ToolOutcomeMemory] = None,
+                 self_improvement: Optional[SelfImprovementEngine] = None):
         self.model = model_nexus
         self.tools = tool_registry
         self.max_iterations = max_iterations
         self.inner_monologue = inner_monologue
         self.coding_model = coding_model  # Optional fleet coding specialist
+        self.tool_memory = tool_memory
+        self.self_improvement = self_improvement
         self.logger = logging.getLogger("ReActAgent")
 
         # Execution history
         self.history: List[Dict[str, Any]] = []
+
+    # ------------------------------------------------------------------
+    # System prompt helpers
+    # ------------------------------------------------------------------
+
+    def _build_time_context(self) -> str:
+        if not self.inner_monologue:
+            return ""
+        tc = self.inner_monologue.get_time_context()
+        return (
+            f"\nCurrent Time Awareness:\n"
+            f"Current time: {tc['current_time']} ({tc['time_of_day']}, {tc['day_of_week']})\n"
+            f"Session uptime: {tc['session_uptime']}\n"
+            f"Last user interaction: {tc['last_user_interaction']}\n"
+        )
+
+    def _build_tool_history_hints(self) -> str:
+        """Inject learned tool preferences from ToolOutcomeMemory."""
+        if not self.tool_memory:
+            return ""
+        hints = self.tool_memory.get_all_hints()
+        if hints:
+            return "\n" + hints
+        return ""
+
+    def _build_system_prompt(self, override: Optional[str] = None) -> str:
+        base = self.REACT_SYSTEM_PROMPT.format(
+            tools_description=self.tools.get_tools_description(),
+            time_context=self._build_time_context(),
+            tool_history_hints=self._build_tool_history_hints(),
+        )
+        if override:
+            return override + "\n\n" + base
+        return base
+
+    # ------------------------------------------------------------------
+    # Tool memory + self-improvement integration
+    # ------------------------------------------------------------------
+
+    def _classify_task(self, task: str) -> str:
+        """Classify the current task into an action type for tool memory."""
+        if not self.tool_memory:
+            return "general"
+        from sovereign_titan.agents.tool_memory import classify_action
+        return classify_action(task)
+
+    def _record_outcome(self, action_type: str, tool_name: str,
+                        tool_input: dict, success: bool, error: str = ""):
+        """Record a tool outcome in memory and feed self-improvement."""
+        if self.tool_memory:
+            self.tool_memory.record(action_type, tool_name, tool_input,
+                                    success, error)
+        if self.self_improvement:
+            try:
+                result_text = "success" if success else error[:500]
+                self.self_improvement.add_feedback(
+                    query=f"tool_exec:{action_type}:{tool_name}",
+                    response=result_text,
+                    rating=1.0 if success else 0.0,
+                    feedback_text=(
+                        f"Tool {tool_name} {'succeeded' if success else 'failed'} "
+                        f"for {action_type}"
+                    ),
+                )
+            except Exception as exc:
+                self.logger.debug("Self-improvement feedback failed: %s", exc)
+
+    def _build_failure_hint(self, action_type: str, tool_name: str,
+                            tried_tools: List[str], error: str) -> str:
+        """Build an informative failure message with alternative suggestions."""
+        parts = [f"OBSERVATION: Tool FAILED with error: {error}"]
+
+        if self.tool_memory:
+            # Check for a known working alternative
+            alt = self.tool_memory.suggest_alternative(action_type, tool_name)
+            if alt:
+                parts.append(
+                    f"\nSYSTEM: Tool '{tool_name}' failed for this type of task "
+                    f"({action_type}). In the past, '{alt}' has worked. "
+                    f"Try '{alt}' instead."
+                )
+            else:
+                # List untried tools
+                available = self.tools.list_tools()
+                untried = self.tool_memory.get_untried_tools(
+                    action_type, tried_tools, available,
+                )
+                # Filter to plausibly useful tools (exclude the ones unlikely to help)
+                if untried:
+                    suggestions = ", ".join(untried[:5])
+                    parts.append(
+                        f"\nSYSTEM: Tool '{tool_name}' failed. "
+                        f"You must NOT claim this succeeded. "
+                        f"Tools not yet tried: {suggestions}. "
+                        f"Try one of those with appropriate parameters, "
+                        f"or ANSWER explaining the failure honestly."
+                    )
+                else:
+                    parts.append(
+                        "\nSYSTEM: You must NOT claim this succeeded. "
+                        "Try different parameters or a different approach, "
+                        "or ANSWER explaining the failure honestly."
+                    )
+        else:
+            parts.append(
+                "\nSYSTEM: You must NOT claim this succeeded. Try a different "
+                "tool or approach, or ANSWER explaining the failure."
+            )
+
+        return "\n".join(parts)
+
+    def _build_streak_failure_hint(self, action_type: str, tool_name: str,
+                                   streak: int, tried_tools: List[str],
+                                   error: str) -> str:
+        """Build message for consecutive failures of the same tool."""
+        parts = [f"OBSERVATION: Tool FAILED with error: {error}"]
+
+        available = self.tools.list_tools()
+        untried = [t for t in available if t not in tried_tools]
+
+        if untried:
+            suggestions = ", ".join(untried[:5])
+            parts.append(
+                f"\nSYSTEM: The '{tool_name}' tool has failed {streak} times "
+                f"in a row. Do NOT use '{tool_name}' again. "
+                f"Do NOT claim success. "
+                f"Available alternatives: {suggestions}. "
+                f"Try one of those, or ANSWER honestly about the failure."
+            )
+        else:
+            # All tools exhausted — give up gracefully
+            tried_str = ", ".join(tried_tools)
+            parts.append(
+                f"\nSYSTEM: The '{tool_name}' tool has failed {streak} times "
+                f"and you have tried: {tried_str}. All tools exhausted. "
+                f"ANSWER the user honestly — explain what you tried and "
+                f"what went wrong."
+            )
+
+        return "\n".join(parts)
+
+    def _build_duplicate_hint(self, action_type: str, tool_name: str,
+                              tried_tools: List[str]) -> str:
+        """Build message when the model tries the exact same call again."""
+        if self.tool_memory:
+            alt = self.tool_memory.suggest_alternative(action_type, tool_name)
+            if alt:
+                return (
+                    f"SYSTEM: You just issued the exact same tool call that "
+                    f"already failed. Do NOT repeat it. "
+                    f"You already tried '{tool_name}' and it failed. "
+                    f"Use '{alt}' instead — it has worked for this type of "
+                    f"task ({action_type}) before."
+                )
+
+        available = self.tools.list_tools()
+        untried = [t for t in available if t not in tried_tools]
+        if untried:
+            suggestions = ", ".join(untried[:5])
+            return (
+                f"SYSTEM: You just issued the exact same tool call that "
+                f"already failed. Do NOT repeat it. "
+                f"Try a different tool. Options: {suggestions}"
+            )
+
+        return (
+            "SYSTEM: You just issued the exact same tool call that "
+            "already failed. Do NOT repeat it. Tell the user what "
+            "went wrong honestly and suggest an alternative."
+        )
+
+    # ------------------------------------------------------------------
+    # Main run loop (non-streaming)
+    # ------------------------------------------------------------------
 
     def run(self, task: str, context: Optional[str] = None) -> Dict[str, Any]:
         """
@@ -100,24 +283,9 @@ RULES:
         Returns:
             Dictionary with 'answer', 'reasoning_trace', and 'tools_used'
         """
-        # Build time context if inner monologue is available
-        time_ctx = ""
-        if self.inner_monologue:
-            tc = self.inner_monologue.get_time_context()
-            time_ctx = (
-                f"\nCurrent Time Awareness:\n"
-                f"Current time: {tc['current_time']} ({tc['time_of_day']}, {tc['day_of_week']})\n"
-                f"Session uptime: {tc['session_uptime']}\n"
-                f"Last user interaction: {tc['last_user_interaction']}\n"
-            )
+        system_prompt = self._build_system_prompt()
+        action_type = self._classify_task(task)
 
-        # Build system prompt with tool descriptions
-        system_prompt = self.REACT_SYSTEM_PROMPT.format(
-            tools_description=self.tools.get_tools_description(),
-            time_context=time_ctx,
-        )
-
-        # Initialize conversation
         messages = []
         if context:
             messages.append(f"Context: {context}\n")
@@ -125,16 +293,15 @@ RULES:
 
         reasoning_trace = []
         tools_used = []
+        tried_tools: List[str] = []  # All tools attempted this session
         format_failures = 0
         tool_fail_streak = 0
         last_failed_tool: Optional[str] = None
+        last_action_sig: Optional[str] = None
 
         for iteration in range(self.max_iterations):
-            # Build prompt
             full_prompt = "\n\n".join(messages)
 
-            # Generate response — stop sequences prevent the model from
-            # hallucinating OBSERVATION or looping after ACTION_INPUT.
             response = self.model.generate(
                 prompt=full_prompt,
                 system=system_prompt,
@@ -143,14 +310,12 @@ RULES:
                 stop_sequences=self.STOP_SEQUENCES,
             )
 
-            # Parse response
             parsed = self._parse_response(response)
             reasoning_trace.append(parsed)
 
             self.logger.debug(f"Iteration {iteration + 1}: {parsed['type']}")
 
             if parsed['type'] == 'answer':
-                # Task complete
                 return {
                     "answer": self._sanitize_answer(parsed['content']),
                     "reasoning_trace": reasoning_trace,
@@ -160,14 +325,42 @@ RULES:
 
             elif parsed['type'] == 'action':
                 format_failures = 0
-                # Execute tool
                 tool_name = parsed['action']
                 tool_input = parsed['action_input']
 
+                tool_name, tool_input = self._auto_correct_tool(
+                    tool_name, tool_input,
+                )
+                parsed['action'] = tool_name
+                parsed['action_input'] = tool_input
+
+                # Detect duplicate action
+                action_sig = f"{tool_name}:{json.dumps(tool_input, sort_keys=True)}"
+                if action_sig == last_action_sig:
+                    self.logger.warning(
+                        "Duplicate action detected (%s); injecting alternative hint.",
+                        tool_name,
+                    )
+                    messages.append(
+                        self._build_duplicate_hint(action_type, tool_name, tried_tools)
+                    )
+                    last_action_sig = None
+                    continue
+                last_action_sig = action_sig
+
+                if tool_name not in tried_tools:
+                    tried_tools.append(tool_name)
                 tools_used.append({"tool": tool_name, "input": tool_input})
 
                 # Execute
                 result = self.tools.execute(tool_name, **tool_input)
+
+                # Record outcome
+                self._record_outcome(
+                    action_type, tool_name, tool_input,
+                    result.success,
+                    str(result.error) if not result.success else "",
+                )
 
                 # Track consecutive failures of the same tool
                 if not result.success:
@@ -180,30 +373,28 @@ RULES:
                     tool_fail_streak = 0
                     last_failed_tool = None
 
-                # Strip any hallucinated OBSERVATION from the LLM output
                 clean_response = self._strip_hallucinated_observation(response)
                 messages.append(clean_response)
 
-                if tool_fail_streak >= 2:
-                    messages.append(
-                        f"OBSERVATION: {result}\n\n"
-                        f"SYSTEM: The {tool_name} tool has failed {tool_fail_streak} "
-                        "times in a row. Do NOT call it again. Use the information "
-                        "you already have and provide your ANSWER now."
-                    )
-                    tool_fail_streak = 0
-                    last_failed_tool = None
+                if not result.success and tool_fail_streak >= 2:
+                    messages.append(self._build_streak_failure_hint(
+                        action_type, tool_name, tool_fail_streak,
+                        tried_tools, str(result.error),
+                    ))
+                    # Don't reset — let the model try something else
+                elif not result.success:
+                    messages.append(self._build_failure_hint(
+                        action_type, tool_name, tried_tools,
+                        str(result.error),
+                    ))
                 else:
                     messages.append(f"OBSERVATION: {result}")
 
                 reasoning_trace[-1]['observation'] = str(result)
 
             else:
-                # Model didn't follow the ReAct format
                 format_failures += 1
-
                 if format_failures >= 2:
-                    # Treat raw response as direct answer (sanitized)
                     self.logger.info(
                         "Model not following ReAct format after %d attempts; "
                         "treating raw response as direct answer.", format_failures,
@@ -214,6 +405,162 @@ RULES:
                         "tools_used": tools_used,
                         "iterations": iteration + 1,
                     }
+                messages.append(response)
+                messages.append(
+                    "Please format your response with THOUGHT, then either "
+                    "ACTION/ACTION_INPUT or ANSWER."
+                )
+
+        # Max iterations reached — report all failures honestly
+        tried_summary = ", ".join(tried_tools) if tried_tools else "none"
+        return {
+            "answer": (
+                f"I was unable to complete the task within the allowed iterations. "
+                f"Tools tried: {tried_summary}."
+            ),
+            "reasoning_trace": reasoning_trace,
+            "tools_used": tools_used,
+            "iterations": self.max_iterations,
+            "incomplete": True
+        }
+
+    # ------------------------------------------------------------------
+    # Streaming run loop
+    # ------------------------------------------------------------------
+
+    def run_streaming(
+        self, task: str, context: Optional[str] = None,
+        system_prompt_override: Optional[str] = None,
+    ) -> Generator[Dict[str, Any], None, None]:
+        """
+        Run the ReAct loop, yielding intermediate steps as typed dicts.
+
+        Yields:
+            {"type": "thought", "content": "..."}
+            {"type": "tool_call", "tool": "...", "input": {...}}
+            {"type": "tool_result", "tool": "...", "output": "...", "success": bool}
+            {"type": "answer", "content": "..."}
+        """
+        system_prompt = self._build_system_prompt(override=system_prompt_override)
+        action_type = self._classify_task(task)
+
+        messages: List[str] = []
+        if context:
+            messages.append(f"Context: {context}\n")
+        messages.append(f"Task: {task}")
+
+        format_failures = 0
+        tool_fail_streak = 0
+        tried_tools: List[str] = []
+        last_failed_tool: Optional[str] = None
+        last_action_sig: Optional[str] = None
+
+        for iteration in range(self.max_iterations):
+            full_prompt = "\n\n".join(messages)
+
+            response = self.model.generate(
+                prompt=full_prompt,
+                system=system_prompt,
+                temperature=0.3,
+                max_tokens=512,
+                stop_sequences=self.STOP_SEQUENCES,
+            )
+
+            parsed = self._parse_response(response)
+            self.logger.info(
+                "Iteration %d | type=%s | raw response (first 300 chars): %s",
+                iteration + 1, parsed['type'], response[:300],
+            )
+
+            if parsed.get("thought"):
+                yield {"type": "thought", "content": parsed["thought"]}
+
+            if parsed["type"] == "answer":
+                yield {"type": "answer", "content": parsed["content"]}
+                return
+
+            elif parsed["type"] == "action":
+                format_failures = 0
+                tool_name = parsed["action"]
+                tool_input = parsed["action_input"]
+
+                tool_name, tool_input = self._auto_correct_tool(
+                    tool_name, tool_input,
+                )
+                parsed['action'] = tool_name
+                parsed['action_input'] = tool_input
+
+                # Detect duplicate action
+                action_sig = f"{tool_name}:{json.dumps(tool_input, sort_keys=True)}"
+                if action_sig == last_action_sig:
+                    self.logger.warning(
+                        "Duplicate action detected (%s); injecting alternative hint.",
+                        tool_name,
+                    )
+                    messages.append(
+                        self._build_duplicate_hint(action_type, tool_name, tried_tools)
+                    )
+                    last_action_sig = None
+                    continue
+                last_action_sig = action_sig
+
+                if tool_name not in tried_tools:
+                    tried_tools.append(tool_name)
+
+                yield {"type": "tool_call", "tool": tool_name, "input": tool_input}
+
+                result = self.tools.execute(tool_name, **tool_input)
+
+                yield {
+                    "type": "tool_result",
+                    "tool": tool_name,
+                    "output": str(result.output) if result.success else str(result.error),
+                    "success": result.success,
+                }
+
+                # Record outcome
+                self._record_outcome(
+                    action_type, tool_name, tool_input,
+                    result.success,
+                    str(result.error) if not result.success else "",
+                )
+
+                # Track consecutive failures
+                if not result.success:
+                    if tool_name == last_failed_tool:
+                        tool_fail_streak += 1
+                    else:
+                        tool_fail_streak = 1
+                        last_failed_tool = tool_name
+                else:
+                    tool_fail_streak = 0
+                    last_failed_tool = None
+
+                clean_response = self._strip_hallucinated_observation(response)
+                messages.append(clean_response)
+
+                if not result.success and tool_fail_streak >= 2:
+                    messages.append(self._build_streak_failure_hint(
+                        action_type, tool_name, tool_fail_streak,
+                        tried_tools, str(result.error),
+                    ))
+                elif not result.success:
+                    messages.append(self._build_failure_hint(
+                        action_type, tool_name, tried_tools,
+                        str(result.error),
+                    ))
+                else:
+                    messages.append(f"OBSERVATION: {result}")
+
+            else:
+                format_failures += 1
+                if format_failures >= 2:
+                    self.logger.info(
+                        "Model not following ReAct format after %d attempts; "
+                        "treating raw response as direct answer.", format_failures,
+                    )
+                    yield {"type": "answer", "content": response.strip()}
+                    return
 
                 messages.append(response)
                 messages.append(
@@ -222,13 +569,18 @@ RULES:
                 )
 
         # Max iterations reached
-        return {
-            "answer": "I was unable to complete the task within the allowed iterations.",
-            "reasoning_trace": reasoning_trace,
-            "tools_used": tools_used,
-            "iterations": self.max_iterations,
-            "incomplete": True
+        tried_summary = ", ".join(tried_tools) if tried_tools else "none"
+        yield {
+            "type": "answer",
+            "content": (
+                f"I was unable to complete the task within the allowed iterations. "
+                f"Tools tried: {tried_summary}."
+            ),
         }
+
+    # ------------------------------------------------------------------
+    # Parsing
+    # ------------------------------------------------------------------
 
     def _parse_response(self, response: str) -> Dict[str, Any]:
         """Parse the model's response to extract thought, action, or answer."""
@@ -260,20 +612,16 @@ RULES:
             result['action'] = action_match.group(1).strip()
 
             # Extract ACTION_INPUT — try JSON first, then bare value fallback
-            # Stop at OBSERVATION (which the LLM sometimes fabricates)
             input_match = re.search(
                 r'ACTION_INPUT:\s*(\{.+?\})\s*(?:$|OBSERVATION|THOUGHT|ACTION|ANSWER)',
                 response, _I,
             )
             if not input_match:
-                # Greedy fallback: grab everything that looks like JSON
                 input_match = re.search(r'ACTION_INPUT:\s*(\{.+\})', response, _I)
             if input_match:
                 raw_json = input_match.group(1)
                 result['action_input'] = self._parse_json_lenient(raw_json)
             else:
-                # Fallback: model may have written a bare value without JSON
-                # e.g. "ACTION_INPUT: https://example.com" or "ACTION_INPUT: 2+2"
                 bare_match = re.search(
                     r'ACTION_INPUT:\s*(.+?)(?:\n|$)', response, re.IGNORECASE,
                 )
@@ -294,7 +642,6 @@ RULES:
     def _parse_json_lenient(raw: str) -> Dict[str, Any]:
         """Try to parse JSON, falling back to common fixups."""
         # Step 0: strip trailing junk after the closing brace
-        # (LLM sometimes appends OBSERVATION, comments, etc.)
         brace_depth = 0
         end_pos = len(raw)
         for i, ch in enumerate(raw):
@@ -312,19 +659,15 @@ RULES:
         except json.JSONDecodeError:
             pass
 
-        # Step 1: Fix unescaped backslashes (Windows paths like C:\Users\...)
-        # Turn lone \ into \\ but don't double-escape already-escaped \\
+        # Step 1: Fix unescaped backslashes (Windows paths)
         fixed = re.sub(r'(?<!\\)\\(?![\\"/bfnrtu])', r'\\\\', raw)
         try:
             return json.loads(fixed)
         except json.JSONDecodeError:
             pass
 
-        # Step 2: Replace single-quoted string values with double-quoted
-        # e.g. {'key': 'value'} → {"key": "value"}
-        # Be careful: only replace quotes that are JSON string delimiters
+        # Step 2: Replace single-quoted strings with double-quoted
         fixed2 = re.sub(r"'([^']*)'", r'"\1"', raw)
-        # Also fix backslashes in the single-quote-fixed version
         fixed2 = re.sub(r'(?<!\\)\\(?![\\"/bfnrtu])', r'\\\\', fixed2)
         try:
             return json.loads(fixed2)
@@ -332,7 +675,6 @@ RULES:
             pass
 
         # Step 3: Try extracting key-value pairs manually
-        # Handles cases like {"command": "some value"} where escaping is broken
         pairs = {}
         for m in re.finditer(r'["\']?(\w+)["\']?\s*:\s*["\']([^"\']*)["\']', raw):
             pairs[m.group(1)] = m.group(2)
@@ -345,32 +687,86 @@ RULES:
     def _sanitize_answer(text: str) -> str:
         """Strip any leaked ReAct markers, <think> tags, and \\boxed{} from
         text before returning it to the user."""
-        # Strip <think>...</think> blocks
         text = re.sub(r'<think>.*?</think>\s*', '', text, flags=re.DOTALL)
-        # Strip \boxed{...}
         text = re.sub(r'\\boxed\{([^}]*)\}', r'\1', text)
-        # Strip any leading THOUGHT:/ACTION:/ACTION_INPUT:/OBSERVATION: lines
         text = re.sub(
             r'^(THOUGHT|ACTION|ACTION_INPUT|OBSERVATION)\s*:.*$',
             '', text, flags=re.MULTILINE | re.IGNORECASE,
         )
-        # Collapse multiple blank lines into one
         text = re.sub(r'\n{3,}', '\n\n', text)
         return text.strip()
 
+    # ------------------------------------------------------------------
+    # Auto-correction
+    # ------------------------------------------------------------------
+
+    _SHELL_TO_SYSCTL_RE = re.compile(
+        r'^(start|launch|open|run)\s+', re.IGNORECASE,
+    )
+
+    _URL_RE = re.compile(r'^https?://', re.IGNORECASE)
+
+    @staticmethod
+    def _auto_correct_tool(
+        tool_name: str, tool_input: Dict[str, Any],
+    ) -> tuple:
+        """Redirect common model mistakes to the correct tool.
+
+        The fine-tuned model frequently picks ``shell`` for tasks that
+        should use ``system_control``.  This method detects those cases
+        and rewrites the call so the right tool executes.
+        """
+        if tool_name != "shell":
+            return tool_name, tool_input
+
+        cmd = tool_input.get("command", "")
+
+        # Fix: command value is a JSON string (model wrapped params as string)
+        if cmd.startswith("{"):
+            try:
+                inner = json.loads(cmd)
+                if isinstance(inner, dict):
+                    # Extract actual command from inner JSON
+                    cmd = inner.get("command", inner.get("target", str(inner)))
+                    tool_input = dict(tool_input)
+                    tool_input["command"] = cmd
+            except (json.JSONDecodeError, TypeError):
+                pass
+
+        # Fix: bare URL in command → open in Chrome
+        if ReActAgent._URL_RE.match(cmd.strip()):
+            return "system_control", {
+                "action": "start_program",
+                "target": f"chrome {cmd.strip()}",
+            }
+
+        # Pattern 1: shell command that is just launching a program
+        _launchers = {
+            "calc", "calculator", "notepad", "chrome", "firefox",
+            "msedge", "explorer", "cmd", "powershell", "code",
+            "spotify", "discord", "steam", "vlc", "taskmgr",
+            "mspaint", "winword", "excel", "outlook",
+        }
+        first_word = cmd.split()[0].lower().strip('"\'') if cmd.strip() else ""
+        bare = first_word.rsplit(".exe", 1)[0]
+        if bare in _launchers or ReActAgent._SHELL_TO_SYSCTL_RE.match(cmd):
+            return "system_control", {"action": "start_program", "target": cmd}
+
+        # Pattern 2: "start <program>" PowerShell-style
+        if cmd.lower().startswith("start "):
+            target = cmd[6:].strip()
+            return "system_control", {"action": "start_program", "target": target}
+
+        # Pattern 3: taskkill / kill commands
+        if cmd.lower().startswith(("taskkill", "kill ")):
+            target = cmd.split()[-1] if len(cmd.split()) > 1 else cmd
+            return "system_control", {"action": "kill_process", "target": target}
+
+        return tool_name, tool_input
+
     @staticmethod
     def _strip_hallucinated_observation(response: str) -> str:
-        """
-        Remove any OBSERVATION the LLM fabricated in its own output.
-
-        The model sometimes writes:
-            ACTION_INPUT: {...}
-            OBSERVATION: The result is ...
-        We must strip everything from OBSERVATION onward so it doesn't
-        pollute the conversation history (the real observation comes from
-        the tool execution).
-        """
-        # Only strip OBSERVATION that appears AFTER ACTION_INPUT
+        """Remove any OBSERVATION the LLM fabricated in its own output."""
         m = re.search(r'(ACTION_INPUT:.+?)(\n\s*OBSERVATION:)', response, re.IGNORECASE | re.DOTALL)
         if m:
             return response[:m.end(1)].rstrip()
@@ -380,9 +776,6 @@ RULES:
         """
         When the LLM writes a bare value instead of JSON for ACTION_INPUT,
         map it to the tool's first required parameter.
-
-        e.g. ACTION: web_fetch / ACTION_INPUT: https://example.com
-             → {"url": "https://example.com"}
         """
         tool = self.tools.get(tool_name)
         if tool:
@@ -393,150 +786,14 @@ RULES:
                         tool_name, pname,
                     )
                     return {pname: bare_value}
-        # No required param found — return as generic "input"
         return {"input": bare_value}
 
-    def run_streaming(
-        self, task: str, context: Optional[str] = None,
-        system_prompt_override: Optional[str] = None,
-    ) -> Generator[Dict[str, Any], None, None]:
-        """
-        Run the ReAct loop, yielding intermediate steps as typed dicts.
-
-        Yields:
-            {"type": "thought", "content": "..."}
-            {"type": "tool_call", "tool": "...", "input": {...}}
-            {"type": "tool_result", "tool": "...", "output": "...", "success": bool}
-            {"type": "answer", "content": "..."}
-        """
-        time_ctx = ""
-        if self.inner_monologue:
-            tc = self.inner_monologue.get_time_context()
-            time_ctx = (
-                f"\nCurrent Time Awareness:\n"
-                f"Current time: {tc['current_time']} ({tc['time_of_day']}, {tc['day_of_week']})\n"
-                f"Session uptime: {tc['session_uptime']}\n"
-                f"Last user interaction: {tc['last_user_interaction']}\n"
-            )
-
-        base_system = self.REACT_SYSTEM_PROMPT.format(
-            tools_description=self.tools.get_tools_description(),
-            time_context=time_ctx,
-        )
-        if system_prompt_override:
-            # Put persona first, ReAct format instructions last (recency bias)
-            system_prompt = system_prompt_override + "\n\n" + base_system
-        else:
-            system_prompt = base_system
-
-        messages: List[str] = []
-        if context:
-            messages.append(f"Context: {context}\n")
-        messages.append(f"Task: {task}")
-
-        format_failures = 0  # Track consecutive format failures
-        tool_fail_streak = 0  # Consecutive failures of the same tool
-        last_failed_tool: Optional[str] = None
-
-        for iteration in range(self.max_iterations):
-            full_prompt = "\n\n".join(messages)
-
-            response = self.model.generate(
-                prompt=full_prompt,
-                system=system_prompt,
-                temperature=0.3,
-                max_tokens=512,
-                stop_sequences=self.STOP_SEQUENCES,
-            )
-
-            parsed = self._parse_response(response)
-            self.logger.info(
-                "Iteration %d | type=%s | raw response (first 300 chars): %s",
-                iteration + 1, parsed['type'], response[:300],
-            )
-
-            # Yield thought if present
-            if parsed.get("thought"):
-                yield {"type": "thought", "content": parsed["thought"]}
-
-            if parsed["type"] == "answer":
-                yield {"type": "answer", "content": parsed["content"]}
-                return
-
-            elif parsed["type"] == "action":
-                format_failures = 0  # Reset on successful parse
-                tool_name = parsed["action"]
-                tool_input = parsed["action_input"]
-
-                yield {"type": "tool_call", "tool": tool_name, "input": tool_input}
-
-                result = self.tools.execute(tool_name, **tool_input)
-
-                yield {
-                    "type": "tool_result",
-                    "tool": tool_name,
-                    "output": str(result.output) if result.success else str(result.error),
-                    "success": result.success,
-                }
-
-                # Track consecutive failures of the same tool
-                if not result.success:
-                    if tool_name == last_failed_tool:
-                        tool_fail_streak += 1
-                    else:
-                        tool_fail_streak = 1
-                        last_failed_tool = tool_name
-                else:
-                    tool_fail_streak = 0
-                    last_failed_tool = None
-
-                # Strip any hallucinated OBSERVATION from the LLM output
-                clean_response = self._strip_hallucinated_observation(response)
-                messages.append(clean_response)
-
-                if tool_fail_streak >= 2:
-                    # Force the model to stop retrying and answer
-                    messages.append(
-                        f"OBSERVATION: {result}\n\n"
-                        f"SYSTEM: The {tool_name} tool has failed {tool_fail_streak} "
-                        "times in a row. Do NOT call it again. Use the information "
-                        "you already have and provide your ANSWER now."
-                    )
-                    tool_fail_streak = 0
-                    last_failed_tool = None
-                else:
-                    messages.append(f"OBSERVATION: {result}")
-
-            else:
-                # Model didn't follow the ReAct format
-                format_failures += 1
-
-                if format_failures >= 2:
-                    # After 2 consecutive format failures, treat raw response
-                    # as a direct answer — the model is likely just responding
-                    # conversationally and doesn't need tools.
-                    self.logger.info(
-                        "Model not following ReAct format after %d attempts; "
-                        "treating raw response as direct answer.", format_failures,
-                    )
-                    yield {"type": "answer", "content": response.strip()}
-                    return
-
-                messages.append(response)
-                messages.append(
-                    "Please format your response with THOUGHT, then either "
-                    "ACTION/ACTION_INPUT or ANSWER."
-                )
-
-        # Max iterations reached
-        yield {
-            "type": "answer",
-            "content": "I was unable to complete the task within the allowed iterations.",
-        }
+    # ------------------------------------------------------------------
+    # Async
+    # ------------------------------------------------------------------
 
     async def run_async(self, task: str, context: Optional[str] = None) -> Dict[str, Any]:
         """Async version of run()."""
-        # For now, just wrap the sync version
         return await asyncio.get_event_loop().run_in_executor(
             None, lambda: self.run(task, context)
         )

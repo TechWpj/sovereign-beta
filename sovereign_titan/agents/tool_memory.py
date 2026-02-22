@@ -1,0 +1,268 @@
+"""Persistent tool outcome memory for the ReAct agent.
+
+Records which tools succeed/fail for different action types so the agent
+can learn from past experience and pick better tools on future attempts.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import re
+import time
+from typing import Any, Dict, List, Optional
+
+logger = logging.getLogger("ToolOutcomeMemory")
+
+
+# ---------------------------------------------------------------------------
+# Action-type classification
+# ---------------------------------------------------------------------------
+
+_ACTION_PATTERNS: List[tuple] = [
+    ("open_program", re.compile(
+        r"\b(open|launch|start|run)\b.*(app|program|calculator|notepad|chrome|firefox|"
+        r"edge|explorer|cmd|powershell|code|spotify|discord|steam|vlc|taskmgr|"
+        r"mspaint|winword|excel|outlook|terminal|browser)\b", re.I)),
+    ("kill_process", re.compile(
+        r"\b(kill|stop|end|terminate|close)\b.*(process|task|program|app)\b", re.I)),
+    # calculate before web_search so "what is 2+2" routes to calculate
+    ("calculate", re.compile(
+        r"\b(calculate|compute|math|solve|equation)\b|what\s*is\s*\d", re.I)),
+    ("open_url", re.compile(
+        r"\b(go\s*to|open|visit|navigate)\b.*\b(url|http|www|\.com|\.org|\.net|website)\b", re.I)),
+    ("play_media", re.compile(
+        r"\b(play|stream)\b.*(song|video|music|youtube|spotify|media)\b", re.I)),
+    ("web_search", re.compile(
+        r"\b(search|find|look\s*up|google|bing|what\s*is|who\s*is|how\s*to)\b", re.I)),
+    ("file_ops", re.compile(
+        r"\b(read|write|delete|create|move|copy|rename)\b.*(file|folder|directory)\b", re.I)),
+    ("system_info", re.compile(
+        r"\b(hardware|cpu|gpu|ram|memory|disk|system\s*info|specs|temperature)\b", re.I)),
+]
+
+
+def classify_action(text: str) -> str:
+    """Classify a user request / tool action into a category."""
+    for action_type, pattern in _ACTION_PATTERNS:
+        if pattern.search(text):
+            return action_type
+    return "general"
+
+
+# ---------------------------------------------------------------------------
+# Outcome record
+# ---------------------------------------------------------------------------
+
+class OutcomeRecord:
+    """A single aggregated record of tool usage for an action type."""
+
+    __slots__ = ("tool", "params_summary", "success", "fail_count",
+                 "success_count", "last_error", "last_used")
+
+    def __init__(self, tool: str, params_summary: str = "",
+                 success: bool = True, fail_count: int = 0,
+                 success_count: int = 0, last_error: str = "",
+                 last_used: float = 0.0):
+        self.tool = tool
+        self.params_summary = params_summary
+        self.success = success
+        self.fail_count = fail_count
+        self.success_count = success_count
+        self.last_error = last_error
+        self.last_used = last_used or time.time()
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "tool": self.tool,
+            "params_summary": self.params_summary,
+            "success": self.success,
+            "fail_count": self.fail_count,
+            "success_count": self.success_count,
+            "last_error": self.last_error,
+            "last_used": self.last_used,
+        }
+
+    @classmethod
+    def from_dict(cls, d: Dict[str, Any]) -> "OutcomeRecord":
+        return cls(
+            tool=d.get("tool", ""),
+            params_summary=d.get("params_summary", ""),
+            success=d.get("success", True),
+            fail_count=d.get("fail_count", 0),
+            success_count=d.get("success_count", 0),
+            last_error=d.get("last_error", ""),
+            last_used=d.get("last_used", 0.0),
+        )
+
+
+# ---------------------------------------------------------------------------
+# Main memory class
+# ---------------------------------------------------------------------------
+
+class ToolOutcomeMemory:
+    """Records which tools succeed/fail for different action types.
+
+    Persists to a JSON file so knowledge survives restarts.
+    Provides lookup: given an action description, which tools have
+    worked before and which have failed?
+    """
+
+    def __init__(self, path: str = "./tool_outcomes.json"):
+        self._path = path
+        self._outcomes: Dict[str, List[OutcomeRecord]] = {}
+        self._load()
+
+    # -- Persistence --------------------------------------------------------
+
+    def _load(self):
+        """Load outcomes from disk."""
+        if not os.path.exists(self._path):
+            return
+        try:
+            with open(self._path, "r", encoding="utf-8") as f:
+                raw = json.load(f)
+            for action_type, records in raw.items():
+                self._outcomes[action_type] = [
+                    OutcomeRecord.from_dict(r) for r in records
+                ]
+            logger.info("Loaded tool outcomes from %s (%d action types)",
+                        self._path, len(self._outcomes))
+        except Exception as exc:
+            logger.warning("Failed to load tool outcomes from %s: %s",
+                           self._path, exc)
+
+    def _save(self):
+        """Persist outcomes to disk."""
+        try:
+            raw = {}
+            for action_type, records in self._outcomes.items():
+                raw[action_type] = [r.to_dict() for r in records]
+            os.makedirs(os.path.dirname(self._path) or ".", exist_ok=True)
+            with open(self._path, "w", encoding="utf-8") as f:
+                json.dump(raw, f, indent=2)
+        except Exception as exc:
+            logger.warning("Failed to save tool outcomes to %s: %s",
+                           self._path, exc)
+
+    # -- Recording ----------------------------------------------------------
+
+    def _params_summary(self, tool_input: dict) -> str:
+        """Create a short summary of params for matching."""
+        keys = sorted(tool_input.keys())[:3]
+        parts = []
+        for k in keys:
+            v = str(tool_input.get(k, ""))[:40]
+            parts.append(f"{k}={v}")
+        return "; ".join(parts)
+
+    def record(self, action_type: str, tool_name: str,
+               tool_input: dict, success: bool, error: str = ""):
+        """Record a tool execution outcome."""
+        records = self._outcomes.setdefault(action_type, [])
+        summary = self._params_summary(tool_input)
+
+        # Find existing record for this tool
+        existing = None
+        for rec in records:
+            if rec.tool == tool_name:
+                existing = rec
+                break
+
+        if existing:
+            if success:
+                existing.success_count += 1
+                existing.success = True
+            else:
+                existing.fail_count += 1
+                existing.last_error = error[:200]
+                # Only mark as failed if it has never succeeded
+                if existing.success_count == 0:
+                    existing.success = False
+            existing.params_summary = summary
+            existing.last_used = time.time()
+        else:
+            records.append(OutcomeRecord(
+                tool=tool_name,
+                params_summary=summary,
+                success=success,
+                fail_count=0 if success else 1,
+                success_count=1 if success else 0,
+                last_error="" if success else error[:200],
+                last_used=time.time(),
+            ))
+
+        self._save()
+
+    # -- Querying -----------------------------------------------------------
+
+    def get_working_tools(self, action_type: str) -> List[str]:
+        """Return tools that have succeeded for this action type."""
+        records = self._outcomes.get(action_type, [])
+        return [r.tool for r in records if r.success_count > 0]
+
+    def get_failed_tools(self, action_type: str) -> List[str]:
+        """Return tools that have failed for this action type."""
+        records = self._outcomes.get(action_type, [])
+        return [r.tool for r in records
+                if r.fail_count > 0 and r.success_count == 0]
+
+    def suggest_alternative(self, action_type: str,
+                            failed_tool: str) -> Optional[str]:
+        """Suggest a different tool that has worked for this action type."""
+        working = self.get_working_tools(action_type)
+        for tool in working:
+            if tool != failed_tool:
+                return tool
+        return None
+
+    def get_untried_tools(self, action_type: str,
+                          tried_tools: List[str],
+                          available_tools: List[str]) -> List[str]:
+        """Return available tools that haven't been tried for this action type."""
+        tried_set = set(tried_tools)
+        return [t for t in available_tools if t not in tried_set]
+
+    def get_hint(self, action_type: str) -> str:
+        """Generate a hint string for the model about what works."""
+        records = self._outcomes.get(action_type, [])
+        if not records:
+            return ""
+
+        parts = []
+        for rec in records:
+            total = rec.success_count + rec.fail_count
+            if total == 0:
+                continue
+            if rec.success_count > 0 and rec.fail_count == 0:
+                parts.append(
+                    f"use {rec.tool} — worked {rec.success_count}/{total} times"
+                )
+            elif rec.success_count == 0 and rec.fail_count > 0:
+                parts.append(
+                    f"Do NOT use {rec.tool} — failed {rec.fail_count}/{total} times"
+                )
+            else:
+                rate = rec.success_count / total
+                parts.append(
+                    f"{rec.tool}: {rate:.0%} success ({rec.success_count}/{total})"
+                )
+
+        if not parts:
+            return ""
+        return f"For '{action_type}': " + ". ".join(parts) + "."
+
+    def get_all_hints(self) -> str:
+        """Generate a full hints block for injection into the system prompt."""
+        hints = []
+        for action_type in sorted(self._outcomes.keys()):
+            h = self.get_hint(action_type)
+            if h:
+                hints.append(f"- {h}")
+        if not hints:
+            return ""
+        return (
+            "\nLEARNED TOOL PREFERENCES (from past experience):\n"
+            + "\n".join(hints)
+            + "\n"
+        )
