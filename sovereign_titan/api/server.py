@@ -1002,7 +1002,8 @@ class TitanAPIServer:
 
         try:
             while True:
-                step = await loop.run_in_executor(None, _next, gen)
+                async with model_lock:
+                    step = await loop.run_in_executor(None, _next, gen)
                 if step is None:
                     break
 

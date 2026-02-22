@@ -918,8 +918,11 @@ class InnerMonologue:
 
     @staticmethod
     def _clean_thought(text: str) -> str:
-        """Clean up generated thought text."""
+        """Clean up generated thought text. Returns empty string for garbage."""
         text = text.strip()
+        # Reject simulation mode fallback output
+        if "SIMULATION MODE" in text or "no inference backend loaded" in text:
+            return ""
         # Remove surrounding quotes
         if len(text) >= 2 and text[0] == text[-1] and text[0] in ('"', "'"):
             text = text[1:-1].strip()
