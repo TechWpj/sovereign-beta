@@ -6,11 +6,13 @@ is free.  Thoughts are grounded in real system data to prevent
 hallucination.
 
 Multi-mode consciousness cycles:
-  THINK   — Original ambient thought generation
-  LEARN   — Extract insights from recent conversations -> KnowledgeGraph
-  REFLECT — Review performance via SelfImprovementEngine
-  ACT     — Proactively submit background tasks
-  PLAN    — Set/review goals via AutonomyEngine
+  THINK       — Original ambient thought generation
+  LEARN       — Extract insights from recent conversations -> KnowledgeGraph
+  REFLECT     — Review performance via SelfImprovementEngine
+  ACT         — Proactively submit background tasks
+  PLAN        — Set/review goals via AutonomyEngine
+  CONSOLIDATE — Consolidate scattered memory entries
+  RESEARCH    — Web research for new knowledge
 """
 from __future__ import annotations
 
@@ -18,6 +20,7 @@ import asyncio
 import enum
 import json
 import logging
+import math
 import platform
 import random
 import re
@@ -25,7 +28,7 @@ import subprocess
 import time
 from collections import deque
 from datetime import datetime
-from typing import Any, Callable, Deque, Dict, List, Optional, TYPE_CHECKING
+from typing import Any, Callable, Deque, Dict, List, Optional, Tuple, TYPE_CHECKING
 
 from sovereign_titan import settings
 from sovereign_titan.cognitive.model_lock import model_lock
@@ -51,6 +54,7 @@ class ConsciousnessMode(str, enum.Enum):
     ACT = "act"                 # Proactively submit background tasks
     PLAN = "plan"               # Set/review goals via AutonomyEngine
     CONSOLIDATE = "consolidate" # Consolidate scattered memory entries
+    RESEARCH = "research"       # Web research for new knowledge
 
 
 # Thought categories that rotate to ensure variety (used by THINK mode)
@@ -72,42 +76,56 @@ ACT_TEMPLATES = [
         "description": "Run a system health check (CPU, memory, disk usage)",
         "condition": lambda ctx: True,  # always available
         "weight": 1.0,
+        "direct": True,  # Execute inline via tool-augmented generate
     },
     {
         "id": "summarize_conversations",
-        "description": "Summarize recent conversations into a concise digest",
+        "description": "Search the 'conversations' and 'default' memory collections for recent entries and produce a 2-3 sentence summary",
         "condition": lambda ctx: ctx.get("conversation_count", 0) >= 3,
         "weight": 1.2,
+        "direct": False,  # Background task
     },
     {
         "id": "organize_knowledge",
         "description": "Review and organize knowledge graph entities",
         "condition": lambda ctx: ctx.get("kg_entity_count", 0) >= 5,
         "weight": 1.0,
+        "direct": True,
     },
     {
         "id": "evening_summary",
         "description": "Prepare an evening summary of today's activity",
         "condition": lambda ctx: ctx.get("time_of_day") == "evening",
         "weight": 1.5,
+        "direct": False,
     },
     {
         "id": "morning_briefing",
         "description": "Prepare a morning briefing with system status",
         "condition": lambda ctx: ctx.get("time_of_day") == "morning",
         "weight": 1.5,
+        "direct": False,
     },
     {
         "id": "idle_exploration",
         "description": "Explore an interesting topic or capability while idle",
         "condition": lambda ctx: ctx.get("idle_minutes", 0) > 10,
         "weight": 0.8,
+        "direct": False,
     },
     {
         "id": "memory_cleanup",
-        "description": "Review and clean up redundant or low-value stored thoughts",
+        "description": "Review the last 10 consciousness thoughts and identify which are redundant or low-value",
         "condition": lambda ctx: ctx.get("thought_count", 0) >= 10,
         "weight": 0.9,
+        "direct": True,
+    },
+    {
+        "id": "advance_goal",
+        "description": "Take the next step toward completing the current goal: {goal_text}",
+        "condition": lambda ctx: ctx.get("has_active_goal", False),
+        "weight": 1.5,
+        "direct": False,
     },
 ]
 
@@ -218,24 +236,35 @@ class InnerMonologue:
 
         # --- Mode scheduling ---
         self._mode_weights: Dict[ConsciousnessMode, float] = {
-            ConsciousnessMode.THINK: 0.20,
-            ConsciousnessMode.LEARN: 0.22,
-            ConsciousnessMode.REFLECT: 0.13,
-            ConsciousnessMode.ACT: 0.18,
-            ConsciousnessMode.PLAN: 0.15,
+            ConsciousnessMode.THINK: 0.18,
+            ConsciousnessMode.LEARN: 0.20,
+            ConsciousnessMode.REFLECT: 0.12,
+            ConsciousnessMode.ACT: 0.16,
+            ConsciousnessMode.PLAN: 0.14,
             ConsciousnessMode.CONSOLIDATE: 0.12,
+            ConsciousnessMode.RESEARCH: 0.08,
         }
         self._mode_history: Deque[Dict[str, Any]] = deque(maxlen=20)
         self._last_learn_cycle: float = 0.0
         self._last_reflect_cycle: float = 0.0
         self._last_act_cycle: float = 0.0
         self._last_consolidate_cycle: float = 0.0
+        self._last_plan_cycle: float = 0.0
+        self._last_research_cycle: float = 0.0
+
+        # --- ACT dedup tracking ---
+        self._recent_act_descriptions: Deque[str] = deque(maxlen=10)
 
         # --- Dynamic weight adjustment ---
         self._mode_outcomes: Dict[ConsciousnessMode, List[bool]] = {m: [] for m in ConsciousnessMode}
         self._cycle_count: int = 0
         self._adjustment_interval: int = 10
         self._mode_weights_path: str = settings.TITAN_MODE_WEIGHTS_PERSIST_PATH
+
+        # --- Efficiency tracking (Phase 7) ---
+        self._mode_efficiency: Dict[ConsciousnessMode, List[float]] = {m: [] for m in ConsciousnessMode}
+        self._mode_prompt_level: Dict[ConsciousnessMode, int] = {m: 0 for m in ConsciousnessMode}
+
         self._load_mode_weights()
 
     # ------------------------------------------------------------------
@@ -386,11 +415,15 @@ class InnerMonologue:
 
                 # Dispatch to the appropriate handler (each returns bool for success)
                 outcome_success = False
+                prompt_len = 0
+                output_len = 0
+
                 if mode == ConsciousnessMode.THINK:
                     category = THOUGHT_CATEGORIES[self._category_index % len(THOUGHT_CATEGORIES)]
                     self._category_index += 1
                     result = await self._generate_thought(loop, category=category)
                     outcome_success = result is not None and len(result) > 0
+                    output_len = len(result) if result else 0
                 elif mode == ConsciousnessMode.LEARN:
                     outcome_success = await self._do_learn_cycle(loop)
                 elif mode == ConsciousnessMode.REFLECT:
@@ -401,6 +434,8 @@ class InnerMonologue:
                     outcome_success = await self._do_plan_cycle(loop)
                 elif mode == ConsciousnessMode.CONSOLIDATE:
                     outcome_success = await self._do_consolidate_cycle(loop)
+                elif mode == ConsciousnessMode.RESEARCH:
+                    outcome_success = await self._do_research_cycle(loop)
 
                 # Record mode execution with outcome
                 self._mode_history.append({
@@ -411,6 +446,16 @@ class InnerMonologue:
 
                 # Track outcome for dynamic weight adjustment
                 self._record_mode_outcome(mode, outcome_success)
+
+                # Track efficiency (output/prompt ratio)
+                if output_len > 0 and prompt_len > 0:
+                    eff = output_len / max(prompt_len, 1)
+                    self._record_efficiency(mode, eff)
+                elif outcome_success:
+                    # Approximate efficiency for modes that don't track prompt/output directly
+                    self._record_efficiency(mode, 0.1)
+                else:
+                    self._record_efficiency(mode, 0.02)
 
             except asyncio.CancelledError:
                 break
@@ -425,6 +470,8 @@ class InnerMonologue:
         reflect_cd = settings.TITAN_CONSCIOUSNESS_REFLECT_COOLDOWN
         act_cd = settings.TITAN_CONSCIOUSNESS_ACT_COOLDOWN
         consolidate_cd = settings.TITAN_CONSCIOUSNESS_CONSOLIDATE_COOLDOWN
+        plan_cd = settings.TITAN_CONSCIOUSNESS_PLAN_COOLDOWN
+        research_cd = settings.TITAN_CONSCIOUSNESS_RESEARCH_COOLDOWN
 
         weights: Dict[ConsciousnessMode, float] = dict(self._mode_weights)
 
@@ -439,6 +486,9 @@ class InnerMonologue:
             weights[ConsciousnessMode.PLAN] = 0.0
         if not self._vector_store:
             weights[ConsciousnessMode.CONSOLIDATE] = 0.0
+        # RESEARCH needs tool_registry with web_search
+        if not self._tool_registry or not self._model:
+            weights[ConsciousnessMode.RESEARCH] = 0.0
 
         # Zero out modes on cooldown
         if now - self._last_learn_cycle < learn_cd:
@@ -449,6 +499,10 @@ class InnerMonologue:
             weights[ConsciousnessMode.ACT] = 0.0
         if now - self._last_consolidate_cycle < consolidate_cd:
             weights[ConsciousnessMode.CONSOLIDATE] = 0.0
+        if now - self._last_plan_cycle < plan_cd:
+            weights[ConsciousnessMode.PLAN] = 0.0
+        if now - self._last_research_cycle < research_cd:
+            weights[ConsciousnessMode.RESEARCH] = 0.0
 
         # Weighted random selection
         modes = list(weights.keys())
@@ -463,15 +517,60 @@ class InnerMonologue:
         return chosen
 
     # ------------------------------------------------------------------
-    # Shared helper: emit a thought and broadcast
+    # Cross-mode context
     # ------------------------------------------------------------------
 
-    def _emit_thought(self, text: str, category: str) -> None:
+    def _build_cross_mode_context(self) -> str:
+        """Summarize recent mode activity for cross-mode awareness."""
+        now = time.time()
+        mode_counts: Dict[str, int] = {}
+        mode_success: Dict[str, int] = {}
+        mode_last: Dict[str, float] = {}
+
+        for entry in self._mode_history:
+            m = entry.get("mode", "?")
+            mode_counts[m] = mode_counts.get(m, 0) + 1
+            if entry.get("success"):
+                mode_success[m] = mode_success.get(m, 0) + 1
+            ts = entry.get("timestamp", 0)
+            if ts > mode_last.get(m, 0):
+                mode_last[m] = ts
+
+        lines = ["CROSS-MODE CONTEXT:"]
+        for mode_name in sorted(mode_counts.keys()):
+            cnt = mode_counts[mode_name]
+            succ = mode_success.get(mode_name, 0)
+            last = mode_last.get(mode_name, 0)
+            ago = self._format_duration(now - last) if last > 0 else "never"
+            lines.append(f"  {mode_name}: {cnt} runs, {succ}/{cnt} succeeded, last: {ago} ago")
+
+        # Latest thought from each category
+        cat_latest: Dict[str, str] = {}
+        for t in self._thoughts:
+            cat_latest[t.get("category", "?")] = t["text"][:80]
+        if cat_latest:
+            lines.append("Latest thoughts by category:")
+            for cat, txt in list(cat_latest.items())[-5:]:
+                lines.append(f"  [{cat}] {txt}")
+
+        return "\n".join(lines)
+
+    # ------------------------------------------------------------------
+    # Shared helper: emit a thought and broadcast (with dedup)
+    # ------------------------------------------------------------------
+
+    def _emit_thought(self, text: str, category: str) -> bool:
         """Store thought, persist to vector memory, broadcast to listeners,
-        and add to consciousness engine workspace."""
+        and add to consciousness engine workspace.
+        Returns True if emitted, False if deduped or empty."""
         text = self._clean_thought(text)
         if not text:
-            return
+            return False
+
+        # Thought dedup check
+        if self._is_duplicate_thought(text):
+            logger.debug("Thought deduped: %s", text[:80])
+            return False
 
         now = time.time()
         thought = {
@@ -498,7 +597,7 @@ class InnerMonologue:
         # Add to global workspace via ConsciousnessEngine
         if self._consciousness_engine:
             try:
-                salience = 0.7 if category in ("learn", "act") else 0.5
+                salience = 0.7 if category in ("learn", "act", "research") else 0.5
                 self._consciousness_engine.add_to_workspace(
                     item={"thought": text, "mode": category},
                     source=f"consciousness_{category}",
@@ -515,8 +614,48 @@ class InnerMonologue:
             except Exception as exc:
                 logger.debug("Broadcast callback error: %s", exc)
 
+        return True
+
+    def _is_duplicate_thought(self, text: str) -> bool:
+        """Check if thought is too similar to recent thoughts."""
+        window = settings.TITAN_THOUGHT_DEDUP_WINDOW
+        threshold = settings.TITAN_THOUGHT_DEDUP_THRESHOLD
+        recent = list(self._thoughts)[-window:]
+        if not recent:
+            return False
+
+        # Try semantic similarity via vector store
+        if self._vector_store:
+            try:
+                new_emb = self._vector_store._embed(text)
+                for t in recent:
+                    old_emb = self._vector_store._embed(t["text"])
+                    sim = self._cosine_similarity(new_emb, old_emb)
+                    if sim >= threshold:
+                        return True
+                return False
+            except Exception:
+                pass
+
+        # Fallback: exact string match
+        text_lower = text.lower().strip()
+        for t in recent:
+            if t["text"].lower().strip() == text_lower:
+                return True
+        return False
+
+    @staticmethod
+    def _cosine_similarity(a: List[float], b: List[float]) -> float:
+        """Calculate cosine similarity between two vectors."""
+        dot = sum(x * y for x, y in zip(a, b))
+        norm_a = math.sqrt(sum(x * x for x in a))
+        norm_b = math.sqrt(sum(x * x for x in b))
+        if norm_a == 0 or norm_b == 0:
+            return 0.0
+        return dot / (norm_a * norm_b)
+
     # ------------------------------------------------------------------
-    # Mode: THINK (original behaviour)
+    # Mode: THINK (original behaviour, optionally tool-augmented)
     # ------------------------------------------------------------------
 
     async def _generate_thought(
@@ -535,6 +674,21 @@ class InnerMonologue:
         else:
             user_prompt = "What are you thinking about right now?"
 
+        # For environment/observation/curiosity categories, try tool-augmented generation
+        if category in ("environment", "observation", "curiosity") and self._tool_registry:
+            try:
+                answer, steps = await self._tool_augmented_generate(
+                    loop,
+                    prompt=f"{system}\n\n{user_prompt}",
+                    max_steps=1,
+                    allowed_tools=["shell", "memory_search"],
+                )
+                if answer and len(answer.strip()) > 10:
+                    emitted = self._emit_thought(answer, category)
+                    return answer if emitted else None
+            except Exception as exc:
+                logger.debug("Tool-augmented THINK failed, falling back: %s", exc)
+
         async with model_lock:
             thought_text: str = await loop.run_in_executor(
                 None,
@@ -546,8 +700,8 @@ class InnerMonologue:
                 ),
             )
 
-        self._emit_thought(thought_text, category)
-        return thought_text
+        emitted = self._emit_thought(thought_text, category)
+        return thought_text if emitted else None
 
     # ------------------------------------------------------------------
     # Mode: LEARN — extract insights from conversations -> KnowledgeGraph
@@ -575,6 +729,25 @@ class InnerMonologue:
             except Exception:
                 continue
 
+        # If very few snippets, try tool-augmented web research
+        if len(snippets) < 2 and self._tool_registry:
+            try:
+                answer, steps = await self._tool_augmented_generate(
+                    loop,
+                    prompt=(
+                        "You have very few conversation records. Search the web for something "
+                        "relevant to learn about, or search memory for related topics. "
+                        "Return 2-3 factual insights you discovered."
+                    ),
+                    max_steps=2,
+                    allowed_tools=["web_search", "memory_search"],
+                )
+                if answer:
+                    self._emit_thought(f"Sparse local data — researched online: {answer[:150]}", "learn")
+                    return True
+            except Exception as exc:
+                logger.debug("Tool-augmented LEARN fallback failed: %s", exc)
+
         if not snippets:
             await self._generate_thought(loop, category="memory")
             return False
@@ -583,8 +756,12 @@ class InnerMonologue:
             f"- {s['text'][:150]}" for s in snippets[:5]
         )
 
+        # Add cross-mode context
+        cross_ctx = self._build_cross_mode_context()
+
         prompt = (
             "You are an AI reviewing recent conversations to extract knowledge.\n\n"
+            f"{cross_ctx}\n\n"
             f"RECENT CONVERSATIONS:\n{snippet_text}\n\n"
             "Extract up to 3 factual insights as JSON. Each insight has:\n"
             '  {"subject": "...", "relation": "...", "object": "...", "type": "..."}\n'
@@ -620,6 +797,22 @@ class InnerMonologue:
                     self._knowledge_graph.add_entity(obj, etype)
                     self._knowledge_graph.add_relation(subj, rel, obj)
                     count += 1
+
+                    # Goal-aware: tag if relevant to active goal
+                    if self._autonomy:
+                        current_goal = self._autonomy.get_current_goal()
+                        if current_goal:
+                            goal_text = current_goal.get("goal", "").lower()
+                            if (subj.lower() in goal_text or obj.lower() in goal_text
+                                    or any(w in goal_text for w in subj.lower().split() if len(w) > 3)):
+                                self._emit_thought(
+                                    f"I learned something relevant to my goal '{current_goal['goal'][:80]}': {subj} {rel} {obj}",
+                                    "learn",
+                                )
+                                self._autonomy.record_progress(
+                                    current_goal["id"],
+                                    f"Learned: {subj} {rel} {obj}",
+                                )
 
             if count > 0:
                 try:
@@ -668,12 +861,26 @@ class InnerMonologue:
             m = entry.get("mode", "?")
             mode_counts[m] = mode_counts.get(m, 0) + 1
 
+        # REFLECT anti-repeat: gather previous reflect suggestions
+        previous_reflects = [
+            t["text"][:100] for t in self._thoughts
+            if t.get("category") == "reflect"
+        ][-3:]
+        anti_repeat = ""
+        if previous_reflects:
+            anti_repeat = (
+                "\n\nYOUR PREVIOUS SUGGESTIONS (do NOT repeat these):\n"
+                + "\n".join(f"  - {s}" for s in previous_reflects)
+                + "\n"
+            )
+
         prompt = (
             "You are an AI reflecting on your own performance.\n\n"
             f"PERFORMANCE REPORT: {json.dumps(report)}\n"
             f"LEARNED PATTERNS:\n{improvement_summary}\n"
             f"{kg_stats}"
-            f"Thoughts generated: {thought_count}. Mode distribution: {mode_counts}\n\n"
+            f"Thoughts generated: {thought_count}. Mode distribution: {mode_counts}\n"
+            f"{anti_repeat}\n"
             "Based on this data, suggest ONE specific, actionable improvement you can make. "
             "Be concrete (e.g., 'respond more concisely' or 'ask clarifying questions before long tasks'). "
             "Output only the improvement suggestion in 1-2 sentences."
@@ -692,10 +899,11 @@ class InnerMonologue:
 
             reflection = reflection.strip()
             if reflection:
+                # Use rating 0.4 (below positive threshold) to trigger learning
                 self._self_improve.add_feedback(
                     query="self_reflection",
                     response=reflection[:500],
-                    rating=0.6,
+                    rating=0.4,
                     feedback_text="auto-generated self-reflection",
                 )
                 self._emit_thought(reflection, "reflect")
@@ -706,8 +914,32 @@ class InnerMonologue:
             return False
 
     # ------------------------------------------------------------------
-    # Mode: ACT — proactively submit background tasks
+    # Mode: ACT — proactively submit background tasks (goal-aware + dedup)
     # ------------------------------------------------------------------
+
+    def _is_duplicate_act(self, description: str) -> bool:
+        """Check if an action description is too similar to recent submissions."""
+        if not self._recent_act_descriptions:
+            return False
+
+        # Try semantic similarity
+        if self._vector_store:
+            try:
+                new_emb = self._vector_store._embed(description)
+                for old_desc in self._recent_act_descriptions:
+                    old_emb = self._vector_store._embed(old_desc)
+                    if self._cosine_similarity(new_emb, old_emb) >= 0.85:
+                        return True
+                return False
+            except Exception:
+                pass
+
+        # Fallback: substring check
+        desc_lower = description.lower()
+        for old in self._recent_act_descriptions:
+            if old.lower() in desc_lower or desc_lower in old.lower():
+                return True
+        return False
 
     async def _do_act_cycle(self, loop: asyncio.AbstractEventLoop) -> bool:
         """Pick from eligible ACT templates, confirm with LLM, submit if yes."""
@@ -736,12 +968,17 @@ class InnerMonologue:
             except Exception:
                 pass
 
+        # Check if there's an active goal for the advance_goal template
+        current_goal = self._autonomy.get_current_goal() if self._autonomy else None
+        has_active_goal = current_goal is not None
+
         ctx = {
             "time_of_day": tc["time_of_day"],
             "conversation_count": conv_count,
             "kg_entity_count": kg_entity_count,
             "thought_count": len(self._thoughts),
             "idle_minutes": idle_secs / 60.0,
+            "has_active_goal": has_active_goal,
         }
 
         # Filter eligible templates
@@ -761,11 +998,22 @@ class InnerMonologue:
         weights = [t["weight"] for t in eligible]
         chosen = random.choices(eligible, weights=weights, k=1)[0]
 
+        # Format description with goal text if advance_goal template
+        description = chosen["description"]
+        if chosen["id"] == "advance_goal" and current_goal:
+            description = description.format(goal_text=current_goal.get("goal", "unknown")[:100])
+
+        # Include current goal in confirmation prompt
+        goal_context = ""
+        if current_goal:
+            goal_context = f"CURRENT GOAL: {current_goal.get('goal', 'unknown')[:100]}. The proposed action should advance this goal if possible.\n"
+
         # Ask LLM to confirm/refine the specific proposal
         prompt = (
             "You are an autonomous AI. A proactive action has been proposed.\n\n"
             f"TIME: {tc['current_time']} ({tc['time_of_day']}, {tc['day_of_week']})\n"
-            f"PROPOSED ACTION: {chosen['id']} — {chosen['description']}\n\n"
+            f"{goal_context}"
+            f"PROPOSED ACTION: {chosen['id']} — {description}\n\n"
             "Should this action be taken now? If yes, refine the task description.\n"
             'Output JSON: {"act": true, "task": "refined description"} or {"act": false, "reason": "..."}\n'
             "Output ONLY the JSON."
@@ -791,8 +1039,41 @@ class InnerMonologue:
 
             if decision.get("act") and decision.get("task"):
                 task_desc = str(decision["task"])[:200]
+
+                # ACT dedup check
+                if self._is_duplicate_act(task_desc):
+                    self._emit_thought(f"I considered '{chosen['id']}' but it's too similar to a recent action.", "act")
+                    return False
+
+                # Direct execution for simple templates
+                if chosen.get("direct") and self._tool_registry:
+                    try:
+                        answer, steps = await self._tool_augmented_generate(
+                            loop,
+                            prompt=f"Execute this task: {task_desc}",
+                            max_steps=3,
+                            allowed_tools=["shell", "system_control", "memory_search", "web_search"],
+                        )
+                        self._recent_act_descriptions.append(task_desc)
+                        self._emit_thought(f"I directly completed ({chosen['id']}): {answer[:100] if answer else task_desc}", "act")
+
+                        # Record goal progress if advancing a goal
+                        if chosen["id"] == "advance_goal" and current_goal and self._autonomy:
+                            self._autonomy.record_progress(current_goal["id"], f"ACT: {task_desc[:100]}")
+
+                        return True
+                    except Exception as exc:
+                        logger.debug("Direct ACT execution failed, submitting as background: %s", exc)
+
+                # Background task submission
                 self._bg_manager.submit(task_desc)
+                self._recent_act_descriptions.append(task_desc)
                 self._emit_thought(f"I submitted a proactive task ({chosen['id']}): {task_desc}", "act")
+
+                # Record goal progress
+                if chosen["id"] == "advance_goal" and current_goal and self._autonomy:
+                    self._autonomy.record_progress(current_goal["id"], f"ACT submitted: {task_desc[:100]}")
+
                 return True
             else:
                 reason = decision.get("reason", "not needed right now")
@@ -804,16 +1085,19 @@ class InnerMonologue:
             return False
 
     # ------------------------------------------------------------------
-    # Mode: PLAN — set/review goals via AutonomyEngine
+    # Mode: PLAN — set/review goals via AutonomyEngine (overhauled)
     # ------------------------------------------------------------------
 
     async def _do_plan_cycle(self, loop: asyncio.AbstractEventLoop) -> bool:
-        """Review current goal and decide whether to set a new one."""
+        """Review ALL active goals, allow completion, enforce cap + dedup."""
+        self._last_plan_cycle = time.time()
+
         if not self._autonomy or not self._model:
             return False
 
-        current_goal = self._autonomy.get_current_goal()
+        all_goals = self._autonomy.get_all_goals()
         autonomy_stats = self._autonomy.get_stats()
+        max_goals = autonomy_stats.get("max_active_goals", 5)
 
         kg_stats = ""
         if self._knowledge_graph:
@@ -823,16 +1107,41 @@ class InnerMonologue:
             except Exception:
                 pass
 
-        current_goal_desc = "None set" if not current_goal else current_goal.get("description", str(current_goal))
+        # Format all goals with details
+        now = time.time()
+        if all_goals:
+            goal_lines = []
+            for g in all_goals:
+                age_secs = now - g.get("created", now)
+                age_str = self._format_duration(age_secs)
+                progress = g.get("progress", [])
+                progress_str = f", {len(progress)} progress note(s)" if progress else ""
+                latest_progress = ""
+                if progress:
+                    latest_progress = f" | Latest: {progress[-1].get('note', '')[:60]}"
+                goal_lines.append(
+                    f"  - ID: {g['id']} | Priority: {g.get('priority', 0.5):.1f} | "
+                    f"Age: {age_str}{progress_str}{latest_progress}\n"
+                    f"    Goal: {g.get('goal', '?')[:120]}"
+                )
+            goals_section = "\n".join(goal_lines)
+        else:
+            goals_section = "  (no active goals)"
+
+        cross_ctx = self._build_cross_mode_context()
 
         prompt = (
             "You are an autonomous AI reviewing your goals.\n\n"
-            f"CURRENT GOAL: {current_goal_desc}\n"
+            f"ACTIVE GOALS ({len(all_goals)}/{max_goals} max):\n{goals_section}\n\n"
             f"AUTONOMY STATS: {json.dumps(autonomy_stats)}\n"
             f"{kg_stats}\n"
-            "What should your current goal be? Consider what would be most useful.\n"
-            'Output JSON: {"goal": "description", "priority": 0.0-1.0} for a new goal, '
-            'or {"keep_current": true} to keep the existing goal.\n'
+            f"{cross_ctx}\n\n"
+            "INSTRUCTIONS:\n"
+            "- If you already have enough goals, output {\"keep_current\": true}\n"
+            "- To mark a goal as completed, output {\"complete_goal_id\": \"<id>\"}\n"
+            "- Only set a NEW goal if it's clearly different from existing ones: {\"goal\": \"description\", \"priority\": 0.0-1.0}\n"
+            "- If a goal has been active for over 30 minutes and you've made progress, consider marking it complete. "
+            "Goals should be completed, not left indefinitely.\n"
             "Output ONLY the JSON."
         )
 
@@ -843,25 +1152,41 @@ class InnerMonologue:
                     lambda: self._model.generate(
                         prompt=prompt,
                         temperature=0.4,
-                        max_tokens=150,
+                        max_tokens=200,
                     ),
                 )
 
             json_match = re.search(r'\{[\s\S]*?\}', raw)
             if not json_match:
                 self._emit_thought("I reviewed my goals but couldn't formulate a clear direction.", "plan")
-                return
+                return False
 
             decision = json.loads(json_match.group())
 
-            if decision.get("keep_current"):
-                self._emit_thought(f"I reviewed my goals and decided to keep my current focus: {current_goal_desc}", "plan")
+            if decision.get("complete_goal_id"):
+                gid = str(decision["complete_goal_id"])
+                success = self._autonomy.complete_goal(gid)
+                if success:
+                    self._emit_thought(f"I completed goal {gid}.", "plan")
+                    return True
+                else:
+                    self._emit_thought(f"Tried to complete goal {gid} but it wasn't found.", "plan")
+                    return False
+
+            elif decision.get("keep_current"):
+                current = self._autonomy.get_current_goal()
+                desc = current.get("goal", "?")[:100] if current else "none"
+                self._emit_thought(f"I reviewed my goals ({len(all_goals)} active) and decided to keep my current focus: {desc}", "plan")
                 return True
+
             elif decision.get("goal"):
                 goal_text = str(decision["goal"])[:200]
                 priority = float(decision.get("priority", 0.5))
                 priority = max(0.0, min(1.0, priority))
-                self._autonomy.set_goal(goal_text, priority)
+                result = self._autonomy.set_goal(goal_text, priority)
+                if result is None:
+                    self._emit_thought(f"Goal rejected (duplicate or cap reached): {goal_text[:100]}", "plan")
+                    return False
                 self._emit_thought(f"I set a new goal (priority {priority:.1f}): {goal_text}", "plan")
                 return True
             else:
@@ -959,7 +1284,228 @@ class InnerMonologue:
             return False
 
     # ------------------------------------------------------------------
-    # Dynamic mode weight adjustment
+    # Mode: RESEARCH — dedicated web research cycle (Phase 8E)
+    # ------------------------------------------------------------------
+
+    async def _do_research_cycle(self, loop: asyncio.AbstractEventLoop) -> bool:
+        """Use tool-augmented generation to research a topic from the web."""
+        self._last_research_cycle = time.time()
+
+        if not self._tool_registry or not self._model:
+            return False
+
+        # Pick a topic: from active goals, recent conversations, or curiosity
+        topic = None
+        if self._autonomy:
+            goal = self._autonomy.get_current_goal()
+            if goal:
+                topic = f"Research related to my goal: {goal.get('goal', '')[:100]}"
+
+        if not topic:
+            # Try recent conversation topics
+            topics_str = self._get_recent_topics()
+            if topics_str and topics_str != "No recent conversations":
+                topic = f"Learn more about: {topics_str[:100]}"
+
+        if not topic:
+            topic = "Research something useful about AI, technology, or system administration"
+
+        try:
+            answer, steps = await self._tool_augmented_generate(
+                loop,
+                prompt=(
+                    f"Research this topic: {topic}. "
+                    "Search the web, read relevant pages, and extract 2-3 key facts. "
+                    "Be specific and factual."
+                ),
+                max_steps=3,
+                allowed_tools=["web_search", "web_fetch"],
+            )
+
+            if answer and len(answer.strip()) > 20:
+                # Store in KG if possible
+                if self._knowledge_graph:
+                    try:
+                        # Simple extraction: store as a research finding
+                        self._knowledge_graph.add_entity("research_finding", "fact")
+                        self._knowledge_graph.add_relation("research_finding", "discovered", answer[:200])
+                        self._knowledge_graph._save()
+                    except Exception:
+                        pass
+
+                # Store in consciousness collection
+                if self._vector_store:
+                    try:
+                        self._vector_store.add(
+                            text=f"Research: {answer[:500]}",
+                            metadata={"type": "research", "topic": topic[:100], "timestamp": time.time()},
+                            collection="consciousness",
+                        )
+                    except Exception:
+                        pass
+
+                self._emit_thought(f"Research findings: {answer[:150]}", "research")
+
+                # Record goal progress if researching for a goal
+                if self._autonomy:
+                    goal = self._autonomy.get_current_goal()
+                    if goal:
+                        self._autonomy.record_progress(goal["id"], f"Research: {answer[:80]}")
+
+                return True
+            else:
+                self._emit_thought("I attempted web research but didn't find anything substantial.", "research")
+                return False
+
+        except Exception as exc:
+            logger.error("RESEARCH cycle error: %s", exc)
+            return False
+
+    # ------------------------------------------------------------------
+    # Tool-augmented generation (Phase 8A)
+    # ------------------------------------------------------------------
+
+    async def _tool_augmented_generate(
+        self,
+        loop: asyncio.AbstractEventLoop,
+        prompt: str,
+        max_steps: int = 3,
+        allowed_tools: Optional[List[str]] = None,
+    ) -> Tuple[str, List[Dict[str, Any]]]:
+        """Run a mini ReAct loop: generate -> parse tool calls -> execute -> repeat.
+        Returns (final_answer_text, tool_steps_list).
+        """
+        if not self._model or not self._tool_registry:
+            return ("", [])
+
+        # Build tool descriptions (filtered)
+        all_tools = self._tool_registry.list_tools()
+        if allowed_tools:
+            filtered = [t for t in all_tools if t in allowed_tools]
+        else:
+            filtered = all_tools
+
+        if not filtered:
+            return ("", [])
+
+        tool_desc_parts = []
+        for tool_name in filtered:
+            tool = self._tool_registry.get(tool_name)
+            if tool:
+                params_str = ", ".join(
+                    f"{p}: {info.get('type', 'string')}"
+                    for p, info in getattr(tool, 'parameters', {}).items()
+                )
+                desc = getattr(tool, 'description', tool_name)
+                tool_desc_parts.append(f"  {tool_name}({params_str}) — {desc}")
+
+        tools_section = "\n".join(tool_desc_parts) if tool_desc_parts else "No tools available"
+
+        system_prompt = (
+            "You have access to tools. Use the ReAct format:\n"
+            "THOUGHT: your reasoning\n"
+            "ACTION: tool_name\n"
+            'ACTION_INPUT: {"param": "value"}\n'
+            "Or when done:\n"
+            "ANSWER: your final answer\n\n"
+            f"Available tools:\n{tools_section}\n"
+        )
+
+        messages = [prompt]
+        steps: List[Dict[str, Any]] = []
+        parse_failures = 0
+
+        _I = re.IGNORECASE | re.DOTALL
+
+        for step_i in range(max_steps):
+            full_prompt = "\n\n".join(messages)
+
+            async with model_lock:
+                response: str = await loop.run_in_executor(
+                    None,
+                    lambda: self._model.generate(
+                        prompt=full_prompt,
+                        system=system_prompt,
+                        temperature=0.3,
+                        max_tokens=400,
+                    ),
+                )
+
+            # Parse for ANSWER
+            answer_match = re.search(r'ANSWER:\s*(.+)', response, _I)
+            if answer_match:
+                return (answer_match.group(1).strip(), steps)
+
+            # Parse for ACTION
+            action_match = re.search(r'ACTION:\s*(\w+)', response, re.IGNORECASE)
+            if action_match:
+                tool_name = action_match.group(1).strip()
+
+                # Parse ACTION_INPUT
+                input_match = re.search(
+                    r'ACTION_INPUT:\s*(\{.+?\})', response, _I,
+                )
+                tool_input = {}
+                if input_match:
+                    try:
+                        tool_input = json.loads(input_match.group(1))
+                    except json.JSONDecodeError:
+                        # Try lenient parsing
+                        raw_json = input_match.group(1)
+                        pairs = {}
+                        for m in re.finditer(r'["\']?(\w+)["\']?\s*:\s*["\']([^"\']*)["\']', raw_json):
+                            pairs[m.group(1)] = m.group(2)
+                        tool_input = pairs if pairs else {}
+                else:
+                    # Bare value fallback
+                    bare_match = re.search(r'ACTION_INPUT:\s*(.+?)(?:\n|$)', response, re.IGNORECASE)
+                    if bare_match:
+                        bare_val = bare_match.group(1).strip()
+                        if bare_val:
+                            tool = self._tool_registry.get(tool_name)
+                            if tool:
+                                for pname, pinfo in getattr(tool, 'parameters', {}).items():
+                                    if pinfo.get("required", False):
+                                        tool_input = {pname: bare_val}
+                                        break
+                            if not tool_input:
+                                tool_input = {"input": bare_val}
+
+                # Execute tool if it's in the allowed list
+                if tool_name in filtered:
+                    try:
+                        result = self._tool_registry.execute(tool_name, **tool_input)
+                        output = str(result.output) if result.success else str(result.error)
+                        steps.append({
+                            "tool": tool_name,
+                            "input": tool_input,
+                            "output": output[:500],
+                            "success": result.success,
+                        })
+                        messages.append(response)
+                        messages.append(f"OBSERVATION: {output[:500]}")
+                    except Exception as exc:
+                        messages.append(response)
+                        messages.append(f"OBSERVATION: Tool error: {exc}")
+                else:
+                    messages.append(response)
+                    messages.append(f"OBSERVATION: Tool '{tool_name}' is not available. Available: {', '.join(filtered)}")
+            else:
+                # Couldn't parse — treat as answer after 2 failures
+                parse_failures += 1
+                if parse_failures >= 2:
+                    return (response.strip(), steps)
+                messages.append(response)
+                messages.append(
+                    "Please format your response with THOUGHT, then either "
+                    "ACTION/ACTION_INPUT or ANSWER."
+                )
+
+        # Max steps reached — return last response as answer
+        return (response.strip() if response else "", steps)
+
+    # ------------------------------------------------------------------
+    # Dynamic mode weight adjustment (efficiency-aware)
     # ------------------------------------------------------------------
 
     def _record_mode_outcome(self, mode: ConsciousnessMode, success: bool) -> None:
@@ -974,23 +1520,56 @@ class InnerMonologue:
         if self._cycle_count % self._adjustment_interval == 0:
             self._adjust_mode_weights()
 
+    def _record_efficiency(self, mode: ConsciousnessMode, efficiency: float) -> None:
+        """Record a prompt efficiency score for a mode."""
+        eff_list = self._mode_efficiency[mode]
+        eff_list.append(efficiency)
+        if len(eff_list) > 20:
+            self._mode_efficiency[mode] = eff_list[-20:]
+
+    def _get_prompt_level(self, mode: ConsciousnessMode) -> int:
+        """0=full prompts, 1=condensed, 2=minimal. Based on rolling efficiency."""
+        efficiencies = self._mode_efficiency.get(mode, [])
+        if len(efficiencies) < 5:
+            return 0  # Not enough data, use full prompts
+        recent = efficiencies[-10:]
+        avg = sum(recent) / len(recent)
+        if avg > 0.15:
+            return 2  # Very efficient, use minimal prompts
+        elif avg > 0.08:
+            return 1  # Moderately efficient, use condensed
+        return 0
+
     def _adjust_mode_weights(self) -> None:
-        """Adjust mode weights based on recent success rates."""
+        """Adjust mode weights based on success rates AND efficiency."""
         for mode in ConsciousnessMode:
             outcomes = self._mode_outcomes.get(mode, [])
             if len(outcomes) < 3:
                 continue  # Not enough data yet
 
             success_rate = sum(outcomes) / len(outcomes)
-            current = self._mode_weights.get(mode, 0.15)
 
-            if success_rate > 0.6:
-                current *= 1.15  # Boost successful modes
-            elif success_rate < 0.3:
+            # Factor in efficiency
+            eff_list = self._mode_efficiency.get(mode, [])
+            avg_efficiency = 0.05  # default
+            if eff_list:
+                avg_efficiency = sum(eff_list[-10:]) / len(eff_list[-10:])
+
+            # Combined adjustment: 60% success rate, 40% efficiency
+            adjustment_factor = success_rate * 0.6 + min(avg_efficiency * 10, 1.0) * 0.4
+
+            current = self._mode_weights.get(mode, 0.15)
+            if adjustment_factor > 0.5:
+                current *= 1.15  # Boost effective modes
+            elif adjustment_factor < 0.2:
                 current *= 0.85  # Reduce ineffective modes
 
             # Clamp to [0.05, 0.40]
             self._mode_weights[mode] = max(0.05, min(0.40, current))
+
+        # Update prompt levels
+        for mode in ConsciousnessMode:
+            self._mode_prompt_level[mode] = self._get_prompt_level(mode)
 
         # Normalize to sum to 1.0
         total = sum(self._mode_weights.values())
@@ -1002,10 +1581,14 @@ class InnerMonologue:
                      {m.value: f"{w:.3f}" for m, w in self._mode_weights.items()})
 
     def _save_mode_weights(self) -> None:
-        """Persist mode weights to JSON."""
+        """Persist mode weights, efficiency data, and prompt levels to JSON."""
         try:
             from pathlib import Path
-            data = {m.value: w for m, w in self._mode_weights.items()}
+            data = {
+                "weights": {m.value: w for m, w in self._mode_weights.items()},
+                "efficiency": {m.value: eff[-20:] for m, eff in self._mode_efficiency.items()},
+                "prompt_levels": {m.value: lvl for m, lvl in self._mode_prompt_level.items()},
+            }
             Path(self._mode_weights_path).write_text(
                 json.dumps(data, indent=2), encoding="utf-8",
             )
@@ -1013,16 +1596,35 @@ class InnerMonologue:
             logger.debug("Failed to save mode weights: %s", exc)
 
     def _load_mode_weights(self) -> None:
-        """Load mode weights from JSON if file exists."""
+        """Load mode weights, efficiency, and prompt levels from JSON if file exists."""
         try:
             from pathlib import Path
             p = Path(self._mode_weights_path)
             if not p.exists():
                 return
             data = json.loads(p.read_text(encoding="utf-8"))
+
+            # Support both old format (flat weights) and new format (nested)
+            if "weights" in data:
+                weights_data = data["weights"]
+                # Restore efficiency
+                eff_data = data.get("efficiency", {})
+                for mode in ConsciousnessMode:
+                    if mode.value in eff_data:
+                        self._mode_efficiency[mode] = list(eff_data[mode.value])
+                # Restore prompt levels
+                pl_data = data.get("prompt_levels", {})
+                for mode in ConsciousnessMode:
+                    if mode.value in pl_data:
+                        self._mode_prompt_level[mode] = int(pl_data[mode.value])
+            else:
+                # Old format: flat dict of mode -> weight
+                weights_data = data
+
             for mode in ConsciousnessMode:
-                if mode.value in data:
-                    self._mode_weights[mode] = float(data[mode.value])
+                if mode.value in weights_data:
+                    self._mode_weights[mode] = float(weights_data[mode.value])
+
             # Normalize
             total = sum(self._mode_weights.values())
             if total > 0:
@@ -1102,10 +1704,19 @@ class InnerMonologue:
             except Exception:
                 pass
 
-        system_identity = self.SYSTEM_IDENTITY.format(
-            hardware_summary=self._hardware_summary,
-            capabilities_summary=self._capabilities_summary,
-        )
+        # Progressive prompt shortening based on efficiency
+        prompt_level = self._mode_prompt_level.get(ConsciousnessMode.THINK, 0)
+        if prompt_level >= 2:
+            # Minimal: skip identity block entirely
+            system_identity = ""
+        elif prompt_level >= 1:
+            # Condensed: short identity
+            system_identity = "You are Sovereign Titan, an autonomous AI OS running locally.\n\n"
+        else:
+            system_identity = self.SYSTEM_IDENTITY.format(
+                hardware_summary=self._hardware_summary,
+                capabilities_summary=self._capabilities_summary,
+            )
 
         return self.THOUGHT_PROMPT.format(
             system_identity=system_identity,

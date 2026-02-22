@@ -195,9 +195,13 @@ def create_enhanced_titan(config: Optional[Dict] = None):
     from sovereign_titan.cognitive.autonomy import AutonomyEngine
     if titan.cognitive_core and hasattr(titan.cognitive_core, 'metabolism'):
         titan.autonomy = AutonomyEngine(
-            config={"max_depth": 5, "rate_limit": 30},
+            config={"max_depth": 5, "rate_limit": 30,
+                    "max_active_goals": settings.TITAN_MAX_ACTIVE_GOALS,
+                    "goal_stale_seconds": settings.TITAN_GOAL_STALE_SECONDS,
+                    "goal_similarity_threshold": settings.TITAN_GOAL_SIMILARITY_THRESHOLD},
             metabolism=titan.cognitive_core.metabolism,
             persist_path=settings.TITAN_GOALS_PERSIST_PATH,
+            vector_store=titan.vector_store,
         )
     else:
         titan.autonomy = None

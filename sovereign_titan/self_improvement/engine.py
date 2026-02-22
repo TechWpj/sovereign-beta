@@ -5,6 +5,7 @@ import logging
 import re
 from typing import Any, Dict, List, Optional
 
+from sovereign_titan import settings
 from .types import FeedbackEntry, ResponsePattern
 
 
@@ -42,7 +43,7 @@ class SelfImprovementEngine:
         # Thresholds
         self.positive_threshold = 0.7
         self.negative_threshold = 0.3
-        self.auto_learn_threshold = 10  # Min feedback before learning
+        self.auto_learn_threshold = settings.TITAN_SELF_IMPROVE_LEARN_THRESHOLD
 
     def add_feedback(self, query: str, response: str,
                      rating: float, feedback_text: str = "") -> FeedbackEntry:
@@ -92,23 +93,37 @@ class SelfImprovementEngine:
         return self.add_feedback(query, response, 0.0, reason)
 
     def _auto_learn(self):
-        """Automatically extract patterns from accumulated feedback."""
+        """Automatically extract patterns from accumulated feedback.
+
+        When TITAN_SELF_IMPROVE_NEUTRAL_LEARN is enabled, also learns from
+        neutral feedback (rating < positive_threshold), not just negative.
+        This allows the system to learn from all non-positive interactions.
+        """
         if not self.model:
             return
 
-        # Get unprocessed negative feedback
-        negative_feedback = [
-            f for f in self.feedback
-            if not f.processed and f.rating <= self.negative_threshold
-        ]
+        # Get unprocessed feedback eligible for learning
+        if settings.TITAN_SELF_IMPROVE_NEUTRAL_LEARN:
+            # Learn from anything below positive threshold (includes neutral)
+            learnable_feedback = [
+                f for f in self.feedback
+                if not f.processed and f.rating < self.positive_threshold
+            ]
+        else:
+            # Original: only learn from negative feedback
+            learnable_feedback = [
+                f for f in self.feedback
+                if not f.processed and f.rating <= self.negative_threshold
+            ]
 
-        if len(negative_feedback) < 3:
+        min_count = settings.TITAN_SELF_IMPROVE_LEARN_THRESHOLD
+        if len(learnable_feedback) < min_count:
             return
 
         # Analyze patterns
         feedback_text = "\n\n".join([
             f"Query: {f.query}\nResponse: {f.response[:300]}\nIssue: {f.feedback_text}"
-            for f in negative_feedback[:10]
+            for f in learnable_feedback[:10]
         ])
 
         prompt = f"""Analyze these poor responses and identify patterns:
@@ -145,7 +160,7 @@ Output JSON:
                     self._stats["patterns_learned"] += 1
 
                 # Mark feedback as processed
-                for f in negative_feedback[:10]:
+                for f in learnable_feedback[:10]:
                     f.processed = True
 
         except Exception as e:

@@ -12,6 +12,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, TYPE_CHECKING
 
+from sovereign_titan import settings
 from sovereign_titan.cognitive.model_lock import model_lock
 
 if TYPE_CHECKING:
@@ -181,8 +182,25 @@ class BackgroundTaskManager:
                 logger.error("Process loop error: %s", exc)
                 await asyncio.sleep(2)
 
+    def _build_task_context(self) -> Optional[str]:
+        """Gather recent thoughts and time context to pass to the agent."""
+        parts: List[str] = []
+
+        if self._inner_monologue:
+            tc = self._inner_monologue.get_time_context()
+            parts.append(
+                f"Time: {tc['current_time']} ({tc['time_of_day']}, {tc['day_of_week']}). "
+                f"Session uptime: {tc['session_uptime']}."
+            )
+            recent = self._inner_monologue.get_recent_thoughts(3)
+            if recent:
+                thought_lines = [f"- {t['text'][:100]}" for t in recent]
+                parts.append("Recent thoughts:\n" + "\n".join(thought_lines))
+
+        return "\n".join(parts) if parts else None
+
     async def _execute_task(self, task: BGTask) -> None:
-        """Execute a single task using a fresh ReActAgent."""
+        """Execute a single task using a fresh ReActAgent with timeout."""
         from sovereign_titan.agents.react import ReActAgent
 
         task.status = "running"
@@ -197,6 +215,7 @@ class BackgroundTaskManager:
                 pass
 
         loop = asyncio.get_event_loop()
+        timeout = settings.TITAN_BG_TASK_TIMEOUT
 
         try:
             agent = ReActAgent(
@@ -205,7 +224,10 @@ class BackgroundTaskManager:
                 max_iterations=15,
                 inner_monologue=self._inner_monologue,
             )
-            gen = agent.run_streaming(task.description)
+
+            # Build context from recent thoughts + time
+            context = self._build_task_context()
+            gen = agent.run_streaming(task.description, context=context)
 
             def _next(g):
                 try:
@@ -213,32 +235,44 @@ class BackgroundTaskManager:
                 except StopIteration:
                     return None
 
-            answer_text = ""
-            while True:
-                # Acquire model_lock for each generator step (each LLM call)
-                async with model_lock:
-                    step = await loop.run_in_executor(None, _next, gen)
+            async def _run_agent():
+                answer_text = ""
+                while True:
+                    # Acquire model_lock for each generator step (each LLM call)
+                    async with model_lock:
+                        step = await loop.run_in_executor(None, _next, gen)
 
-                if step is None:
-                    break
+                    if step is None:
+                        break
 
-                task.progress.append(step)
+                    task.progress.append(step)
 
-                # Broadcast progress
-                for cb in self._progress_callbacks:
-                    try:
-                        cb(task.id, step)
-                    except Exception:
-                        pass
+                    # Broadcast progress
+                    for cb in self._progress_callbacks:
+                        try:
+                            cb(task.id, step)
+                        except Exception:
+                            pass
 
-                if step["type"] == "answer":
-                    answer_text = step["content"]
-                    break
+                    if step["type"] == "answer":
+                        answer_text = step["content"]
+                        break
+
+                return answer_text
+
+            # Apply timeout
+            answer_text = await asyncio.wait_for(_run_agent(), timeout=timeout)
 
             task.status = "completed"
             task.completed_at = time.time()
             task.result = answer_text
             logger.info("Task %s completed", task.id)
+
+        except asyncio.TimeoutError:
+            task.status = "failed"
+            task.completed_at = time.time()
+            task.error = f"Timed out after {timeout}s"
+            logger.error("Task %s timed out after %ds", task.id, timeout)
 
         except Exception as exc:
             task.status = "failed"

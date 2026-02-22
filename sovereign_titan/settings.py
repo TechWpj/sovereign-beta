@@ -125,3 +125,45 @@ TITAN_MODE_WEIGHTS_PERSIST_PATH: str = os.environ.get("TITAN_MODE_WEIGHTS_PERSIS
 
 TITAN_CONSCIOUSNESS_CONSOLIDATE_COOLDOWN: int = int(os.environ.get("TITAN_CONSCIOUSNESS_CONSOLIDATE_COOLDOWN", "600"))
 """Minimum seconds between CONSOLIDATE consciousness cycles (default 10 min)."""
+
+TITAN_CONSCIOUSNESS_PLAN_COOLDOWN: int = int(os.environ.get("TITAN_CONSCIOUSNESS_PLAN_COOLDOWN", "300"))
+"""Minimum seconds between PLAN consciousness cycles (default 5 min)."""
+
+TITAN_CONSCIOUSNESS_RESEARCH_COOLDOWN: int = int(os.environ.get("TITAN_CONSCIOUSNESS_RESEARCH_COOLDOWN", "600"))
+"""Minimum seconds between RESEARCH consciousness cycles (default 10 min)."""
+
+# ---------------------------------------------------------------------------
+# Goal Management
+# ---------------------------------------------------------------------------
+TITAN_MAX_ACTIVE_GOALS: int = int(os.environ.get("TITAN_MAX_ACTIVE_GOALS", "5"))
+"""Maximum number of active goals. New goals are rejected above this cap."""
+
+TITAN_GOAL_STALE_SECONDS: int = int(os.environ.get("TITAN_GOAL_STALE_SECONDS", "3600"))
+"""Prune goals older than this many seconds with no progress (default 1 hr)."""
+
+TITAN_GOAL_SIMILARITY_THRESHOLD: float = float(os.environ.get("TITAN_GOAL_SIMILARITY_THRESHOLD", "0.85"))
+"""Cosine similarity threshold for goal deduplication."""
+
+# ---------------------------------------------------------------------------
+# Thought Deduplication
+# ---------------------------------------------------------------------------
+TITAN_THOUGHT_DEDUP_THRESHOLD: float = float(os.environ.get("TITAN_THOUGHT_DEDUP_THRESHOLD", "0.85"))
+"""Cosine similarity threshold for thought deduplication."""
+
+TITAN_THOUGHT_DEDUP_WINDOW: int = int(os.environ.get("TITAN_THOUGHT_DEDUP_WINDOW", "5"))
+"""Number of recent thoughts to check for deduplication."""
+
+# ---------------------------------------------------------------------------
+# Background Tasks
+# ---------------------------------------------------------------------------
+TITAN_BG_TASK_TIMEOUT: int = int(os.environ.get("TITAN_BG_TASK_TIMEOUT", "600"))
+"""Maximum seconds per background task before timeout (default 10 min)."""
+
+# ---------------------------------------------------------------------------
+# Self-Improvement
+# ---------------------------------------------------------------------------
+TITAN_SELF_IMPROVE_NEUTRAL_LEARN: bool = _bool(os.environ.get("TITAN_SELF_IMPROVE_NEUTRAL_LEARN", "true"))
+"""Learn from neutral feedback (not just negative). Enables faster pattern extraction."""
+
+TITAN_SELF_IMPROVE_LEARN_THRESHOLD: int = int(os.environ.get("TITAN_SELF_IMPROVE_LEARN_THRESHOLD", "5"))
+"""Minimum feedback entries before auto-learn triggers."""
