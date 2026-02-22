@@ -561,14 +561,28 @@ class TitanAPIServer:
                     detail="Send multipart/form-data with 'audio' file or JSON with base64 'audio'",
                 )
 
+            # Convert non-WAV formats (WebM, MP4, OGG) to WAV using pydub + ffmpeg
+            wav_path = tmp_path
+            if not tmp_path.lower().endswith(".wav"):
+                try:
+                    from pydub import AudioSegment
+                    audio_seg = AudioSegment.from_file(tmp_path)
+                    wav_path = tempfile.mktemp(suffix=".wav", prefix="titan_converted_")
+                    audio_seg.export(wav_path, format="wav")
+                    os.unlink(tmp_path)  # remove original
+                    self.logger.info("Converted %s → WAV for transcription", suffix)
+                except Exception as conv_exc:
+                    self.logger.warning("Audio conversion failed: %s — trying raw file", conv_exc)
+                    wav_path = tmp_path  # fall back to original
+
             # Try SpeechRecognition
             try:
                 import speech_recognition as sr
                 recognizer = sr.Recognizer()
-                with sr.AudioFile(tmp_path) as source:
+                with sr.AudioFile(wav_path) as source:
                     audio_data = recognizer.record(source)
                 text = recognizer.recognize_google(audio_data)
-                os.unlink(tmp_path)
+                os.unlink(wav_path)
                 return {"text": text, "source": "google"}
             except ImportError:
                 pass
@@ -579,8 +593,8 @@ class TitanAPIServer:
             try:
                 import whisper
                 model = whisper.load_model("base")
-                result = model.transcribe(tmp_path)
-                os.unlink(tmp_path)
+                result = model.transcribe(wav_path)
+                os.unlink(wav_path)
                 return {"text": result["text"].strip(), "source": "whisper"}
             except ImportError:
                 pass
@@ -589,7 +603,7 @@ class TitanAPIServer:
 
             # Cleanup
             try:
-                os.unlink(tmp_path)
+                os.unlink(wav_path)
             except OSError:
                 pass
 

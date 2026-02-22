@@ -65,8 +65,8 @@ TITAN_MODEL_FILE: str = os.environ.get(
 TITAN_GPU_LAYERS: int = int(os.environ.get("TITAN_GPU_LAYERS", "-1"))
 """Number of layers to offload to GPU (-1 = all)."""
 
-TITAN_CONTEXT_LENGTH: int = int(os.environ.get("TITAN_CONTEXT_LENGTH", "8192"))
-"""Context window size for the model."""
+TITAN_CONTEXT_LENGTH: int = int(os.environ.get("TITAN_CONTEXT_LENGTH", "25600"))
+"""Context window size for the model (default 25K — Llama 3.1 supports 131K, limited by Vulkan buffer size)."""
 
 # ---------------------------------------------------------------------------
 # API / Security
