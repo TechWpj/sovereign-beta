@@ -406,6 +406,18 @@ class TitanAPIServer:
                 if self.conversation_memory:
                     self.conversation_memory.add_turn("assistant", response_text)
 
+                # Index conversation snippet in "default" collection for LEARN/THINK discovery
+                if self.vector_store and last_user_msg and response_text:
+                    try:
+                        snippet = f"User asked: {last_user_msg[:200]}\nAssistant replied: {response_text[:300]}"
+                        self.vector_store.add(
+                            text=snippet,
+                            metadata={"type": "conversation_snippet", "timestamp": time.time()},
+                            collection="default",
+                        )
+                    except Exception:
+                        pass
+
                 # Auto-track interaction for self-improvement
                 self_improve = getattr(self.titan, 'self_improve', None)
                 if self_improve and last_user_msg and response_text:

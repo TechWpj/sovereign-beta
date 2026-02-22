@@ -116,3 +116,12 @@ TITAN_CONSCIOUSNESS_ACT_COOLDOWN: int = int(os.environ.get("TITAN_CONSCIOUSNESS_
 
 TITAN_KNOWLEDGE_PERSIST_PATH: str = os.environ.get("TITAN_KNOWLEDGE_PERSIST_PATH", "./titan_knowledge.json")
 """File path for knowledge graph persistence."""
+
+TITAN_GOALS_PERSIST_PATH: str = os.environ.get("TITAN_GOALS_PERSIST_PATH", "./titan_goals.json")
+"""File path for autonomy engine goal persistence."""
+
+TITAN_MODE_WEIGHTS_PERSIST_PATH: str = os.environ.get("TITAN_MODE_WEIGHTS_PERSIST_PATH", "./titan_mode_weights.json")
+"""File path for consciousness mode weight persistence."""
+
+TITAN_CONSCIOUSNESS_CONSOLIDATE_COOLDOWN: int = int(os.environ.get("TITAN_CONSCIOUSNESS_CONSOLIDATE_COOLDOWN", "600"))
+"""Minimum seconds between CONSOLIDATE consciousness cycles (default 10 min)."""

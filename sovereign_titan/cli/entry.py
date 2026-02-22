@@ -197,6 +197,7 @@ def create_enhanced_titan(config: Optional[Dict] = None):
         titan.autonomy = AutonomyEngine(
             config={"max_depth": 5, "rate_limit": 30},
             metabolism=titan.cognitive_core.metabolism,
+            persist_path=settings.TITAN_GOALS_PERSIST_PATH,
         )
     else:
         titan.autonomy = None

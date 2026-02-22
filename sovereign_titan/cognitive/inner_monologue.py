@@ -45,11 +45,12 @@ logger = logging.getLogger("InnerMonologue")
 
 class ConsciousnessMode(str, enum.Enum):
     """Active consciousness modes for the monologue loop."""
-    THINK = "think"       # Original ambient thought generation
-    LEARN = "learn"       # Extract insights from conversations -> KnowledgeGraph
-    REFLECT = "reflect"   # Review performance via SelfImprovementEngine
-    ACT = "act"           # Proactively submit background tasks
-    PLAN = "plan"         # Set/review goals via AutonomyEngine
+    THINK = "think"             # Original ambient thought generation
+    LEARN = "learn"             # Extract insights from conversations -> KnowledgeGraph
+    REFLECT = "reflect"         # Review performance via SelfImprovementEngine
+    ACT = "act"                 # Proactively submit background tasks
+    PLAN = "plan"               # Set/review goals via AutonomyEngine
+    CONSOLIDATE = "consolidate" # Consolidate scattered memory entries
 
 
 # Thought categories that rotate to ensure variety (used by THINK mode)
@@ -62,6 +63,52 @@ THOUGHT_CATEGORIES = [
     "memory",            # What have I talked about recently? What did I learn?
     "curiosity",         # Wonder about something specific and concrete
     "observation",       # Notice something specific about the system state
+]
+
+
+ACT_TEMPLATES = [
+    {
+        "id": "system_health",
+        "description": "Run a system health check (CPU, memory, disk usage)",
+        "condition": lambda ctx: True,  # always available
+        "weight": 1.0,
+    },
+    {
+        "id": "summarize_conversations",
+        "description": "Summarize recent conversations into a concise digest",
+        "condition": lambda ctx: ctx.get("conversation_count", 0) >= 3,
+        "weight": 1.2,
+    },
+    {
+        "id": "organize_knowledge",
+        "description": "Review and organize knowledge graph entities",
+        "condition": lambda ctx: ctx.get("kg_entity_count", 0) >= 5,
+        "weight": 1.0,
+    },
+    {
+        "id": "evening_summary",
+        "description": "Prepare an evening summary of today's activity",
+        "condition": lambda ctx: ctx.get("time_of_day") == "evening",
+        "weight": 1.5,
+    },
+    {
+        "id": "morning_briefing",
+        "description": "Prepare a morning briefing with system status",
+        "condition": lambda ctx: ctx.get("time_of_day") == "morning",
+        "weight": 1.5,
+    },
+    {
+        "id": "idle_exploration",
+        "description": "Explore an interesting topic or capability while idle",
+        "condition": lambda ctx: ctx.get("idle_minutes", 0) > 10,
+        "weight": 0.8,
+    },
+    {
+        "id": "memory_cleanup",
+        "description": "Review and clean up redundant or low-value stored thoughts",
+        "condition": lambda ctx: ctx.get("thought_count", 0) >= 10,
+        "weight": 0.9,
+    },
 ]
 
 
@@ -171,16 +218,25 @@ class InnerMonologue:
 
         # --- Mode scheduling ---
         self._mode_weights: Dict[ConsciousnessMode, float] = {
-            ConsciousnessMode.THINK: 0.25,
-            ConsciousnessMode.LEARN: 0.25,
-            ConsciousnessMode.REFLECT: 0.15,
-            ConsciousnessMode.ACT: 0.20,
+            ConsciousnessMode.THINK: 0.20,
+            ConsciousnessMode.LEARN: 0.22,
+            ConsciousnessMode.REFLECT: 0.13,
+            ConsciousnessMode.ACT: 0.18,
             ConsciousnessMode.PLAN: 0.15,
+            ConsciousnessMode.CONSOLIDATE: 0.12,
         }
         self._mode_history: Deque[Dict[str, Any]] = deque(maxlen=20)
         self._last_learn_cycle: float = 0.0
         self._last_reflect_cycle: float = 0.0
         self._last_act_cycle: float = 0.0
+        self._last_consolidate_cycle: float = 0.0
+
+        # --- Dynamic weight adjustment ---
+        self._mode_outcomes: Dict[ConsciousnessMode, List[bool]] = {m: [] for m in ConsciousnessMode}
+        self._cycle_count: int = 0
+        self._adjustment_interval: int = 10
+        self._mode_weights_path: str = settings.TITAN_MODE_WEIGHTS_PERSIST_PATH
+        self._load_mode_weights()
 
     # ------------------------------------------------------------------
     # Public API
@@ -328,25 +384,33 @@ class InnerMonologue:
                 # Select consciousness mode
                 mode = self._select_mode()
 
-                # Dispatch to the appropriate handler
+                # Dispatch to the appropriate handler (each returns bool for success)
+                outcome_success = False
                 if mode == ConsciousnessMode.THINK:
                     category = THOUGHT_CATEGORIES[self._category_index % len(THOUGHT_CATEGORIES)]
                     self._category_index += 1
-                    await self._generate_thought(loop, category=category)
+                    result = await self._generate_thought(loop, category=category)
+                    outcome_success = result is not None and len(result) > 0
                 elif mode == ConsciousnessMode.LEARN:
-                    await self._do_learn_cycle(loop)
+                    outcome_success = await self._do_learn_cycle(loop)
                 elif mode == ConsciousnessMode.REFLECT:
-                    await self._do_reflect_cycle(loop)
+                    outcome_success = await self._do_reflect_cycle(loop)
                 elif mode == ConsciousnessMode.ACT:
-                    await self._do_act_cycle(loop)
+                    outcome_success = await self._do_act_cycle(loop)
                 elif mode == ConsciousnessMode.PLAN:
-                    await self._do_plan_cycle(loop)
+                    outcome_success = await self._do_plan_cycle(loop)
+                elif mode == ConsciousnessMode.CONSOLIDATE:
+                    outcome_success = await self._do_consolidate_cycle(loop)
 
-                # Record mode execution
+                # Record mode execution with outcome
                 self._mode_history.append({
                     "mode": mode.value,
                     "timestamp": time.time(),
+                    "success": outcome_success,
                 })
+
+                # Track outcome for dynamic weight adjustment
+                self._record_mode_outcome(mode, outcome_success)
 
             except asyncio.CancelledError:
                 break
@@ -360,6 +424,7 @@ class InnerMonologue:
         learn_cd = settings.TITAN_CONSCIOUSNESS_LEARN_COOLDOWN
         reflect_cd = settings.TITAN_CONSCIOUSNESS_REFLECT_COOLDOWN
         act_cd = settings.TITAN_CONSCIOUSNESS_ACT_COOLDOWN
+        consolidate_cd = settings.TITAN_CONSCIOUSNESS_CONSOLIDATE_COOLDOWN
 
         weights: Dict[ConsciousnessMode, float] = dict(self._mode_weights)
 
@@ -372,6 +437,8 @@ class InnerMonologue:
             weights[ConsciousnessMode.ACT] = 0.0
         if not self._autonomy:
             weights[ConsciousnessMode.PLAN] = 0.0
+        if not self._vector_store:
+            weights[ConsciousnessMode.CONSOLIDATE] = 0.0
 
         # Zero out modes on cooldown
         if now - self._last_learn_cycle < learn_cd:
@@ -380,6 +447,8 @@ class InnerMonologue:
             weights[ConsciousnessMode.REFLECT] = 0.0
         if now - self._last_act_cycle < act_cd:
             weights[ConsciousnessMode.ACT] = 0.0
+        if now - self._last_consolidate_cycle < consolidate_cd:
+            weights[ConsciousnessMode.CONSOLIDATE] = 0.0
 
         # Weighted random selection
         modes = list(weights.keys())
@@ -484,27 +553,31 @@ class InnerMonologue:
     # Mode: LEARN — extract insights from conversations -> KnowledgeGraph
     # ------------------------------------------------------------------
 
-    async def _do_learn_cycle(self, loop: asyncio.AbstractEventLoop) -> None:
-        """Search recent conversations, ask LLM to extract knowledge, store in KG."""
+    async def _do_learn_cycle(self, loop: asyncio.AbstractEventLoop) -> bool:
+        """Search recent conversations (3-tier), ask LLM to extract knowledge, store in KG."""
         self._last_learn_cycle = time.time()
 
         if not self._vector_store or not self._knowledge_graph or not self._model:
-            return
+            return False
 
-        # Find recent conversation snippets
-        try:
-            snippets = self._vector_store.search(
-                query="recent conversation",
-                n_results=5,
-                collection="default",
-            )
-        except Exception:
-            snippets = []
+        # 3-tier search: conversations first, then default, then consciousness
+        snippets: List[Dict[str, Any]] = []
+        for collection in ("conversations", "default", "consciousness"):
+            if len(snippets) >= 5:
+                break
+            try:
+                results = self._vector_store.search(
+                    query="recent conversation",
+                    n_results=5 - len(snippets),
+                    collection=collection,
+                )
+                snippets.extend(results)
+            except Exception:
+                continue
 
         if not snippets:
-            # Fall back to a regular thought
             await self._generate_thought(loop, category="memory")
-            return
+            return False
 
         snippet_text = "\n".join(
             f"- {s['text'][:150]}" for s in snippets[:5]
@@ -530,11 +603,10 @@ class InnerMonologue:
                     ),
                 )
 
-            # Parse JSON array from response
             json_match = re.search(r'\[[\s\S]*?\]', raw)
             if not json_match:
                 self._emit_thought("I reviewed recent conversations but found no new insights to extract.", "learn")
-                return
+                return False
 
             insights = json.loads(json_match.group())
             count = 0
@@ -558,22 +630,25 @@ class InnerMonologue:
                     f"I just learned {count} new fact(s) from recent conversations and stored them in my knowledge graph.",
                     "learn",
                 )
+                return True
             else:
                 self._emit_thought("I reviewed recent conversations but the insights weren't structured enough to store.", "learn")
+                return False
 
         except Exception as exc:
             logger.error("LEARN cycle error: %s", exc)
+            return False
 
     # ------------------------------------------------------------------
     # Mode: REFLECT — review performance via SelfImprovementEngine
     # ------------------------------------------------------------------
 
-    async def _do_reflect_cycle(self, loop: asyncio.AbstractEventLoop) -> None:
+    async def _do_reflect_cycle(self, loop: asyncio.AbstractEventLoop) -> bool:
         """Get performance report and ask LLM for one actionable improvement."""
         self._last_reflect_cycle = time.time()
 
         if not self._self_improve or not self._model:
-            return
+            return False
 
         report = self._self_improve.get_performance_report()
         improvement_summary = self._self_improve.get_improvement_summary()
@@ -624,35 +699,75 @@ class InnerMonologue:
                     feedback_text="auto-generated self-reflection",
                 )
                 self._emit_thought(reflection, "reflect")
+                return True
+            return False
         except Exception as exc:
             logger.error("REFLECT cycle error: %s", exc)
+            return False
 
     # ------------------------------------------------------------------
     # Mode: ACT — proactively submit background tasks
     # ------------------------------------------------------------------
 
-    async def _do_act_cycle(self, loop: asyncio.AbstractEventLoop) -> None:
-        """Ask LLM if a proactive action should be taken, submit if yes."""
+    async def _do_act_cycle(self, loop: asyncio.AbstractEventLoop) -> bool:
+        """Pick from eligible ACT templates, confirm with LLM, submit if yes."""
         self._last_act_cycle = time.time()
 
         if not self._bg_manager or not self._model:
-            return
+            return False
 
         tc = self.get_time_context()
-        recent_topics = self._get_recent_topics()
 
-        tool_names = []
-        if self._tool_registry:
-            tool_names = self._tool_registry.list_tools()[:10]
+        # Build context for template condition evaluation
+        idle_secs = time.time() - self._last_user_interaction
+        kg_entity_count = 0
+        if self._knowledge_graph:
+            try:
+                ks = self._knowledge_graph.get_stats()
+                kg_entity_count = ks.get("entity_count", 0)
+            except Exception:
+                pass
 
+        conv_count = 0
+        if self._vector_store:
+            try:
+                stats = self._vector_store.get_stats()
+                conv_count = stats.get("total_documents", 0)
+            except Exception:
+                pass
+
+        ctx = {
+            "time_of_day": tc["time_of_day"],
+            "conversation_count": conv_count,
+            "kg_entity_count": kg_entity_count,
+            "thought_count": len(self._thoughts),
+            "idle_minutes": idle_secs / 60.0,
+        }
+
+        # Filter eligible templates
+        eligible = []
+        for tmpl in ACT_TEMPLATES:
+            try:
+                if tmpl["condition"](ctx):
+                    eligible.append(tmpl)
+            except Exception:
+                continue
+
+        if not eligible:
+            self._emit_thought("I considered acting proactively but no suitable actions are available right now.", "act")
+            return False
+
+        # Weighted random pick
+        weights = [t["weight"] for t in eligible]
+        chosen = random.choices(eligible, weights=weights, k=1)[0]
+
+        # Ask LLM to confirm/refine the specific proposal
         prompt = (
-            "You are an autonomous AI deciding whether to take a proactive action.\n\n"
+            "You are an autonomous AI. A proactive action has been proposed.\n\n"
             f"TIME: {tc['current_time']} ({tc['time_of_day']}, {tc['day_of_week']})\n"
-            f"OWNER LAST SPOKE: {tc['last_user_interaction']}\n"
-            f"RECENT TOPICS: {recent_topics}\n"
-            f"AVAILABLE TOOLS: {', '.join(tool_names) if tool_names else 'shell, web_search, file_read'}\n\n"
-            "Should you do something proactive right now? Only act if it would be genuinely useful.\n"
-            'Output JSON: {"act": true, "task": "description"} or {"act": false, "reason": "..."}\n'
+            f"PROPOSED ACTION: {chosen['id']} — {chosen['description']}\n\n"
+            "Should this action be taken now? If yes, refine the task description.\n"
+            'Output JSON: {"act": true, "task": "refined description"} or {"act": false, "reason": "..."}\n'
             "Output ONLY the JSON."
         )
 
@@ -669,30 +784,33 @@ class InnerMonologue:
 
             json_match = re.search(r'\{[\s\S]*?\}', raw)
             if not json_match:
-                self._emit_thought("I considered acting proactively but couldn't decide on a clear action.", "act")
-                return
+                self._emit_thought(f"I considered '{chosen['id']}' but couldn't decide.", "act")
+                return False
 
             decision = json.loads(json_match.group())
 
             if decision.get("act") and decision.get("task"):
                 task_desc = str(decision["task"])[:200]
                 self._bg_manager.submit(task_desc)
-                self._emit_thought(f"I submitted a proactive background task: {task_desc}", "act")
+                self._emit_thought(f"I submitted a proactive task ({chosen['id']}): {task_desc}", "act")
+                return True
             else:
-                reason = decision.get("reason", "nothing useful to do right now")
-                self._emit_thought(f"I considered acting proactively but decided against it: {reason}", "act")
+                reason = decision.get("reason", "not needed right now")
+                self._emit_thought(f"I considered '{chosen['id']}' but decided against it: {reason}", "act")
+                return False
 
         except Exception as exc:
             logger.error("ACT cycle error: %s", exc)
+            return False
 
     # ------------------------------------------------------------------
     # Mode: PLAN — set/review goals via AutonomyEngine
     # ------------------------------------------------------------------
 
-    async def _do_plan_cycle(self, loop: asyncio.AbstractEventLoop) -> None:
+    async def _do_plan_cycle(self, loop: asyncio.AbstractEventLoop) -> bool:
         """Review current goal and decide whether to set a new one."""
         if not self._autonomy or not self._model:
-            return
+            return False
 
         current_goal = self._autonomy.get_current_goal()
         autonomy_stats = self._autonomy.get_stats()
@@ -738,17 +856,180 @@ class InnerMonologue:
 
             if decision.get("keep_current"):
                 self._emit_thought(f"I reviewed my goals and decided to keep my current focus: {current_goal_desc}", "plan")
+                return True
             elif decision.get("goal"):
                 goal_text = str(decision["goal"])[:200]
                 priority = float(decision.get("priority", 0.5))
                 priority = max(0.0, min(1.0, priority))
                 self._autonomy.set_goal(goal_text, priority)
                 self._emit_thought(f"I set a new goal (priority {priority:.1f}): {goal_text}", "plan")
+                return True
             else:
                 self._emit_thought("I reviewed my goals but decided no changes are needed right now.", "plan")
+                return False
 
         except Exception as exc:
             logger.error("PLAN cycle error: %s", exc)
+            return False
+
+    # ------------------------------------------------------------------
+    # Mode: CONSOLIDATE — merge scattered memory entries
+    # ------------------------------------------------------------------
+
+    async def _do_consolidate_cycle(self, loop: asyncio.AbstractEventLoop) -> bool:
+        """Consolidate scattered memory entries into summaries."""
+        self._last_consolidate_cycle = time.time()
+
+        if not self._vector_store or not self._model:
+            return False
+
+        # Gather entries from consciousness and conversations collections
+        entries: List[Dict[str, Any]] = []
+        for collection, limit in [("consciousness", 10), ("conversations", 5)]:
+            try:
+                results = self._vector_store.search(
+                    query="recent activity",
+                    n_results=limit,
+                    collection=collection,
+                )
+                entries.extend(results)
+            except Exception:
+                continue
+
+        if len(entries) < 3:
+            self._emit_thought("Not enough memory entries to consolidate yet.", "consolidate")
+            return False
+
+        # Build text block
+        entry_lines = "\n".join(
+            f"- [{e.get('metadata', {}).get('type', '?')}] {e['text'][:200]}"
+            for e in entries
+        )
+
+        prompt = (
+            "You are an AI consolidating scattered memory entries into organized summaries.\n\n"
+            f"MEMORY ENTRIES:\n{entry_lines}\n\n"
+            "Group these by topic and produce 1-3 consolidated summary strings.\n"
+            "Each summary should combine related entries into one coherent statement.\n"
+            'Output ONLY a JSON array of strings, e.g. ["summary1", "summary2"].\n'
+            "If entries are too unrelated to consolidate, output []."
+        )
+
+        try:
+            async with model_lock:
+                raw: str = await loop.run_in_executor(
+                    None,
+                    lambda: self._model.generate(
+                        prompt=prompt,
+                        temperature=0.3,
+                        max_tokens=300,
+                    ),
+                )
+
+            json_match = re.search(r'\[[\s\S]*?\]', raw)
+            if not json_match:
+                self._emit_thought("I attempted memory consolidation but couldn't produce clean summaries.", "consolidate")
+                return False
+
+            summaries = json.loads(json_match.group())
+            if not isinstance(summaries, list) or not summaries:
+                self._emit_thought("I attempted memory consolidation but found nothing worth merging.", "consolidate")
+                return False
+
+            stored = 0
+            for summary in summaries[:3]:
+                if isinstance(summary, str) and summary.strip():
+                    self._vector_store.add(
+                        text=summary.strip(),
+                        metadata={"type": "consolidated_memory", "timestamp": time.time()},
+                        collection="consciousness",
+                    )
+                    stored += 1
+
+            if stored > 0:
+                self._emit_thought(
+                    f"I consolidated {len(entries)} memory entries into {stored} summary(ies).",
+                    "consolidate",
+                )
+                return True
+            return False
+
+        except Exception as exc:
+            logger.error("CONSOLIDATE cycle error: %s", exc)
+            return False
+
+    # ------------------------------------------------------------------
+    # Dynamic mode weight adjustment
+    # ------------------------------------------------------------------
+
+    def _record_mode_outcome(self, mode: ConsciousnessMode, success: bool) -> None:
+        """Append outcome, trigger weight adjustment every N cycles."""
+        outcomes = self._mode_outcomes[mode]
+        outcomes.append(success)
+        # Keep only last 20 outcomes per mode
+        if len(outcomes) > 20:
+            self._mode_outcomes[mode] = outcomes[-20:]
+
+        self._cycle_count += 1
+        if self._cycle_count % self._adjustment_interval == 0:
+            self._adjust_mode_weights()
+
+    def _adjust_mode_weights(self) -> None:
+        """Adjust mode weights based on recent success rates."""
+        for mode in ConsciousnessMode:
+            outcomes = self._mode_outcomes.get(mode, [])
+            if len(outcomes) < 3:
+                continue  # Not enough data yet
+
+            success_rate = sum(outcomes) / len(outcomes)
+            current = self._mode_weights.get(mode, 0.15)
+
+            if success_rate > 0.6:
+                current *= 1.15  # Boost successful modes
+            elif success_rate < 0.3:
+                current *= 0.85  # Reduce ineffective modes
+
+            # Clamp to [0.05, 0.40]
+            self._mode_weights[mode] = max(0.05, min(0.40, current))
+
+        # Normalize to sum to 1.0
+        total = sum(self._mode_weights.values())
+        if total > 0:
+            self._mode_weights = {m: w / total for m, w in self._mode_weights.items()}
+
+        self._save_mode_weights()
+        logger.info("Mode weights adjusted: %s",
+                     {m.value: f"{w:.3f}" for m, w in self._mode_weights.items()})
+
+    def _save_mode_weights(self) -> None:
+        """Persist mode weights to JSON."""
+        try:
+            from pathlib import Path
+            data = {m.value: w for m, w in self._mode_weights.items()}
+            Path(self._mode_weights_path).write_text(
+                json.dumps(data, indent=2), encoding="utf-8",
+            )
+        except Exception as exc:
+            logger.debug("Failed to save mode weights: %s", exc)
+
+    def _load_mode_weights(self) -> None:
+        """Load mode weights from JSON if file exists."""
+        try:
+            from pathlib import Path
+            p = Path(self._mode_weights_path)
+            if not p.exists():
+                return
+            data = json.loads(p.read_text(encoding="utf-8"))
+            for mode in ConsciousnessMode:
+                if mode.value in data:
+                    self._mode_weights[mode] = float(data[mode.value])
+            # Normalize
+            total = sum(self._mode_weights.values())
+            if total > 0:
+                self._mode_weights = {m: w / total for m, w in self._mode_weights.items()}
+            logger.info("Loaded mode weights from %s", self._mode_weights_path)
+        except Exception as exc:
+            logger.debug("Failed to load mode weights: %s", exc)
 
     # ------------------------------------------------------------------
     # Prompt construction

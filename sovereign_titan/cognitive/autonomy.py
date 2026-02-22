@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import json
 import threading
 import time
 from collections import deque
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Deque, Dict, List, Optional, Tuple
 
 from sovereign_titan.utils import INTERNAL_LOG, compute_hash
@@ -22,7 +24,8 @@ class AutonomyEngine:
     - Human approval gates
     """
 
-    def __init__(self, config: Dict[str, Any], metabolism: MetabolicEngine):
+    def __init__(self, config: Dict[str, Any], metabolism: MetabolicEngine,
+                 persist_path: Optional[str] = None):
         self.config = config
         self.metabolism = metabolism
 
@@ -41,9 +44,15 @@ class AutonomyEngine:
 
         self.lock = threading.RLock()
 
+        # Goal persistence
+        self.persist_path: Optional[str] = persist_path
+        if self.persist_path:
+            self._load_goals()
+
         INTERNAL_LOG.info("AutonomyEngine", "Initialized", {
             "max_depth": self.max_depth,
-            "rate_limit": self.rate_limit
+            "rate_limit": self.rate_limit,
+            "persist_path": self.persist_path,
         })
 
     def set_goal(self, goal: str, priority: float = 0.5,
@@ -70,6 +79,7 @@ class AutonomyEngine:
                 "priority": priority
             })
 
+            self._save_goals()
             return goal_id
 
     def decompose_goal(self, goal_id: str, subtasks: List[str]) -> bool:
@@ -131,6 +141,7 @@ class AutonomyEngine:
                     goal["completed"] = time.time()
                     self.completed_goals.append(goal)
                     del self.active_goals[i]
+                    self._save_goals()
                     return True
             return False
 
@@ -151,3 +162,41 @@ class AutonomyEngine:
                 "rate_limit": self.rate_limit,
                 "total_actions": len(self.action_history)
             }
+
+    # ------------------------------------------------------------------
+    # Goal persistence
+    # ------------------------------------------------------------------
+
+    def _save_goals(self) -> None:
+        """Serialize active_goals + completed_goals to JSON file."""
+        if not self.persist_path:
+            return
+        try:
+            data = {
+                "active_goals": list(self.active_goals),
+                "completed_goals": list(self.completed_goals),
+            }
+            Path(self.persist_path).write_text(
+                json.dumps(data, indent=2, default=str), encoding="utf-8",
+            )
+        except Exception as exc:
+            INTERNAL_LOG.info("AutonomyEngine", f"Failed to save goals: {exc}", {})
+
+    def _load_goals(self) -> None:
+        """Restore goals from JSON file on init."""
+        if not self.persist_path:
+            return
+        p = Path(self.persist_path)
+        if not p.exists():
+            return
+        try:
+            data = json.loads(p.read_text(encoding="utf-8"))
+            self.active_goals = data.get("active_goals", [])
+            for g in data.get("completed_goals", []):
+                self.completed_goals.append(g)
+            INTERNAL_LOG.info("AutonomyEngine", "Goals loaded", {
+                "active": len(self.active_goals),
+                "completed": len(self.completed_goals),
+            })
+        except Exception as exc:
+            INTERNAL_LOG.info("AutonomyEngine", f"Failed to load goals: {exc}", {})
