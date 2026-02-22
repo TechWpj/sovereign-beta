@@ -102,8 +102,8 @@ TITAN_API_PORT: int = int(os.environ.get("TITAN_API_PORT", "8000"))
 TITAN_CONSCIOUSNESS_ENABLED: bool = _bool(os.environ.get("TITAN_CONSCIOUSNESS_ENABLED", "true"))
 """Enable autonomous inner monologue during idle periods."""
 
-TITAN_CONSCIOUSNESS_INTERVAL: int = int(os.environ.get("TITAN_CONSCIOUSNESS_INTERVAL", "90"))
-"""Seconds between consciousness thought attempts (default 90)."""
+TITAN_CONSCIOUSNESS_INTERVAL: int = int(os.environ.get("TITAN_CONSCIOUSNESS_INTERVAL", "30"))
+"""Seconds between consciousness thought attempts (default 30)."""
 
 TITAN_CONSCIOUSNESS_LEARN_COOLDOWN: int = int(os.environ.get("TITAN_CONSCIOUSNESS_LEARN_COOLDOWN", "300"))
 """Minimum seconds between LEARN consciousness cycles (default 5 min)."""
