@@ -50,6 +50,15 @@
       "last_used": 0
     },
     {
+      "tool": "memory_search",
+      "params_summary": "query=<search terms>",
+      "success": true,
+      "fail_count": 0,
+      "success_count": 3,
+      "last_error": "",
+      "last_used": 0
+    },
+    {
       "tool": "shell",
       "params_summary": "command=curl",
       "success": false,
@@ -114,6 +123,15 @@
       "fail_count": 0,
       "success_count": 3,
       "last_error": "",
+      "last_used": 0
+    },
+    {
+      "tool": "shell",
+      "params_summary": "command=start <media>",
+      "success": false,
+      "fail_count": 2,
+      "success_count": 0,
+      "last_error": "use web_search to find media URL then system_control to open it, or audio_control to play local files",
       "last_used": 0
     }
   ],
@@ -195,6 +213,15 @@
       "success_count": 5,
       "last_error": "",
       "last_used": 0
+    },
+    {
+      "tool": "shell",
+      "params_summary": "command=del <file>",
+      "success": false,
+      "fail_count": 2,
+      "success_count": 0,
+      "last_error": "use file_delete tool instead of shell for deleting files and folders",
+      "last_used": 0
     }
   ],
   "file_ops": [
@@ -222,6 +249,15 @@
       "success": true,
       "fail_count": 0,
       "success_count": 5,
+      "last_error": "",
+      "last_used": 0
+    },
+    {
+      "tool": "shell",
+      "params_summary": "command=move/copy/rename",
+      "success": true,
+      "fail_count": 0,
+      "success_count": 3,
       "last_error": "",
       "last_used": 0
     }
@@ -274,6 +310,15 @@
       "fail_count": 0,
       "success_count": 5,
       "last_error": "",
+      "last_used": 0
+    },
+    {
+      "tool": "shell",
+      "params_summary": "command=screenshot",
+      "success": false,
+      "fail_count": 2,
+      "success_count": 0,
+      "last_error": "use screen_capture tool for taking screenshots",
       "last_used": 0
     }
   ],
@@ -346,6 +391,15 @@
       "success_count": 5,
       "last_error": "",
       "last_used": 0
+    },
+    {
+      "tool": "shell",
+      "params_summary": "command=docker ps",
+      "success": false,
+      "fail_count": 2,
+      "success_count": 0,
+      "last_error": "use container_control tool for Docker and WSL operations",
+      "last_used": 0
     }
   ],
   "network_control": [
@@ -356,6 +410,15 @@
       "fail_count": 0,
       "success_count": 5,
       "last_error": "",
+      "last_used": 0
+    },
+    {
+      "tool": "shell",
+      "params_summary": "command=netsh",
+      "success": false,
+      "fail_count": 2,
+      "success_count": 0,
+      "last_error": "use system_control for WiFi, Bluetooth, adapter, and firewall operations",
       "last_used": 0
     }
   ],
@@ -386,6 +449,26 @@
       "success": true,
       "fail_count": 0,
       "success_count": 8,
+      "last_error": "",
+      "last_used": 0
+    },
+    {
+      "tool": "shell",
+      "params_summary": "command=curl <URL>",
+      "success": false,
+      "fail_count": 2,
+      "success_count": 0,
+      "last_error": "use web_fetch tool to retrieve and extract webpage content",
+      "last_used": 0
+    }
+  ],
+  "general": [
+    {
+      "tool": "shell",
+      "params_summary": "command=<misc>",
+      "success": true,
+      "fail_count": 0,
+      "success_count": 2,
       "last_error": "",
       "last_used": 0
     }
