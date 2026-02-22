@@ -1,0 +1,365 @@
+"""System control tool — interact with processes, services, display, network, bluetooth, printers, firewall."""
+from __future__ import annotations
+
+import json
+import logging
+import subprocess
+from typing import Any, Dict, Optional
+
+from sovereign_titan.tools.base import BaseTool, ToolResult
+
+
+class SystemControlTool(BaseTool):
+    """Control system hardware and services: manage processes, services, display, network, Bluetooth, printers, firewall, and power."""
+
+    name = "system_control"
+    description = (
+        "Control system hardware and services: kill/start processes, start/stop/restart "
+        "Windows services, change display resolution, connect/disconnect WiFi, "
+        "connect/disconnect Bluetooth devices, print files, manage firewall rules, "
+        "and control power (lock, sleep, shutdown, restart)."
+    )
+    parameters = {
+        "action": {
+            "type": "string",
+            "description": (
+                "Action: 'kill_process', 'start_program', 'start_service', 'stop_service', "
+                "'restart_service', 'set_resolution', 'connect_wifi', 'disconnect_wifi', "
+                "'enable_adapter', 'disable_adapter', 'connect_bluetooth', "
+                "'disconnect_bluetooth', 'print_file', 'add_firewall_rule', "
+                "'remove_firewall_rule', 'lock', 'sleep', 'shutdown', 'restart_computer'"
+            ),
+            "required": True,
+        },
+        "target": {
+            "type": "string",
+            "description": (
+                "Target of the action: process name or PID, service name, program path, "
+                "WiFi SSID, network adapter name, Bluetooth device name, file path, "
+                "firewall rule name, or resolution like '1920x1080'"
+            ),
+            "required": True,
+        },
+        "params": {
+            "type": "string",
+            "description": (
+                "Optional extra parameters as JSON: WiFi password "
+                "('{\"password\":\"...\"}'), firewall direction/action "
+                "('{\"direction\":\"Inbound\",\"action\":\"Allow\",\"port\":\"8080\",\"protocol\":\"TCP\"}'), "
+                "or any additional options"
+            ),
+            "required": False,
+        },
+    }
+
+    def __init__(self):
+        super().__init__()
+        self.logger = logging.getLogger("SystemControl")
+
+    def _ps(self, command: str, timeout: int = 15) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", command],
+            capture_output=True, text=True, timeout=timeout,
+        )
+
+    def _parse_params(self, params: str) -> Dict[str, Any]:
+        if not params:
+            return {}
+        try:
+            return json.loads(params)
+        except (json.JSONDecodeError, TypeError):
+            return {}
+
+    def execute(self, action: str, target: str = "", params: str = "") -> ToolResult:
+        action = action.lower().strip()
+        extra = self._parse_params(params)
+
+        try:
+            dispatch = {
+                "kill_process": self._kill_process,
+                "start_program": self._start_program,
+                "start_service": self._start_service,
+                "stop_service": self._stop_service,
+                "restart_service": self._restart_service,
+                "set_resolution": self._set_resolution,
+                "connect_wifi": self._connect_wifi,
+                "disconnect_wifi": self._disconnect_wifi,
+                "enable_adapter": self._enable_adapter,
+                "disable_adapter": self._disable_adapter,
+                "connect_bluetooth": self._connect_bluetooth,
+                "disconnect_bluetooth": self._disconnect_bluetooth,
+                "print_file": self._print_file,
+                "add_firewall_rule": self._add_firewall_rule,
+                "remove_firewall_rule": self._remove_firewall_rule,
+                "lock": lambda t, e: self._power_action("lock"),
+                "sleep": lambda t, e: self._power_action("sleep"),
+                "shutdown": lambda t, e: self._power_action("shutdown"),
+                "restart_computer": lambda t, e: self._power_action("restart"),
+            }
+
+            handler = dispatch.get(action)
+            if handler:
+                return handler(target, extra)
+
+            return ToolResult(
+                False, None,
+                f"Unknown action: {action}. Available: {', '.join(dispatch.keys())}"
+            )
+        except subprocess.TimeoutExpired:
+            return ToolResult(False, None, f"Action '{action}' timed out")
+        except Exception as exc:
+            return ToolResult(False, None, f"System control error: {exc}")
+
+    # -- Processes --
+
+    def _kill_process(self, target: str, extra: Dict) -> ToolResult:
+        if not target:
+            return ToolResult(False, None, "No process name or PID provided")
+
+        # Try as PID first
+        try:
+            pid = int(target)
+            r = self._ps(f"Stop-Process -Id {pid} -Force -ErrorAction Stop")
+            if r.returncode == 0:
+                return ToolResult(True, f"Killed process with PID {pid}")
+            return ToolResult(False, None, f"Failed to kill PID {pid}: {r.stderr[:200]}")
+        except ValueError:
+            pass
+
+        # By name
+        r = self._ps(f'Stop-Process -Name "{target}" -Force -ErrorAction Stop')
+        if r.returncode == 0 or "Cannot find" not in r.stderr:
+            return ToolResult(True, f"Killed process: {target}")
+        return ToolResult(False, None, f"Failed to kill '{target}': {r.stderr[:200]}")
+
+    def _start_program(self, target: str, extra: Dict) -> ToolResult:
+        if not target:
+            return ToolResult(False, None, "No program path provided")
+
+        args = extra.get("arguments", "")
+        cmd = f'Start-Process "{target}"'
+        if args:
+            cmd += f' -ArgumentList "{args}"'
+
+        r = self._ps(cmd)
+        if r.returncode == 0:
+            return ToolResult(True, f"Started: {target}")
+        return ToolResult(False, None, f"Failed to start '{target}': {r.stderr[:200]}")
+
+    # -- Services --
+
+    def _start_service(self, target: str, extra: Dict) -> ToolResult:
+        r = self._ps(f'Start-Service -Name "{target}" -ErrorAction Stop')
+        if r.returncode == 0:
+            return ToolResult(True, f"Service '{target}' started")
+        return ToolResult(False, None, f"Failed to start service '{target}': {r.stderr[:200]}")
+
+    def _stop_service(self, target: str, extra: Dict) -> ToolResult:
+        r = self._ps(f'Stop-Service -Name "{target}" -Force -ErrorAction Stop')
+        if r.returncode == 0:
+            return ToolResult(True, f"Service '{target}' stopped")
+        return ToolResult(False, None, f"Failed to stop service '{target}': {r.stderr[:200]}")
+
+    def _restart_service(self, target: str, extra: Dict) -> ToolResult:
+        r = self._ps(f'Restart-Service -Name "{target}" -Force -ErrorAction Stop')
+        if r.returncode == 0:
+            return ToolResult(True, f"Service '{target}' restarted")
+        return ToolResult(False, None, f"Failed to restart service '{target}': {r.stderr[:200]}")
+
+    # -- Display --
+
+    def _set_resolution(self, target: str, extra: Dict) -> ToolResult:
+        if not target or "x" not in target.lower():
+            return ToolResult(False, None, "Provide resolution as 'WIDTHxHEIGHT' (e.g., '1920x1080')")
+
+        parts = target.lower().split("x")
+        try:
+            width, height = int(parts[0]), int(parts[1])
+        except (ValueError, IndexError):
+            return ToolResult(False, None, f"Invalid resolution format: {target}")
+
+        # Use QRes or PowerShell display settings
+        cmd = (
+            f'Add-Type @"\n'
+            f'using System;\n'
+            f'using System.Runtime.InteropServices;\n'
+            f'[StructLayout(LayoutKind.Sequential)]\n'
+            f'public struct DEVMODE {{\n'
+            f'  [MarshalAs(UnmanagedType.ByValTStr, SizeConst=32)] public string dmDeviceName;\n'
+            f'  public short dmSpecVersion; public short dmDriverVersion;\n'
+            f'  public short dmSize; public short dmDriverExtra;\n'
+            f'  public int dmFields;\n'
+            f'  public int dmPositionX; public int dmPositionY;\n'
+            f'  public int dmDisplayOrientation; public int dmDisplayFixedOutput;\n'
+            f'  public short dmColor; public short dmDuplex; public short dmYResolution;\n'
+            f'  public short dmTTOption; public short dmCollate;\n'
+            f'  [MarshalAs(UnmanagedType.ByValTStr, SizeConst=32)] public string dmFormName;\n'
+            f'  public short dmLogPixels; public int dmBitsPerPel;\n'
+            f'  public int dmPelsWidth; public int dmPelsHeight;\n'
+            f'  public int dmDisplayFlags; public int dmDisplayFrequency;\n'
+            f'}}\n'
+            f'public class Display {{\n'
+            f'  [DllImport("user32.dll")] public static extern int ChangeDisplaySettings(ref DEVMODE dm, int flags);\n'
+            f'  [DllImport("user32.dll")] public static extern bool EnumDisplaySettings(string dev, int mode, ref DEVMODE dm);\n'
+            f'}}\n'
+            f'"@\n'
+            f'$dm = New-Object DEVMODE; $dm.dmSize = [System.Runtime.InteropServices.Marshal]::SizeOf($dm);\n'
+            f'[Display]::EnumDisplaySettings($null, -1, [ref]$dm);\n'
+            f'$dm.dmPelsWidth = {width}; $dm.dmPelsHeight = {height};\n'
+            f'$dm.dmFields = 0x80000 -bor 0x100000;\n'
+            f'$result = [Display]::ChangeDisplaySettings([ref]$dm, 0);\n'
+            f'if ($result -eq 0) {{ "OK" }} else {{ "FAILED: $result" }}'
+        )
+        r = self._ps(cmd, timeout=10)
+        output = (r.stdout or "").strip()
+        if "OK" in output:
+            return ToolResult(True, f"Resolution changed to {width}x{height}")
+        return ToolResult(False, None, f"Resolution change failed: {output} {r.stderr[:200]}")
+
+    # -- Network --
+
+    def _connect_wifi(self, target: str, extra: Dict) -> ToolResult:
+        if not target:
+            return ToolResult(False, None, "No WiFi SSID provided")
+
+        password = extra.get("password", "")
+
+        # Check if profile already exists
+        r = self._ps(f'netsh wlan show profile name="{target}"')
+        if r.returncode != 0 and password:
+            # Create a profile with the password
+            xml = (
+                f'<?xml version="1.0"?>\n'
+                f'<WLANProfile xmlns="http://www.microsoft.com/networking/WLAN/profile/v1">\n'
+                f'  <name>{target}</name><SSIDConfig><SSID><name>{target}</name></SSID></SSIDConfig>\n'
+                f'  <connectionType>ESS</connectionType><connectionMode>auto</connectionMode>\n'
+                f'  <MSM><security><authEncryption><authentication>WPA2PSK</authentication>\n'
+                f'  <encryption>AES</encryption></authEncryption>\n'
+                f'  <sharedKey><keyType>passPhrase</keyType><protected>false</protected>\n'
+                f'  <keyMaterial>{password}</keyMaterial></sharedKey></security></MSM>\n'
+                f'</WLANProfile>'
+            )
+            import tempfile, os
+            tmp = tempfile.mktemp(suffix=".xml")
+            with open(tmp, "w") as f:
+                f.write(xml)
+            self._ps(f'netsh wlan add profile filename="{tmp}"')
+            os.unlink(tmp)
+
+        r = self._ps(f'netsh wlan connect name="{target}"')
+        if r.returncode == 0:
+            return ToolResult(True, f"Connecting to WiFi: {target}")
+        return ToolResult(False, None, f"WiFi connect failed: {r.stderr[:200]} {r.stdout[:200]}")
+
+    def _disconnect_wifi(self, target: str, extra: Dict) -> ToolResult:
+        r = self._ps("netsh wlan disconnect")
+        return ToolResult(True, "WiFi disconnected")
+
+    def _enable_adapter(self, target: str, extra: Dict) -> ToolResult:
+        r = self._ps(f'Enable-NetAdapter -Name "{target}" -Confirm:$false')
+        if r.returncode == 0:
+            return ToolResult(True, f"Adapter '{target}' enabled")
+        return ToolResult(False, None, f"Failed: {r.stderr[:200]}")
+
+    def _disable_adapter(self, target: str, extra: Dict) -> ToolResult:
+        r = self._ps(f'Disable-NetAdapter -Name "{target}" -Confirm:$false')
+        if r.returncode == 0:
+            return ToolResult(True, f"Adapter '{target}' disabled")
+        return ToolResult(False, None, f"Failed: {r.stderr[:200]}")
+
+    # -- Bluetooth --
+
+    def _connect_bluetooth(self, target: str, extra: Dict) -> ToolResult:
+        if not target:
+            return ToolResult(False, None, "No Bluetooth device name provided")
+
+        # Use PowerShell to invoke Bluetooth connection via DeviceCenter
+        cmd = (
+            f'$device = Get-PnpDevice -Class Bluetooth | '
+            f'Where-Object {{ $_.FriendlyName -match "{target}" }} | Select-Object -First 1; '
+            f'if ($device) {{ Enable-PnpDevice -InstanceId $device.InstanceId -Confirm:$false; "Connected" }} '
+            f'else {{ "Device not found" }}'
+        )
+        r = self._ps(cmd)
+        output = (r.stdout or "").strip()
+        if "Connected" in output:
+            return ToolResult(True, f"Bluetooth device '{target}' enabled/connected")
+        return ToolResult(False, None, f"Bluetooth connect failed: {output} {r.stderr[:200]}")
+
+    def _disconnect_bluetooth(self, target: str, extra: Dict) -> ToolResult:
+        cmd = (
+            f'$device = Get-PnpDevice -Class Bluetooth | '
+            f'Where-Object {{ $_.FriendlyName -match "{target}" }} | Select-Object -First 1; '
+            f'if ($device) {{ Disable-PnpDevice -InstanceId $device.InstanceId -Confirm:$false; "Disconnected" }} '
+            f'else {{ "Device not found" }}'
+        )
+        r = self._ps(cmd)
+        output = (r.stdout or "").strip()
+        if "Disconnected" in output:
+            return ToolResult(True, f"Bluetooth device '{target}' disconnected")
+        return ToolResult(False, None, f"Bluetooth disconnect failed: {output} {r.stderr[:200]}")
+
+    # -- Printer --
+
+    def _print_file(self, target: str, extra: Dict) -> ToolResult:
+        if not target:
+            return ToolResult(False, None, "No file path provided")
+
+        printer = extra.get("printer", "")
+        if printer:
+            cmd = f'Start-Process -FilePath "{target}" -Verb PrintTo -ArgumentList "{printer}"'
+        else:
+            cmd = f'Start-Process -FilePath "{target}" -Verb Print'
+
+        r = self._ps(cmd)
+        if r.returncode == 0:
+            return ToolResult(True, f"Sent to printer: {target}")
+        return ToolResult(False, None, f"Print failed: {r.stderr[:200]}")
+
+    # -- Firewall --
+
+    def _add_firewall_rule(self, target: str, extra: Dict) -> ToolResult:
+        if not target:
+            return ToolResult(False, None, "No firewall rule name provided")
+
+        direction = extra.get("direction", "Inbound")
+        fw_action = extra.get("action", "Allow")
+        port = extra.get("port", "")
+        protocol = extra.get("protocol", "TCP")
+        program = extra.get("program", "")
+
+        cmd = (
+            f'New-NetFirewallRule -DisplayName "{target}" '
+            f'-Direction {direction} -Action {fw_action}'
+        )
+        if port:
+            cmd += f' -LocalPort {port} -Protocol {protocol}'
+        if program:
+            cmd += f' -Program "{program}"'
+
+        r = self._ps(cmd)
+        if r.returncode == 0 or r.stdout:
+            return ToolResult(True, f"Firewall rule '{target}' created")
+        return ToolResult(False, None, f"Failed to add rule: {r.stderr[:200]}")
+
+    def _remove_firewall_rule(self, target: str, extra: Dict) -> ToolResult:
+        r = self._ps(f'Remove-NetFirewallRule -DisplayName "{target}" -ErrorAction Stop')
+        if r.returncode == 0:
+            return ToolResult(True, f"Firewall rule '{target}' removed")
+        return ToolResult(False, None, f"Failed to remove rule: {r.stderr[:200]}")
+
+    # -- Power --
+
+    def _power_action(self, action: str) -> ToolResult:
+        cmds = {
+            "lock": "rundll32.exe user32.dll,LockWorkStation",
+            "sleep": "Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Application]::SetSuspendState('Suspend', $false, $false)",
+            "shutdown": "Stop-Computer -Force",
+            "restart": "Restart-Computer -Force",
+        }
+        cmd = cmds.get(action)
+        if not cmd:
+            return ToolResult(False, None, f"Unknown power action: {action}")
+
+        r = self._ps(cmd)
+        return ToolResult(True, f"Power action '{action}' executed")

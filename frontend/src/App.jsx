@@ -2,6 +2,7 @@ import Sidebar from './components/Sidebar';
 import ChatView from './components/ChatView';
 import { useConversations } from './hooks/useConversations';
 import { useChat } from './hooks/useChat';
+import { useVoice } from './hooks/useVoice';
 
 export default function App() {
   const {
@@ -14,13 +15,17 @@ export default function App() {
     addMessage,
     updateLastMessage,
     addToolCallToLastMessage,
+    addPhaseToLastMessage,
   } = useConversations();
 
-  const { isStreaming, sendMessage, stopStreaming } = useChat({
+  const { isStreaming, deepMode, sendMessage, stopStreaming, toggleDeepMode } = useChat({
     addMessage,
     updateLastMessage,
     addToolCallToLastMessage,
+    addPhaseToLastMessage,
   });
+
+  const { isRecording, isSpeaking, startRecording, stopRecording, speak, stopSpeaking } = useVoice();
 
   function handleSend(content) {
     const conv = activeConversation || createConversation();
@@ -43,8 +48,16 @@ export default function App() {
       <ChatView
         conversation={activeConversation}
         isStreaming={isStreaming}
+        deepMode={deepMode}
         onSend={handleSend}
         onStop={stopStreaming}
+        onToggleDeep={toggleDeepMode}
+        isRecording={isRecording}
+        onStartRecording={startRecording}
+        onStopRecording={stopRecording}
+        isSpeaking={isSpeaking}
+        onSpeak={speak}
+        onStopSpeaking={stopSpeaking}
       />
     </div>
   );

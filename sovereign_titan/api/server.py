@@ -30,7 +30,9 @@ from sovereign_titan.memory.vector_store import VectorMemoryStore
 from sovereign_titan.memory.conversation import ConversationMemory
 from sovereign_titan.memory.rag import RAGPipeline
 from sovereign_titan.agents.react import ReActAgent
+from sovereign_titan.agents.deep_analysis import DeepAnalysisPipeline
 from sovereign_titan.security.types import ActionCategory
+from sovereign_titan.tools.audio_tools import AudioControlTool
 
 if TYPE_CHECKING:
     from sovereign_titan.kernel.v101 import SovereignTitanV101Unified
@@ -263,6 +265,12 @@ class TitanAPIServer:
                         "created": int(time.time()),
                         "owned_by": "sovereign-titan",
                     },
+                    {
+                        "id": "sovereign-titan-deep",
+                        "object": "model",
+                        "created": int(time.time()),
+                        "owned_by": "sovereign-titan",
+                    },
                 ],
             }
 
@@ -289,7 +297,21 @@ class TitanAPIServer:
                 if self.conversation_memory:
                     self.conversation_memory.add_turn("user", last_user_msg)
 
+                use_deep = request.model == "sovereign-titan-deep"
                 use_agent = request.tools is not None or request.model == "sovereign-titan-agent"
+
+                if use_deep and self.vector_store:
+                    # SecurityKernel gate
+                    if not self._authorize_action(ActionCategory.EXECUTE_TRADE, {"source": "api_deep"}):
+                        raise HTTPException(status_code=403, detail="Action denied by security policy")
+
+                    completion_id = f"chatcmpl-{uuid.uuid4().hex[:8]}"
+                    return StreamingResponse(
+                        self._stream_deep_analysis_response(
+                            last_user_msg, system_prompt, completion_id, request.model,
+                        ),
+                        media_type="text/event-stream",
+                    )
 
                 if use_agent and self.react_agent:
                     # SecurityKernel gate (3h)
@@ -432,6 +454,150 @@ class TitanAPIServer:
                 raise HTTPException(status_code=403, detail="Action denied by security policy")
             return self.react_agent.run(task, context)
 
+        # -- Voice endpoints --
+
+        @app.post("/v1/voice/speak")
+        async def voice_speak(request: Request):
+            """Convert text to speech audio. Accepts JSON {"text": "..."}.
+            Returns audio file (mp3 or wav).
+            """
+            body = await request.json()
+            text = body.get("text", "")
+            if not text:
+                raise HTTPException(status_code=400, detail="No text provided")
+
+            import tempfile
+            import os
+
+            audio_tool = AudioControlTool()
+
+            # Try edge-tts for high quality
+            try:
+                import edge_tts
+                audio_path = tempfile.mktemp(suffix=".mp3", prefix="titan_speak_")
+
+                async def _tts():
+                    communicate = edge_tts.Communicate(text, "en-US-GuyNeural")
+                    await communicate.save(audio_path)
+
+                await _tts()
+
+                if os.path.exists(audio_path):
+                    from fastapi.responses import FileResponse
+                    return FileResponse(
+                        audio_path,
+                        media_type="audio/mpeg",
+                        filename="speech.mp3",
+                        background=None,
+                    )
+            except ImportError:
+                pass
+            except Exception as exc:
+                self.logger.debug("edge-tts failed for voice endpoint: %s", exc)
+
+            # Fallback: pyttsx3 → wav
+            try:
+                import pyttsx3
+                audio_path = tempfile.mktemp(suffix=".wav", prefix="titan_speak_")
+                engine = pyttsx3.init()
+                engine.save_to_file(text, audio_path)
+                engine.runAndWait()
+                if os.path.exists(audio_path):
+                    from fastapi.responses import FileResponse
+                    return FileResponse(
+                        audio_path,
+                        media_type="audio/wav",
+                        filename="speech.wav",
+                        background=None,
+                    )
+            except Exception as exc:
+                self.logger.debug("pyttsx3 failed for voice endpoint: %s", exc)
+
+            raise HTTPException(status_code=503, detail="No TTS backend available")
+
+        @app.post("/v1/voice/transcribe")
+        async def voice_transcribe(request: Request):
+            """Transcribe uploaded audio to text.
+            Accepts multipart/form-data with an 'audio' file field.
+            Returns JSON {"text": "..."}.
+            """
+            from fastapi import UploadFile, File, Form
+            import tempfile
+            import os
+
+            content_type = request.headers.get("content-type", "")
+
+            if "multipart/form-data" in content_type:
+                form = await request.form()
+                audio_file = form.get("audio")
+                if not audio_file:
+                    raise HTTPException(status_code=400, detail="No audio file provided")
+
+                # Save uploaded audio to temp file
+                suffix = ".wav"
+                if hasattr(audio_file, "filename") and audio_file.filename:
+                    ext = os.path.splitext(audio_file.filename)[1]
+                    if ext:
+                        suffix = ext
+
+                tmp_path = tempfile.mktemp(suffix=suffix, prefix="titan_transcribe_")
+                contents = await audio_file.read()
+                with open(tmp_path, "wb") as f:
+                    f.write(contents)
+            elif "application/json" in content_type:
+                # Accept JSON with base64 audio
+                import base64
+                body = await request.json()
+                audio_b64 = body.get("audio", "")
+                if not audio_b64:
+                    raise HTTPException(status_code=400, detail="No audio data provided")
+                audio_bytes = base64.b64decode(audio_b64)
+                tmp_path = tempfile.mktemp(suffix=".wav", prefix="titan_transcribe_")
+                with open(tmp_path, "wb") as f:
+                    f.write(audio_bytes)
+            else:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Send multipart/form-data with 'audio' file or JSON with base64 'audio'",
+                )
+
+            # Try SpeechRecognition
+            try:
+                import speech_recognition as sr
+                recognizer = sr.Recognizer()
+                with sr.AudioFile(tmp_path) as source:
+                    audio_data = recognizer.record(source)
+                text = recognizer.recognize_google(audio_data)
+                os.unlink(tmp_path)
+                return {"text": text, "source": "google"}
+            except ImportError:
+                pass
+            except Exception as exc:
+                self.logger.debug("SpeechRecognition failed: %s", exc)
+
+            # Try whisper
+            try:
+                import whisper
+                model = whisper.load_model("base")
+                result = model.transcribe(tmp_path)
+                os.unlink(tmp_path)
+                return {"text": result["text"].strip(), "source": "whisper"}
+            except ImportError:
+                pass
+            except Exception as exc:
+                self.logger.debug("Whisper failed: %s", exc)
+
+            # Cleanup
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+
+            raise HTTPException(
+                status_code=503,
+                detail="No STT backend available (install SpeechRecognition or openai-whisper)",
+            )
+
         @app.websocket("/ws/chat")
         async def websocket_chat(websocket: WebSocket):
             await websocket.accept()
@@ -502,6 +668,104 @@ class TitanAPIServer:
         except Exception as exc:
             self.logger.error(f"Agent streaming error: {exc}")
             answer_text = f"An error occurred during tool execution: {exc}"
+
+        # Save to conversation memory
+        if self.conversation_memory and answer_text:
+            self.conversation_memory.add_turn("assistant", answer_text)
+
+        # Stream the final answer as normal content deltas
+        if answer_text:
+            words = answer_text.split()
+            for word in words:
+                chunk = {
+                    "id": completion_id,
+                    "object": "chat.completion.chunk",
+                    "created": int(time.time()),
+                    "model": model,
+                    "choices": [{
+                        "index": 0,
+                        "delta": {"content": word + " "},
+                        "finish_reason": None,
+                    }],
+                }
+                yield f"data: {json.dumps(chunk)}\n\n"
+                await asyncio.sleep(0.02)
+
+        # Final stop chunk
+        final_chunk = {
+            "id": completion_id,
+            "object": "chat.completion.chunk",
+            "created": int(time.time()),
+            "model": model,
+            "choices": [{
+                "index": 0,
+                "delta": {},
+                "finish_reason": "stop",
+            }],
+        }
+        yield f"data: {json.dumps(final_chunk)}\n\n"
+        yield "data: [DONE]\n\n"
+
+    async def _stream_deep_analysis_response(
+        self, task: str, system_prompt: Optional[str],
+        completion_id: str, model: str,
+    ):
+        """Stream deep analysis pipeline phases as SSE events."""
+        model_nexus = None
+        if self.titan.cognitive_core and hasattr(self.titan.cognitive_core, 'model_nexus'):
+            model_nexus = self.titan.cognitive_core.model_nexus
+
+        if not model_nexus:
+            error_chunk = {
+                "id": completion_id,
+                "object": "chat.completion.chunk",
+                "created": int(time.time()),
+                "model": model,
+                "choices": [{"index": 0, "delta": {"content": "Model not available for deep analysis."}, "finish_reason": "stop"}],
+            }
+            yield f"data: {json.dumps(error_chunk)}\n\n"
+            yield "data: [DONE]\n\n"
+            return
+
+        pipeline = DeepAnalysisPipeline(model_nexus, self.tool_registry, self.vector_store)
+
+        loop = asyncio.get_event_loop()
+        gen = pipeline.run_streaming(task, system_prompt_override=system_prompt)
+
+        answer_text = ""
+
+        def _next(g):
+            try:
+                return next(g)
+            except StopIteration:
+                return None
+
+        try:
+            while True:
+                step = await loop.run_in_executor(None, _next, gen)
+                if step is None:
+                    break
+
+                if step["type"] == "answer":
+                    answer_text = step["content"]
+                    break
+
+                # Emit phase/tool events as tool_meta SSE event
+                chunk = {
+                    "id": completion_id,
+                    "object": "chat.completion.chunk",
+                    "created": int(time.time()),
+                    "model": model,
+                    "choices": [{
+                        "index": 0,
+                        "delta": {"content": "", "tool_meta": step},
+                        "finish_reason": None,
+                    }],
+                }
+                yield f"data: {json.dumps(chunk)}\n\n"
+        except Exception as exc:
+            self.logger.error(f"Deep analysis streaming error: {exc}")
+            answer_text = f"An error occurred during deep analysis: {exc}"
 
         # Save to conversation memory
         if self.conversation_memory and answer_text:

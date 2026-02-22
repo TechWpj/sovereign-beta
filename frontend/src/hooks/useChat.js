@@ -1,6 +1,6 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { chatStream, fetchTools } from '../api/client';
-import { DEFAULT_MODEL, SYSTEM_PROMPT } from '../lib/constants';
+import { DEFAULT_MODEL, DEEP_MODEL, SYSTEM_PROMPT } from '../lib/constants';
 
 function buildSystemPrompt(tools) {
   if (!tools.length) {
@@ -18,8 +18,9 @@ function buildSystemPrompt(tools) {
   return SYSTEM_PROMPT.replace('{TOOLS}', toolLines.join('\n'));
 }
 
-export function useChat({ addMessage, updateLastMessage, addToolCallToLastMessage }) {
+export function useChat({ addMessage, updateLastMessage, addToolCallToLastMessage, addPhaseToLastMessage }) {
   const [isStreaming, setIsStreaming] = useState(false);
+  const [deepMode, setDeepMode] = useState(false);
   const abortRef = useRef(null);
   const toolsRef = useRef([]);
 
@@ -68,10 +69,19 @@ export function useChat({ addMessage, updateLastMessage, addToolCallToLastMessag
       abortRef.current = controller;
 
       try {
-        const stream = chatStream(apiMessages, DEFAULT_MODEL, controller.signal);
+        const activeModel = deepMode ? DEEP_MODEL : DEFAULT_MODEL;
+        const stream = chatStream(apiMessages, activeModel, controller.signal);
         for await (const event of stream) {
           if (event.type === 'token') {
             updateLastMessage(convId, (prev) => prev + event.content);
+          } else if (
+            event.type === 'phase_start' ||
+            event.type === 'phase_complete' ||
+            event.type === 'synthesis_start'
+          ) {
+            if (addPhaseToLastMessage) {
+              addPhaseToLastMessage(convId, event);
+            }
           } else if (
             event.type === 'thought' ||
             event.type === 'tool_call' ||
@@ -91,12 +101,16 @@ export function useChat({ addMessage, updateLastMessage, addToolCallToLastMessag
         abortRef.current = null;
       }
     },
-    [isStreaming, addMessage, updateLastMessage, addToolCallToLastMessage],
+    [isStreaming, deepMode, addMessage, updateLastMessage, addToolCallToLastMessage, addPhaseToLastMessage],
   );
 
   const stopStreaming = useCallback(() => {
     abortRef.current?.abort();
   }, []);
 
-  return { isStreaming, sendMessage, stopStreaming };
+  const toggleDeepMode = useCallback(() => {
+    setDeepMode((prev) => !prev);
+  }, []);
+
+  return { isStreaming, deepMode, sendMessage, stopStreaming, toggleDeepMode };
 }

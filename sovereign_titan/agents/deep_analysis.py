@@ -1,0 +1,302 @@
+"""Deep Analysis Pipeline for multi-step, multi-prompt reasoning."""
+from __future__ import annotations
+
+import json
+import logging
+import re
+import uuid
+from typing import TYPE_CHECKING, Any, Dict, Generator, List, Optional
+
+if TYPE_CHECKING:
+    from sovereign_titan.models.nexus import ModelNexus
+    from sovereign_titan.tools.registry import ToolRegistry
+    from sovereign_titan.memory.vector_store import VectorMemoryStore
+
+
+class DeepAnalysisPipeline:
+    """
+    Multi-step reasoning pipeline that breaks complex tasks into phases.
+
+    Each phase runs in a fresh context window with its own ReActAgent,
+    stores findings in vector memory, and a final synthesis step
+    combines all findings into a comprehensive result.
+    """
+
+    def __init__(
+        self,
+        model_nexus: ModelNexus,
+        tool_registry: ToolRegistry,
+        vector_store: VectorMemoryStore,
+    ):
+        self.model = model_nexus
+        self.tools = tool_registry
+        self.vector_store = vector_store
+        self.logger = logging.getLogger("DeepAnalysis")
+
+    def run_streaming(
+        self,
+        task: str,
+        system_prompt_override: Optional[str] = None,
+    ) -> Generator[Dict[str, Any], None, None]:
+        """
+        Run a deep analysis, yielding typed dicts for each event.
+
+        Yields:
+            {"type": "phase_start", "phase": N, "name": "...", "description": "..."}
+            {"type": "thought", "content": "...", "phase": N}
+            {"type": "tool_call", "tool": "...", "input": {...}, "phase": N}
+            {"type": "tool_result", "tool": "...", "output": "...", "success": bool, "phase": N}
+            {"type": "phase_complete", "phase": N, "findings": "..."}
+            {"type": "synthesis_start"}
+            {"type": "answer", "content": "..."}
+        """
+        task_id = uuid.uuid4().hex[:8]
+        collection = f"deep_task_{task_id}"
+
+        try:
+            # Plan phases
+            phases = self._plan_phases(task)
+            self.logger.info("Planned %d phases for task: %s", len(phases), task[:80])
+
+            # Execute each phase
+            for i, phase_info in enumerate(phases):
+                yield from self._run_phase(
+                    i + 1, phase_info, task_id, collection, task,
+                    system_prompt_override,
+                )
+
+            # Synthesis
+            yield from self._synthesize(task, collection, len(phases))
+
+        except Exception as exc:
+            self.logger.error("Deep analysis error: %s", exc)
+            yield {
+                "type": "answer",
+                "content": f"Deep analysis encountered an error: {exc}",
+            }
+        finally:
+            # Clean up the temporary collection
+            try:
+                self.vector_store.clear_collection(collection)
+            except Exception:
+                pass
+
+    def _plan_phases(self, task: str) -> List[Dict[str, str]]:
+        """Use the LLM to break the task into research phases."""
+        tools_desc = self.tools.get_tools_description()
+
+        plan_prompt = (
+            f"You are a research planner. Given the following task, break it into "
+            f"3-6 focused research phases. Each phase should investigate a specific "
+            f"aspect of the task.\n\n"
+            f"Task: {task}\n\n"
+            f"{tools_desc}\n\n"
+            f"Return ONLY a JSON array of objects, each with:\n"
+            f'- "phase_name": short name for the phase\n'
+            f'- "description": what to investigate in this phase\n'
+            f'- "tools_to_use": which tools would be most useful\n\n'
+            f"Example:\n"
+            f'[{{"phase_name": "Initial Research", "description": "Search for...", "tools_to_use": "web_search, web_fetch"}}]\n\n'
+            f"Return ONLY the JSON array, no other text."
+        )
+
+        response = self.model.generate(
+            prompt=plan_prompt,
+            system="You are a research planning assistant. Return only valid JSON.",
+            temperature=0.3,
+            max_tokens=1024,
+        )
+
+        return self._parse_plan(response)
+
+    def _parse_plan(self, response: str) -> List[Dict[str, str]]:
+        """Parse the LLM's phase plan from JSON."""
+        # Try to extract JSON array from response
+        # Strip markdown code fences if present
+        cleaned = re.sub(r"```(?:json)?\s*", "", response)
+        cleaned = cleaned.strip().rstrip("`")
+
+        # Find the array bounds
+        start = cleaned.find("[")
+        end = cleaned.rfind("]")
+
+        if start >= 0 and end > start:
+            json_str = cleaned[start : end + 1]
+            try:
+                phases = json.loads(json_str)
+                if isinstance(phases, list) and len(phases) > 0:
+                    # Validate each phase has required fields
+                    valid = []
+                    for p in phases:
+                        if isinstance(p, dict) and "phase_name" in p and "description" in p:
+                            valid.append({
+                                "phase_name": str(p["phase_name"]),
+                                "description": str(p["description"]),
+                                "tools_to_use": str(p.get("tools_to_use", "")),
+                            })
+                    if valid:
+                        return valid
+            except json.JSONDecodeError:
+                pass
+
+        # Fallback: create a simple 3-phase plan
+        self.logger.warning("Could not parse phase plan, using default 3-phase plan")
+        return [
+            {
+                "phase_name": "Initial Research",
+                "description": f"Gather initial information about: {task}",
+                "tools_to_use": "web_search, web_fetch",
+            },
+            {
+                "phase_name": "Deep Investigation",
+                "description": f"Investigate specific details and technical aspects of: {task}",
+                "tools_to_use": "web_search, web_fetch, code_execute",
+            },
+            {
+                "phase_name": "Analysis & Verification",
+                "description": f"Verify findings and analyze implications of: {task}",
+                "tools_to_use": "calculator, code_execute",
+            },
+        ]
+
+    def _run_phase(
+        self,
+        phase_num: int,
+        phase_info: Dict[str, str],
+        task_id: str,
+        collection: str,
+        original_task: str,
+        system_prompt_override: Optional[str] = None,
+    ) -> Generator[Dict[str, Any], None, None]:
+        """Run a single research phase with a fresh ReActAgent."""
+        from sovereign_titan.agents.react import ReActAgent
+
+        phase_name = phase_info["phase_name"]
+        description = phase_info["description"]
+
+        yield {
+            "type": "phase_start",
+            "phase": phase_num,
+            "name": phase_name,
+            "description": description,
+        }
+
+        # Retrieve prior findings from vector memory
+        memory_context = ""
+        if phase_num > 1:
+            try:
+                prior = self.vector_store.search(
+                    original_task, n_results=10, collection=collection,
+                )
+                if prior:
+                    findings_parts = []
+                    for r in prior:
+                        pname = r.get("metadata", {}).get("phase_name", "Unknown")
+                        findings_parts.append(f"[{pname}]: {r['text']}")
+                    memory_context = "\n\n".join(findings_parts)
+            except Exception as exc:
+                self.logger.warning("Failed to retrieve prior findings: %s", exc)
+
+        # Build focused prompt for this phase
+        phase_prompt = (
+            f"You are conducting Phase {phase_num} of a deep analysis.\n"
+            f"Original task: {original_task}\n\n"
+            f"Phase: {phase_name}\n"
+            f"Objective: {description}\n"
+        )
+        if memory_context:
+            phase_prompt += (
+                f"\nPrior findings from earlier phases:\n{memory_context}\n"
+            )
+        phase_prompt += (
+            f"\nUse the available tools to thoroughly investigate this phase. "
+            f"Gather concrete facts, data, and evidence. "
+            f"When done, provide a detailed summary of your findings."
+        )
+
+        # Create a fresh agent for this phase
+        agent = ReActAgent(self.model, self.tools, max_iterations=10)
+
+        # Run the agent and yield its events with phase annotation
+        findings = ""
+        for event in agent.run_streaming(
+            phase_prompt, system_prompt_override=system_prompt_override,
+        ):
+            if event["type"] == "answer":
+                findings = event["content"]
+            else:
+                # Pass through inner events with phase number
+                event["phase"] = phase_num
+                yield event
+
+        # Store findings in vector memory
+        if findings:
+            try:
+                self.vector_store.add(
+                    findings,
+                    metadata={"phase": phase_num, "phase_name": phase_name},
+                    collection=collection,
+                )
+            except Exception as exc:
+                self.logger.warning("Failed to store phase findings: %s", exc)
+
+        yield {
+            "type": "phase_complete",
+            "phase": phase_num,
+            "findings": findings or "(No findings produced)",
+        }
+
+    def _synthesize(
+        self,
+        task: str,
+        collection: str,
+        phase_count: int,
+    ) -> Generator[Dict[str, Any], None, None]:
+        """Retrieve all findings and produce a comprehensive synthesis."""
+        yield {"type": "synthesis_start"}
+
+        # Retrieve ALL findings from vector memory
+        all_findings = ""
+        try:
+            results = self.vector_store.search(
+                task, n_results=20, collection=collection,
+            )
+            if results:
+                parts = []
+                for r in results:
+                    meta = r.get("metadata", {})
+                    phase = meta.get("phase", "?")
+                    pname = meta.get("phase_name", "Unknown")
+                    parts.append(f"## Phase {phase}: {pname}\n{r['text']}")
+                all_findings = "\n\n".join(parts)
+        except Exception as exc:
+            self.logger.warning("Failed to retrieve findings for synthesis: %s", exc)
+
+        if not all_findings:
+            yield {
+                "type": "answer",
+                "content": "Unable to synthesize — no findings were produced during research phases.",
+            }
+            return
+
+        synthesis_prompt = (
+            f"You conducted {phase_count} research phases to investigate the following task:\n\n"
+            f"Task: {task}\n\n"
+            f"Here are all the findings from your research:\n\n"
+            f"{all_findings}\n\n"
+            f"Now write a comprehensive, detailed analysis that synthesizes all findings. "
+            f"Structure your response with clear sections. Include specific data, evidence, "
+            f"and conclusions. This should be thorough and insightful."
+        )
+
+        response = self.model.generate(
+            prompt=synthesis_prompt,
+            system=(
+                "You are an expert analyst. Synthesize the research findings into "
+                "a comprehensive, well-structured analysis. Be thorough and specific."
+            ),
+            temperature=0.4,
+            max_tokens=2048,
+        )
+
+        yield {"type": "answer", "content": response}

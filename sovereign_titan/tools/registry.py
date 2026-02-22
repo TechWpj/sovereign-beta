@@ -10,6 +10,11 @@ from sovereign_titan.tools.calculator import CalculatorTool
 from sovereign_titan.tools.file_ops import FileReadTool, FileWriteTool, FileDeleteTool
 from sovereign_titan.tools.shell import ShellTool
 from sovereign_titan.tools.rag_tool import RAGQueryTool
+from sovereign_titan.tools.system_tools import SystemMapTool, ScreenCaptureTool
+from sovereign_titan.tools.audio_tools import AudioControlTool
+from sovereign_titan.tools.system_control import SystemControlTool
+from sovereign_titan.tools.container_tools import ContainerControlTool
+from sovereign_titan.tools.software_tools import SoftwareControlTool
 
 
 class ToolRegistry:
@@ -34,6 +39,12 @@ class ToolRegistry:
             FileDeleteTool(),
             ShellTool(),
             RAGQueryTool(),
+            SystemMapTool(),
+            ScreenCaptureTool(),
+            AudioControlTool(),
+            SystemControlTool(),
+            ContainerControlTool(),
+            SoftwareControlTool(),
         ]
 
         for tool in default_tools:

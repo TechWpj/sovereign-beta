@@ -34,6 +34,32 @@ export async function checkHealth() {
   }
 }
 
+export async function speakText(text) {
+  const res = await fetch('/v1/voice/speak', {
+    method: 'POST',
+    headers: headers(),
+    body: JSON.stringify({ text }),
+  });
+  if (!res.ok) throw new Error(`Speak request failed: ${res.status}`);
+  return res.blob();
+}
+
+export async function transcribeAudio(audioBlob) {
+  const form = new FormData();
+  form.append('audio', audioBlob, 'recording.wav');
+  const h = {};
+  const key = getApiKey();
+  if (key) h['Authorization'] = `Bearer ${key}`;
+  const res = await fetch('/v1/voice/transcribe', {
+    method: 'POST',
+    headers: h,
+    body: form,
+  });
+  if (!res.ok) throw new Error(`Transcribe request failed: ${res.status}`);
+  const json = await res.json();
+  return json.text || '';
+}
+
 export async function* chatStream(messages, model, signal) {
   const res = await fetch('/v1/chat/completions', {
     method: 'POST',
@@ -75,7 +101,7 @@ export async function* chatStream(messages, model, signal) {
         const delta = parsed.choices?.[0]?.delta;
         if (!delta) continue;
 
-        // Intermediate agent steps (thought, tool_call, tool_result)
+        // Intermediate agent steps (thought, tool_call, tool_result, phase events)
         if (delta.tool_meta) {
           yield delta.tool_meta;
           continue;

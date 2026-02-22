@@ -8,8 +8,16 @@ import { MessageSquare } from 'lucide-react';
 export default function ChatView({
   conversation,
   isStreaming,
+  deepMode,
   onSend,
   onStop,
+  onToggleDeep,
+  isRecording,
+  onStartRecording,
+  onStopRecording,
+  isSpeaking,
+  onSpeak,
+  onStopSpeaking,
 }) {
   const scrollRef = useRef(null);
 
@@ -53,6 +61,9 @@ export default function ChatView({
                 i === conversation.messages.length - 1 &&
                 msg.role === 'assistant'
               }
+              onSpeak={onSpeak}
+              isSpeaking={isSpeaking}
+              onStopSpeaking={onStopSpeaking}
             />
           ))}
         </div>
@@ -64,6 +75,11 @@ export default function ChatView({
         onStop={onStop}
         isStreaming={isStreaming}
         disabled={false}
+        deepMode={deepMode}
+        onToggleDeep={onToggleDeep}
+        isRecording={isRecording}
+        onStartRecording={onStartRecording}
+        onStopRecording={onStopRecording}
       />
     </div>
   );

@@ -63,6 +63,8 @@ def create_enhanced_titan(config: Optional[Dict] = None):
     from sovereign_titan.routing.router import ModelRouter
     from sovereign_titan.image_gen.generator import ImageGenerator
     from sovereign_titan.self_improvement.engine import SelfImprovementEngine
+    from sovereign_titan.agents.deep_analysis import DeepAnalysisPipeline
+    from sovereign_titan.system.hardware_map import HardwareMapper
 
     titan = SovereignTitanV101Unified(config)
 
@@ -86,6 +88,7 @@ def create_enhanced_titan(config: Optional[Dict] = None):
         model = titan.cognitive_core.model_nexus
 
         titan.react_agent = ReActAgent(model, titan.tool_registry, max_iterations=15)
+        titan.deep_analysis = DeepAnalysisPipeline(model, titan.tool_registry, titan.vector_store)
         titan.rag_pipeline = RAGPipeline(model, titan.vector_store)
         titan.orchestrator = AgentOrchestrator(model, titan.tool_registry)
         titan.autonomous_runner = AutonomousRunner(model, titan.tool_registry, titan.orchestrator)
@@ -161,6 +164,13 @@ def create_enhanced_titan(config: Optional[Dict] = None):
         titan.cognitive_core.model_nexus if titan.cognitive_core else None,
         titan.vector_store
     )
+
+    # Hardware Map
+    try:
+        hw_mapper = HardwareMapper()
+        titan.hardware_map = hw_mapper.build_map()
+    except Exception:
+        titan.hardware_map = {}
 
     return titan
 
@@ -247,6 +257,37 @@ Examples:
     print(f"[DEPLOY] Voice: {'Available' if titan.voice.available else 'Unavailable'}")
     print(f"[DEPLOY] Computer Use: Desktop={'Yes' if titan.computer.desktop.available else 'No'}, Browser={'Yes' if titan.computer.browser.available else 'No'}")
     print(f"[DEPLOY] API Server: {'Ready' if FASTAPI_AVAILABLE else 'Unavailable'}")
+
+    # Hardware map info
+    hw_map = getattr(titan, 'hardware_map', {})
+    displays = hw_map.get('displays', {})
+    monitors = hw_map.get('monitors', {})
+    audio = hw_map.get('audio', {})
+    cameras = hw_map.get('cameras', {})
+    bt = hw_map.get('bluetooth', {})
+    printers = hw_map.get('printers', {})
+    docker = hw_map.get('docker', {})
+    wsl = hw_map.get('wsl', {})
+    if displays.get('available'):
+        mon_names = [m.get('name', '') for m in monitors.get('devices', [])] if monitors.get('available') else []
+        mon_str = f" ({', '.join(n for n in mon_names if n)})" if mon_names else ""
+        print(f"[DEPLOY] Displays: {displays.get('count', 0)} detected{mon_str}")
+    if audio.get('available'):
+        print(f"[DEPLOY] Audio Devices: {audio.get('count', 0)} detected")
+    if cameras.get('available'):
+        print(f"[DEPLOY] Cameras: {cameras.get('count', 0)} detected")
+    if bt.get('available'):
+        print(f"[DEPLOY] Bluetooth: {bt.get('count', 0)} devices")
+    if printers.get('available'):
+        print(f"[DEPLOY] Printers: {printers.get('count', 0)} installed")
+    if docker.get('available'):
+        print(f"[DEPLOY] Docker: {docker.get('count', 0)} containers")
+    if wsl.get('available'):
+        print(f"[DEPLOY] WSL: {wsl.get('count', 0)} distros")
+    mb = hw_map.get('motherboard', {})
+    if mb.get('available'):
+        print(f"[DEPLOY] Board: {mb.get('manufacturer', '?')} {mb.get('product', '?')}")
+    print(f"[DEPLOY] Deep Analysis: Available")
 
     if 'training' in status:
         print(f"[DEPLOY] Training: {status['training'].get('loaded_count', 0)} examples")

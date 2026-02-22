@@ -88,6 +88,22 @@ export function useConversations() {
     });
   }, []);
 
+  const addPhaseToLastMessage = useCallback((convId, phaseData) => {
+    setConversations((prev) => {
+      const next = prev.map((c) => {
+        if (c.id !== convId) return c;
+        const msgs = [...c.messages];
+        const last = msgs[msgs.length - 1];
+        if (!last) return c;
+        const phases = [...(last.phases || []), phaseData];
+        msgs[msgs.length - 1] = { ...last, phases };
+        return { ...c, messages: msgs, updatedAt: Date.now() };
+      });
+      saveConversations(next);
+      return next;
+    });
+  }, []);
+
   const activeConversation = conversations.find((c) => c.id === activeId) || null;
 
   return {
@@ -101,5 +117,6 @@ export function useConversations() {
     addMessage,
     updateLastMessage,
     addToolCallToLastMessage,
+    addPhaseToLastMessage,
   };
 }
