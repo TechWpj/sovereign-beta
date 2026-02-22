@@ -85,7 +85,7 @@ def create_enhanced_titan(config: Optional[Dict] = None):
     if titan.cognitive_core and hasattr(titan.cognitive_core, 'model_nexus'):
         model = titan.cognitive_core.model_nexus
 
-        titan.react_agent = ReActAgent(model, titan.tool_registry)
+        titan.react_agent = ReActAgent(model, titan.tool_registry, max_iterations=15)
         titan.rag_pipeline = RAGPipeline(model, titan.vector_store)
         titan.orchestrator = AgentOrchestrator(model, titan.tool_registry)
         titan.autonomous_runner = AutonomousRunner(model, titan.tool_registry, titan.orchestrator)
