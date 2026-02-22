@@ -1,0 +1,393 @@
+{
+  "open_program": [
+    {
+      "tool": "system_control",
+      "params_summary": "action=start_program; target=<program>",
+      "success": true,
+      "fail_count": 0,
+      "success_count": 10,
+      "last_error": "",
+      "last_used": 0
+    },
+    {
+      "tool": "shell",
+      "params_summary": "command=<program>",
+      "success": false,
+      "fail_count": 5,
+      "success_count": 0,
+      "last_error": "shell is not the correct tool for launching programs — use system_control",
+      "last_used": 0
+    }
+  ],
+  "kill_process": [
+    {
+      "tool": "system_control",
+      "params_summary": "action=kill_process; target=<process>",
+      "success": true,
+      "fail_count": 0,
+      "success_count": 10,
+      "last_error": "",
+      "last_used": 0
+    },
+    {
+      "tool": "shell",
+      "params_summary": "command=taskkill /IM <process>",
+      "success": false,
+      "fail_count": 3,
+      "success_count": 0,
+      "last_error": "use system_control with action=kill_process instead of shell",
+      "last_used": 0
+    }
+  ],
+  "web_search": [
+    {
+      "tool": "web_search",
+      "params_summary": "query=<search terms>",
+      "success": true,
+      "fail_count": 0,
+      "success_count": 15,
+      "last_error": "",
+      "last_used": 0
+    },
+    {
+      "tool": "shell",
+      "params_summary": "command=curl",
+      "success": false,
+      "fail_count": 3,
+      "success_count": 0,
+      "last_error": "shell cannot search the web — use web_search tool",
+      "last_used": 0
+    }
+  ],
+  "open_url": [
+    {
+      "tool": "system_control",
+      "params_summary": "action=start_program; target=chrome <URL>",
+      "success": true,
+      "fail_count": 0,
+      "success_count": 10,
+      "last_error": "",
+      "last_used": 0
+    },
+    {
+      "tool": "web_fetch",
+      "params_summary": "url=<URL>",
+      "success": true,
+      "fail_count": 0,
+      "success_count": 5,
+      "last_error": "",
+      "last_used": 0
+    },
+    {
+      "tool": "shell",
+      "params_summary": "command=start <URL>",
+      "success": false,
+      "fail_count": 3,
+      "success_count": 0,
+      "last_error": "use system_control(start_program, 'chrome <URL>') to open URLs",
+      "last_used": 0
+    }
+  ],
+  "play_media": [
+    {
+      "tool": "web_search",
+      "params_summary": "query=<song/video> YouTube",
+      "success": true,
+      "fail_count": 0,
+      "success_count": 8,
+      "last_error": "",
+      "last_used": 0
+    },
+    {
+      "tool": "system_control",
+      "params_summary": "action=start_program; target=chrome <youtube_url>",
+      "success": true,
+      "fail_count": 0,
+      "success_count": 8,
+      "last_error": "",
+      "last_used": 0
+    },
+    {
+      "tool": "audio_control",
+      "params_summary": "action=play; value=<file_path>",
+      "success": true,
+      "fail_count": 0,
+      "success_count": 3,
+      "last_error": "",
+      "last_used": 0
+    }
+  ],
+  "calculate": [
+    {
+      "tool": "calculator",
+      "params_summary": "expression=<math expression>",
+      "success": true,
+      "fail_count": 0,
+      "success_count": 15,
+      "last_error": "",
+      "last_used": 0
+    },
+    {
+      "tool": "code_execute",
+      "params_summary": "code=print(<expression>)",
+      "success": true,
+      "fail_count": 0,
+      "success_count": 5,
+      "last_error": "",
+      "last_used": 0
+    },
+    {
+      "tool": "shell",
+      "params_summary": "command=python -c",
+      "success": false,
+      "fail_count": 2,
+      "success_count": 0,
+      "last_error": "use calculator tool for math expressions",
+      "last_used": 0
+    }
+  ],
+  "file_read": [
+    {
+      "tool": "file_read",
+      "params_summary": "path=<file_path>",
+      "success": true,
+      "fail_count": 0,
+      "success_count": 10,
+      "last_error": "",
+      "last_used": 0
+    },
+    {
+      "tool": "shell",
+      "params_summary": "command=cat <file>",
+      "success": false,
+      "fail_count": 2,
+      "success_count": 0,
+      "last_error": "use file_read tool instead of shell for reading files",
+      "last_used": 0
+    }
+  ],
+  "file_write": [
+    {
+      "tool": "file_write",
+      "params_summary": "path=<file_path>; content=<text>",
+      "success": true,
+      "fail_count": 0,
+      "success_count": 10,
+      "last_error": "",
+      "last_used": 0
+    },
+    {
+      "tool": "shell",
+      "params_summary": "command=echo > <file>",
+      "success": false,
+      "fail_count": 2,
+      "success_count": 0,
+      "last_error": "use file_write tool instead of shell for writing files",
+      "last_used": 0
+    }
+  ],
+  "file_delete": [
+    {
+      "tool": "file_delete",
+      "params_summary": "path=<file_path>",
+      "success": true,
+      "fail_count": 0,
+      "success_count": 5,
+      "last_error": "",
+      "last_used": 0
+    }
+  ],
+  "file_ops": [
+    {
+      "tool": "file_read",
+      "params_summary": "path=<file_path>",
+      "success": true,
+      "fail_count": 0,
+      "success_count": 10,
+      "last_error": "",
+      "last_used": 0
+    },
+    {
+      "tool": "file_write",
+      "params_summary": "path=<file_path>; content=<text>",
+      "success": true,
+      "fail_count": 0,
+      "success_count": 10,
+      "last_error": "",
+      "last_used": 0
+    },
+    {
+      "tool": "file_delete",
+      "params_summary": "path=<file_path>",
+      "success": true,
+      "fail_count": 0,
+      "success_count": 5,
+      "last_error": "",
+      "last_used": 0
+    }
+  ],
+  "system_info": [
+    {
+      "tool": "system_map",
+      "params_summary": "query_type=summary",
+      "success": true,
+      "fail_count": 0,
+      "success_count": 10,
+      "last_error": "",
+      "last_used": 0
+    },
+    {
+      "tool": "shell",
+      "params_summary": "command=systeminfo",
+      "success": false,
+      "fail_count": 2,
+      "success_count": 0,
+      "last_error": "use system_map tool for hardware and system information queries",
+      "last_used": 0
+    }
+  ],
+  "run_code": [
+    {
+      "tool": "code_execute",
+      "params_summary": "code=<python code>",
+      "success": true,
+      "fail_count": 0,
+      "success_count": 10,
+      "last_error": "",
+      "last_used": 0
+    },
+    {
+      "tool": "shell",
+      "params_summary": "command=python -c <code>",
+      "success": false,
+      "fail_count": 2,
+      "success_count": 0,
+      "last_error": "use code_execute for running Python code — it has proper sandboxing",
+      "last_used": 0
+    }
+  ],
+  "screenshot": [
+    {
+      "tool": "screen_capture",
+      "params_summary": "region=full",
+      "success": true,
+      "fail_count": 0,
+      "success_count": 5,
+      "last_error": "",
+      "last_used": 0
+    }
+  ],
+  "audio_control": [
+    {
+      "tool": "audio_control",
+      "params_summary": "action=<action>; value=<value>",
+      "success": true,
+      "fail_count": 0,
+      "success_count": 10,
+      "last_error": "",
+      "last_used": 0
+    },
+    {
+      "tool": "shell",
+      "params_summary": "command=nircmd",
+      "success": false,
+      "fail_count": 2,
+      "success_count": 0,
+      "last_error": "use audio_control tool for volume, mute, speak, listen operations",
+      "last_used": 0
+    }
+  ],
+  "manage_service": [
+    {
+      "tool": "system_control",
+      "params_summary": "action=start_service; target=<service>",
+      "success": true,
+      "fail_count": 0,
+      "success_count": 5,
+      "last_error": "",
+      "last_used": 0
+    },
+    {
+      "tool": "shell",
+      "params_summary": "command=net start <service>",
+      "success": false,
+      "fail_count": 2,
+      "success_count": 0,
+      "last_error": "use system_control with action=start_service/stop_service/restart_service",
+      "last_used": 0
+    }
+  ],
+  "install_software": [
+    {
+      "tool": "software_control",
+      "params_summary": "action=install; package=<name>",
+      "success": true,
+      "fail_count": 0,
+      "success_count": 5,
+      "last_error": "",
+      "last_used": 0
+    },
+    {
+      "tool": "shell",
+      "params_summary": "command=winget install",
+      "success": false,
+      "fail_count": 2,
+      "success_count": 0,
+      "last_error": "use software_control tool for installing and managing software packages",
+      "last_used": 0
+    }
+  ],
+  "docker_wsl": [
+    {
+      "tool": "container_control",
+      "params_summary": "action=docker_ps",
+      "success": true,
+      "fail_count": 0,
+      "success_count": 5,
+      "last_error": "",
+      "last_used": 0
+    }
+  ],
+  "network_control": [
+    {
+      "tool": "system_control",
+      "params_summary": "action=connect_wifi; target=<SSID>",
+      "success": true,
+      "fail_count": 0,
+      "success_count": 5,
+      "last_error": "",
+      "last_used": 0
+    }
+  ],
+  "power_control": [
+    {
+      "tool": "system_control",
+      "params_summary": "action=shutdown",
+      "success": true,
+      "fail_count": 0,
+      "success_count": 3,
+      "last_error": "",
+      "last_used": 0
+    },
+    {
+      "tool": "shell",
+      "params_summary": "command=shutdown /s",
+      "success": false,
+      "fail_count": 2,
+      "success_count": 0,
+      "last_error": "use system_control for power operations (shutdown, restart, sleep, lock)",
+      "last_used": 0
+    }
+  ],
+  "web_fetch": [
+    {
+      "tool": "web_fetch",
+      "params_summary": "url=<URL>",
+      "success": true,
+      "fail_count": 0,
+      "success_count": 8,
+      "last_error": "",
+      "last_used": 0
+    }
+  ]
+}

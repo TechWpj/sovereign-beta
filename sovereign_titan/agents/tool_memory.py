@@ -35,10 +35,36 @@ _ACTION_PATTERNS: List[tuple] = [
         r"\b(play|stream)\b.*(song|video|music|youtube|spotify|media)\b", re.I)),
     ("web_search", re.compile(
         r"\b(search|find|look\s*up|google|bing|what\s*is|who\s*is|how\s*to)\b", re.I)),
+    ("file_read", re.compile(
+        r"\b(read|show|display|cat|view)\b.*(file|document|log|config|txt|json|csv)\b", re.I)),
+    ("file_write", re.compile(
+        r"\b(write|save|create|append)\b.*(file|document|note|txt|json)\b", re.I)),
+    ("file_delete", re.compile(
+        r"\b(delete|remove|erase)\b.*(file|folder|directory)\b", re.I)),
+    ("run_code", re.compile(
+        r"\b(run|execute)\b.*(code|script|python|program)\b", re.I)),
+    ("screenshot", re.compile(
+        r"\b(screenshot|screen\s*capture|screen\s*shot|capture\s*screen|snap)\b", re.I)),
+    ("audio_control", re.compile(
+        r"\b(volume|mute|unmute|speak|say|read\s*aloud|listen|record|audio|sound)\b", re.I)),
+    ("manage_service", re.compile(
+        r"\b(service|daemon)\b.*(start|stop|restart|status)\b|"
+        r"\b(start|stop|restart)\b.*(service|daemon)\b", re.I)),
+    ("install_software", re.compile(
+        r"\b(install|uninstall|upgrade|update)\b.*(software|package|program|app)?\b", re.I)),
+    ("system_info", re.compile(
+        r"\b(hardware|cpu|gpu|ram|memory|disk|system\s*info|specs|temperature|"
+        r"monitor|display|audio\s*device|bluetooth|printer|network|process|storage)\b", re.I)),
+    ("docker_wsl", re.compile(
+        r"\b(docker|container|wsl|linux)\b", re.I)),
+    ("network_control", re.compile(
+        r"\b(wifi|connect|disconnect|network|adapter|bluetooth|firewall)\b", re.I)),
+    ("power_control", re.compile(
+        r"\b(shut\s*down|restart|reboot|sleep|lock|hibernate)\b", re.I)),
+    ("web_fetch", re.compile(
+        r"\b(fetch|scrape|download|get)\b.*(page|url|website|content|article)\b", re.I)),
     ("file_ops", re.compile(
         r"\b(read|write|delete|create|move|copy|rename)\b.*(file|folder|directory)\b", re.I)),
-    ("system_info", re.compile(
-        r"\b(hardware|cpu|gpu|ram|memory|disk|system\s*info|specs|temperature)\b", re.I)),
 ]
 
 
