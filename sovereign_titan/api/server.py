@@ -4,6 +4,7 @@ import asyncio
 import hmac
 import json
 import logging
+import os
 import secrets
 import time
 import uuid
@@ -868,6 +869,112 @@ class TitanAPIServer:
                 "current_goal": autonomy.get_current_goal(),
                 "stats": autonomy.get_stats(),
             }
+
+        # ---------------------------------------------------------------
+        # Training / Fine-Tuning endpoints
+        # ---------------------------------------------------------------
+
+        @app.post("/v1/training/generate-data")
+        async def training_generate_data():
+            """Generate tool-calling training data."""
+            from sovereign_titan.finetuning.data_generator import ToolTrainingDataGenerator
+            try:
+                generator = ToolTrainingDataGenerator(
+                    output_dir=settings.TITAN_TRAINING_DATA_DIR,
+                )
+                path = generator.generate_all()
+                # Count examples
+                count = 0
+                with open(path, "r", encoding="utf-8") as f:
+                    for _ in f:
+                        count += 1
+                return {"path": path, "examples": count}
+            except Exception as e:
+                raise HTTPException(status_code=500, detail=str(e))
+
+        @app.post("/v1/training/start")
+        async def training_start():
+            """Start fine-tuning in a background thread."""
+            finetuning = getattr(self.titan, "finetuning", None)
+            if not finetuning:
+                raise HTTPException(status_code=503, detail="Fine-tuning pipeline not available")
+            if finetuning.training_active:
+                raise HTTPException(status_code=409, detail="Training already in progress")
+
+            from sovereign_titan.finetuning.config import FineTuningConfig
+            import threading
+
+            config = FineTuningConfig.tool_calling_preset()
+            config.output_dir = settings.TITAN_FINETUNED_MODEL_DIR
+            data_path = os.path.join(settings.TITAN_TRAINING_DATA_DIR, "tool_calling.jsonl")
+
+            if not os.path.exists(data_path):
+                raise HTTPException(
+                    status_code=404,
+                    detail=f"Training data not found at {data_path}. Run /v1/training/generate-data first.",
+                )
+
+            def _run():
+                finetuning.full_pipeline(data_path, config)
+
+            thread = threading.Thread(target=_run, daemon=True)
+            thread.start()
+            return {"status": "started", "config": config.to_dict(), "data_path": data_path}
+
+        @app.get("/v1/training/status")
+        async def training_status():
+            """Get training progress."""
+            finetuning = getattr(self.titan, "finetuning", None)
+            if not finetuning:
+                raise HTTPException(status_code=503, detail="Fine-tuning pipeline not available")
+            return finetuning.get_status()
+
+        @app.post("/v1/training/validate")
+        async def training_validate():
+            """Run validation suite on the fine-tuned model."""
+            finetuning = getattr(self.titan, "finetuning", None)
+            if not finetuning:
+                raise HTTPException(status_code=503, detail="Fine-tuning pipeline not available")
+
+            from sovereign_titan.finetuning.validator import TrainingValidator
+
+            merged_path = os.path.join(settings.TITAN_FINETUNED_MODEL_DIR, "merged")
+            if not os.path.exists(merged_path):
+                raise HTTPException(
+                    status_code=404,
+                    detail=f"No merged model found at {merged_path}. Run training first.",
+                )
+
+            load_result = finetuning.load_finetuned(merged_path)
+            if not load_result.get("success"):
+                raise HTTPException(status_code=500, detail=load_result.get("error", "Failed to load model"))
+
+            validator = TrainingValidator(
+                model=finetuning.model,
+                tokenizer=finetuning.tokenizer,
+                threshold=settings.TITAN_VALIDATION_THRESHOLD,
+            )
+            report = validator.run_all()
+            return report.to_dict()
+
+        @app.post("/v1/training/deploy")
+        async def training_deploy():
+            """Deploy a validated GGUF model."""
+            finetuning = getattr(self.titan, "finetuning", None)
+            if not finetuning:
+                raise HTTPException(status_code=503, detail="Fine-tuning pipeline not available")
+
+            gguf_path = os.path.join(settings.TITAN_FINETUNED_MODEL_DIR, "model.gguf")
+            if not os.path.exists(gguf_path):
+                raise HTTPException(
+                    status_code=404,
+                    detail=f"No GGUF model found at {gguf_path}. Run the full pipeline first.",
+                )
+
+            result = finetuning.deploy(gguf_path)
+            if not result.get("success"):
+                raise HTTPException(status_code=500, detail=result.get("error", "Deployment failed"))
+            return result
 
         @app.websocket("/ws/chat")
         async def websocket_chat(websocket: WebSocket):

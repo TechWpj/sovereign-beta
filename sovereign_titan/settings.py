@@ -167,3 +167,15 @@ TITAN_SELF_IMPROVE_NEUTRAL_LEARN: bool = _bool(os.environ.get("TITAN_SELF_IMPROV
 
 TITAN_SELF_IMPROVE_LEARN_THRESHOLD: int = int(os.environ.get("TITAN_SELF_IMPROVE_LEARN_THRESHOLD", "5"))
 """Minimum feedback entries before auto-learn triggers."""
+
+# ---------------------------------------------------------------------------
+# Fine-Tuning
+# ---------------------------------------------------------------------------
+TITAN_TRAINING_DATA_DIR: str = os.environ.get("TITAN_TRAINING_DATA_DIR", "./training_data")
+"""Directory for generated training data (JSONL files)."""
+
+TITAN_FINETUNED_MODEL_DIR: str = os.environ.get("TITAN_FINETUNED_MODEL_DIR", "./finetuned_model")
+"""Directory for fine-tuned model output (LoRA adapters, merged weights, GGUF)."""
+
+TITAN_VALIDATION_THRESHOLD: float = float(os.environ.get("TITAN_VALIDATION_THRESHOLD", "0.8"))
+"""Minimum accuracy (0-1) required for a fine-tuned model to be approved for deployment."""
