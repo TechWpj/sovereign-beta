@@ -65,6 +65,8 @@ def create_enhanced_titan(config: Optional[Dict] = None):
     from sovereign_titan.self_improvement.engine import SelfImprovementEngine
     from sovereign_titan.agents.deep_analysis import DeepAnalysisPipeline
     from sovereign_titan.system.hardware_map import HardwareMapper
+    from sovereign_titan.cognitive.inner_monologue import InnerMonologue
+    from sovereign_titan.autonomous.background_tasks import BackgroundTaskManager
 
     titan = SovereignTitanV101Unified(config)
 
@@ -171,6 +173,23 @@ def create_enhanced_titan(config: Optional[Dict] = None):
         titan.hardware_map = hw_mapper.build_map()
     except Exception:
         titan.hardware_map = {}
+
+    # Consciousness (Inner Monologue)
+    if settings.TITAN_CONSCIOUSNESS_ENABLED:
+        titan.inner_monologue = InnerMonologue(config={
+            "idle_interval": settings.TITAN_CONSCIOUSNESS_INTERVAL,
+            "min_interval": 60,
+            "max_tokens": 80,
+        })
+    else:
+        titan.inner_monologue = None
+
+    # Background Task Manager
+    titan.bg_manager = BackgroundTaskManager()
+
+    # Wire time awareness into the ReAct agent
+    if hasattr(titan, 'react_agent') and titan.react_agent and titan.inner_monologue:
+        titan.react_agent.inner_monologue = titan.inner_monologue
 
     return titan
 
@@ -288,6 +307,8 @@ Examples:
     if mb.get('available'):
         print(f"[DEPLOY] Board: {mb.get('manufacturer', '?')} {mb.get('product', '?')}")
     print(f"[DEPLOY] Deep Analysis: Available")
+    print(f"[DEPLOY] Consciousness: {'Enabled' if getattr(titan, 'inner_monologue', None) else 'Disabled'}")
+    print(f"[DEPLOY] Background Tasks: Available")
 
     if 'training' in status:
         print(f"[DEPLOY] Training: {status['training'].get('loaded_count', 0)} examples")

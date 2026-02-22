@@ -23,7 +23,7 @@ class ReActAgent:
     """
 
     REACT_SYSTEM_PROMPT = """You are Sovereign Titan, an autonomous AI operating system running on local hardware with full system access.
-
+{time_context}
 You have access to tools for interacting with the computer. Use them when the user wants you to DO something (search, calculate, read/write files, run commands, control hardware). Do NOT use tools when the user is asking a question you can answer from knowledge.
 
 {tools_description}
@@ -66,10 +66,11 @@ RULES:
 """
 
     def __init__(self, model_nexus: ModelNexus, tool_registry: ToolRegistry,
-                 max_iterations: int = 10):
+                 max_iterations: int = 10, inner_monologue=None):
         self.model = model_nexus
         self.tools = tool_registry
         self.max_iterations = max_iterations
+        self.inner_monologue = inner_monologue
         self.logger = logging.getLogger("ReActAgent")
 
         # Execution history
@@ -86,9 +87,21 @@ RULES:
         Returns:
             Dictionary with 'answer', 'reasoning_trace', and 'tools_used'
         """
+        # Build time context if inner monologue is available
+        time_ctx = ""
+        if self.inner_monologue:
+            tc = self.inner_monologue.get_time_context()
+            time_ctx = (
+                f"\nCurrent Time Awareness:\n"
+                f"Current time: {tc['current_time']} ({tc['time_of_day']}, {tc['day_of_week']})\n"
+                f"Session uptime: {tc['session_uptime']}\n"
+                f"Last user interaction: {tc['last_user_interaction']}\n"
+            )
+
         # Build system prompt with tool descriptions
         system_prompt = self.REACT_SYSTEM_PROMPT.format(
-            tools_description=self.tools.get_tools_description()
+            tools_description=self.tools.get_tools_description(),
+            time_context=time_ctx,
         )
 
         # Initialize conversation
@@ -364,8 +377,19 @@ RULES:
             {"type": "tool_result", "tool": "...", "output": "...", "success": bool}
             {"type": "answer", "content": "..."}
         """
+        time_ctx = ""
+        if self.inner_monologue:
+            tc = self.inner_monologue.get_time_context()
+            time_ctx = (
+                f"\nCurrent Time Awareness:\n"
+                f"Current time: {tc['current_time']} ({tc['time_of_day']}, {tc['day_of_week']})\n"
+                f"Session uptime: {tc['session_uptime']}\n"
+                f"Last user interaction: {tc['last_user_interaction']}\n"
+            )
+
         base_system = self.REACT_SYSTEM_PROMPT.format(
-            tools_description=self.tools.get_tools_description()
+            tools_description=self.tools.get_tools_description(),
+            time_context=time_ctx,
         )
         if system_prompt_override:
             # Put persona first, ReAct format instructions last (recency bias)

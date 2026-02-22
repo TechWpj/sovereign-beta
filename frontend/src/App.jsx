@@ -3,6 +3,7 @@ import ChatView from './components/ChatView';
 import { useConversations } from './hooks/useConversations';
 import { useChat } from './hooks/useChat';
 import { useVoice } from './hooks/useVoice';
+import { useEventStream } from './hooks/useEventStream';
 
 export default function App() {
   const {
@@ -27,6 +28,8 @@ export default function App() {
 
   const { isRecording, isSpeaking, startRecording, stopRecording, speak, stopSpeaking } = useVoice();
 
+  const { thoughts, tasks, timeContext, submitTask, cancelTask } = useEventStream();
+
   function handleSend(content) {
     const conv = activeConversation || createConversation();
     sendMessage(content, conv);
@@ -44,6 +47,10 @@ export default function App() {
         onSelect={setActiveId}
         onCreate={handleNewChat}
         onDelete={deleteConversation}
+        thoughts={thoughts}
+        tasks={tasks}
+        onSubmitTask={submitTask}
+        onCancelTask={cancelTask}
       />
       <ChatView
         conversation={activeConversation}
@@ -58,6 +65,7 @@ export default function App() {
         isSpeaking={isSpeaking}
         onSpeak={speak}
         onStopSpeaking={stopSpeaking}
+        timeContext={timeContext}
       />
     </div>
   );

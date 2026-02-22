@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { Plus, Trash2, MessageSquare, Key } from 'lucide-react';
 import { getApiKey, saveApiKey } from '../lib/storage';
+import ConsciousnessPanel from './ConsciousnessPanel';
+import BackgroundTaskPanel from './BackgroundTaskPanel';
 
 export default function Sidebar({
   conversations,
@@ -8,6 +10,10 @@ export default function Sidebar({
   onSelect,
   onCreate,
   onDelete,
+  thoughts,
+  tasks,
+  onSubmitTask,
+  onCancelTask,
 }) {
   const [apiKey, setApiKey] = useState(() => getApiKey());
   const [hoveredId, setHoveredId] = useState(null);
@@ -71,6 +77,12 @@ export default function Sidebar({
           </button>
         ))}
       </div>
+
+      {/* Consciousness panel */}
+      <ConsciousnessPanel thoughts={thoughts} />
+
+      {/* Background tasks panel */}
+      <BackgroundTaskPanel tasks={tasks} onSubmit={onSubmitTask} onCancel={onCancelTask} />
 
       {/* API key */}
       <div className="border-t border-titan-border p-3">

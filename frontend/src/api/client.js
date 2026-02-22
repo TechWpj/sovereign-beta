@@ -60,6 +60,44 @@ export async function transcribeAudio(audioBlob) {
   return json.text || '';
 }
 
+export async function submitTask(description) {
+  const res = await fetch('/v1/tasks', {
+    method: 'POST',
+    headers: headers(),
+    body: JSON.stringify({ description }),
+  });
+  if (!res.ok) throw new Error(`Submit task failed: ${res.status}`);
+  return res.json();
+}
+
+export async function listTasks(status) {
+  const url = status ? `/v1/tasks?status=${status}` : '/v1/tasks';
+  const res = await fetch(url, { headers: headers() });
+  if (!res.ok) throw new Error(`List tasks failed: ${res.status}`);
+  const json = await res.json();
+  return json.tasks || [];
+}
+
+export async function cancelTask(taskId) {
+  const res = await fetch(`/v1/tasks/${taskId}`, {
+    method: 'DELETE',
+    headers: headers(),
+  });
+  if (!res.ok) throw new Error(`Cancel task failed: ${res.status}`);
+  return res.json();
+}
+
+export async function getThoughts(n = 10) {
+  try {
+    const res = await fetch(`/v1/consciousness/thoughts?n=${n}`, { headers: headers() });
+    if (!res.ok) return [];
+    const json = await res.json();
+    return json.thoughts || [];
+  } catch {
+    return [];
+  }
+}
+
 export async function* chatStream(messages, model, signal) {
   const res = await fetch('/v1/chat/completions', {
     method: 'POST',

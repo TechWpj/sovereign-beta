@@ -1,0 +1,254 @@
+"""Background Task Manager — queue and execute multi-step tasks asynchronously.
+
+Tasks run via ReActAgent in the background, serialized with model_lock so
+user chat and consciousness can interleave.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+import uuid
+from dataclasses import dataclass, field
+from typing import Any, Callable, Dict, List, Optional, TYPE_CHECKING
+
+from sovereign_titan.cognitive.model_lock import model_lock
+
+if TYPE_CHECKING:
+    from sovereign_titan.models.nexus import ModelNexus
+    from sovereign_titan.tools.registry import ToolRegistry
+    from sovereign_titan.cognitive.inner_monologue import InnerMonologue
+
+logger = logging.getLogger("BackgroundTasks")
+
+
+@dataclass
+class BGTask:
+    """A background task with its lifecycle state."""
+
+    id: str
+    description: str
+    status: str = "queued"  # queued | running | completed | failed | cancelled
+    created_at: float = field(default_factory=time.time)
+    started_at: Optional[float] = None
+    completed_at: Optional[float] = None
+    result: Optional[str] = None
+    error: Optional[str] = None
+    progress: List[Dict[str, Any]] = field(default_factory=list)
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "id": self.id,
+            "description": self.description,
+            "status": self.status,
+            "created_at": self.created_at,
+            "started_at": self.started_at,
+            "completed_at": self.completed_at,
+            "result": self.result,
+            "error": self.error,
+            "progress": self.progress,
+        }
+
+
+class BackgroundTaskManager:
+    """Queue and execute background tasks using ReActAgent."""
+
+    def __init__(self) -> None:
+        self._queue: asyncio.Queue[BGTask] = asyncio.Queue()
+        self._tasks: Dict[str, BGTask] = {}
+        self._task: Optional[asyncio.Task] = None
+        self._running = False
+
+        self._model: Optional[ModelNexus] = None
+        self._tool_registry: Optional[ToolRegistry] = None
+        self._inner_monologue: Optional[InnerMonologue] = None
+
+        self._progress_callbacks: List[Callable] = []
+        self._completion_callbacks: List[Callable] = []
+
+    # ------------------------------------------------------------------
+    # Public API
+    # ------------------------------------------------------------------
+
+    async def start(
+        self,
+        model_nexus: ModelNexus,
+        tool_registry: ToolRegistry,
+        inner_monologue: Optional[InnerMonologue] = None,
+    ) -> None:
+        """Start the background task processor."""
+        self._model = model_nexus
+        self._tool_registry = tool_registry
+        self._inner_monologue = inner_monologue
+        self._running = True
+        self._task = asyncio.create_task(self._process_loop())
+        logger.info("Background task manager started")
+
+    async def stop(self) -> None:
+        """Stop the processor."""
+        self._running = False
+        if self._task:
+            self._task.cancel()
+            try:
+                await self._task
+            except asyncio.CancelledError:
+                pass
+            self._task = None
+        logger.info("Background task manager stopped")
+
+    def submit(self, description: str) -> BGTask:
+        """Submit a new background task. Returns the BGTask immediately."""
+        task = BGTask(
+            id=f"bg_{uuid.uuid4().hex[:12]}",
+            description=description,
+        )
+        self._tasks[task.id] = task
+        self._queue.put_nowait(task)
+        logger.info("Task submitted: %s (%s)", task.id, description[:60])
+
+        # Notify callbacks
+        for cb in self._progress_callbacks:
+            try:
+                cb(task.id, {"type": "queued", "description": description})
+            except Exception:
+                pass
+
+        return task
+
+    def cancel(self, task_id: str) -> bool:
+        """Cancel a queued task. Returns True if cancelled."""
+        task = self._tasks.get(task_id)
+        if not task or task.status != "queued":
+            return False
+        task.status = "cancelled"
+        task.completed_at = time.time()
+        return True
+
+    def get(self, task_id: str) -> Optional[BGTask]:
+        """Get a task by ID."""
+        return self._tasks.get(task_id)
+
+    def list_tasks(self, status_filter: Optional[str] = None) -> List[BGTask]:
+        """List all tasks, optionally filtered by status."""
+        tasks = list(self._tasks.values())
+        if status_filter:
+            tasks = [t for t in tasks if t.status == status_filter]
+        return sorted(tasks, key=lambda t: t.created_at, reverse=True)
+
+    def get_stats(self) -> Dict[str, Any]:
+        """Return summary statistics."""
+        statuses = {}
+        for t in self._tasks.values():
+            statuses[t.status] = statuses.get(t.status, 0) + 1
+        return {
+            "total": len(self._tasks),
+            "queued": statuses.get("queued", 0),
+            "running": statuses.get("running", 0),
+            "completed": statuses.get("completed", 0),
+            "failed": statuses.get("failed", 0),
+        }
+
+    def register_progress_callback(self, fn: Callable) -> None:
+        """Register callback called with (task_id, step_event) for each step."""
+        self._progress_callbacks.append(fn)
+
+    def register_completion_callback(self, fn: Callable) -> None:
+        """Register callback called with BGTask on complete/fail."""
+        self._completion_callbacks.append(fn)
+
+    # ------------------------------------------------------------------
+    # Internal processor
+    # ------------------------------------------------------------------
+
+    async def _process_loop(self) -> None:
+        """Process queued tasks one at a time."""
+        while self._running:
+            try:
+                # Wait up to 1 second for a task, then loop to check _running
+                try:
+                    task = await asyncio.wait_for(self._queue.get(), timeout=1.0)
+                except asyncio.TimeoutError:
+                    continue
+
+                if task.status == "cancelled":
+                    continue
+
+                await self._execute_task(task)
+
+            except asyncio.CancelledError:
+                break
+            except Exception as exc:
+                logger.error("Process loop error: %s", exc)
+                await asyncio.sleep(2)
+
+    async def _execute_task(self, task: BGTask) -> None:
+        """Execute a single task using a fresh ReActAgent."""
+        from sovereign_titan.agents.react import ReActAgent
+
+        task.status = "running"
+        task.started_at = time.time()
+        logger.info("Executing task %s: %s", task.id, task.description[:60])
+
+        # Notify progress
+        for cb in self._progress_callbacks:
+            try:
+                cb(task.id, {"type": "running", "description": task.description})
+            except Exception:
+                pass
+
+        loop = asyncio.get_event_loop()
+
+        try:
+            agent = ReActAgent(
+                self._model,
+                self._tool_registry,
+                max_iterations=15,
+                inner_monologue=self._inner_monologue,
+            )
+            gen = agent.run_streaming(task.description)
+
+            def _next(g):
+                try:
+                    return next(g)
+                except StopIteration:
+                    return None
+
+            answer_text = ""
+            while True:
+                # Acquire model_lock for each generator step (each LLM call)
+                async with model_lock:
+                    step = await loop.run_in_executor(None, _next, gen)
+
+                if step is None:
+                    break
+
+                task.progress.append(step)
+
+                # Broadcast progress
+                for cb in self._progress_callbacks:
+                    try:
+                        cb(task.id, step)
+                    except Exception:
+                        pass
+
+                if step["type"] == "answer":
+                    answer_text = step["content"]
+                    break
+
+            task.status = "completed"
+            task.completed_at = time.time()
+            task.result = answer_text
+            logger.info("Task %s completed", task.id)
+
+        except Exception as exc:
+            task.status = "failed"
+            task.completed_at = time.time()
+            task.error = str(exc)
+            logger.error("Task %s failed: %s", task.id, exc)
+
+        # Notify completion
+        for cb in self._completion_callbacks:
+            try:
+                cb(task)
+            except Exception:
+                pass

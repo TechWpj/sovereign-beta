@@ -95,3 +95,12 @@ TITAN_API_HOST: str = os.environ.get("TITAN_API_HOST", "127.0.0.1")
 
 TITAN_API_PORT: int = int(os.environ.get("TITAN_API_PORT", "8000"))
 """API server port."""
+
+# ---------------------------------------------------------------------------
+# Consciousness / Inner Monologue
+# ---------------------------------------------------------------------------
+TITAN_CONSCIOUSNESS_ENABLED: bool = _bool(os.environ.get("TITAN_CONSCIOUSNESS_ENABLED", "true"))
+"""Enable autonomous inner monologue during idle periods."""
+
+TITAN_CONSCIOUSNESS_INTERVAL: int = int(os.environ.get("TITAN_CONSCIOUSNESS_INTERVAL", "90"))
+"""Seconds between consciousness thought attempts (default 90)."""

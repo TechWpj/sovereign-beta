@@ -33,6 +33,9 @@ from sovereign_titan.agents.react import ReActAgent
 from sovereign_titan.agents.deep_analysis import DeepAnalysisPipeline
 from sovereign_titan.security.types import ActionCategory
 from sovereign_titan.tools.audio_tools import AudioControlTool
+from sovereign_titan.cognitive.model_lock import model_lock
+from sovereign_titan.cognitive.inner_monologue import InnerMonologue
+from sovereign_titan.autonomous.background_tasks import BackgroundTaskManager
 
 if TYPE_CHECKING:
     from sovereign_titan.kernel.v101 import SovereignTitanV101Unified
@@ -113,6 +116,10 @@ class TitanAPIServer:
         self.react_agent: Optional[ReActAgent] = getattr(titan, "react_agent", None)
         self.rag_pipeline: Optional[RAGPipeline] = getattr(titan, "rag_pipeline", None)
         self.conversation_memory: Optional[ConversationMemory] = getattr(titan, "conversation_memory", None)
+
+        # Consciousness and background tasks
+        self.inner_monologue: Optional[InnerMonologue] = getattr(titan, "inner_monologue", None)
+        self.bg_manager: Optional[BackgroundTaskManager] = getattr(titan, "bg_manager", None)
 
         # Fallback: initialize own components if titan doesn't have them yet
         self._initialize_fallback_components()
@@ -210,7 +217,7 @@ class TitanAPIServer:
             CORSMiddleware,
             allow_origins=settings.TITAN_CORS_ORIGINS,
             allow_credentials=False,
-            allow_methods=["GET", "POST", "OPTIONS"],
+            allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
             allow_headers=["Authorization", "Content-Type", "X-API-Key"],
         )
 
@@ -227,6 +234,19 @@ class TitanAPIServer:
             response = await call_next(request)
             return response
 
+        # --- Startup event: start consciousness + background tasks ---
+        @app.on_event("startup")
+        async def startup_event():
+            model_nexus = None
+            if self.titan.cognitive_core and hasattr(self.titan.cognitive_core, "model_nexus"):
+                model_nexus = self.titan.cognitive_core.model_nexus
+            if model_nexus and self.inner_monologue:
+                await self.inner_monologue.start(model_nexus, self.vector_store)
+            if model_nexus and self.bg_manager:
+                await self.bg_manager.start(
+                    model_nexus, self.tool_registry, self.inner_monologue,
+                )
+
         self._register_routes(app)
 
         return app
@@ -241,12 +261,21 @@ class TitanAPIServer:
 
         @app.get("/health")
         async def health():
-            return {
+            result = {
                 "status": "healthy",
                 "uptime": time.time() - self._stats["start_time"],
                 "requests": self._stats["requests"],
                 "errors": self._stats["errors"],
             }
+            if self.inner_monologue:
+                result["consciousness"] = {
+                    "active": True,
+                    "thoughts": len(self.inner_monologue._thoughts),
+                    **self.inner_monologue.get_time_context(),
+                }
+            if self.bg_manager:
+                result["tasks"] = self.bg_manager.get_stats()
+            return result
 
         @app.get("/v1/models")
         async def list_models():
@@ -277,6 +306,10 @@ class TitanAPIServer:
         @app.post("/v1/chat/completions")
         async def chat_completions(request: ChatCompletionRequest):
             self._stats["requests"] += 1
+
+            # Pause consciousness during user interaction
+            if self.inner_monologue:
+                self.inner_monologue.notify_user_interaction()
 
             try:
                 system_prompt = None
@@ -612,6 +645,111 @@ class TitanAPIServer:
                 detail="No STT backend available (install SpeechRecognition or openai-whisper)",
             )
 
+        # ---------------------------------------------------------------
+        # Consciousness + Background Task endpoints
+        # ---------------------------------------------------------------
+
+        @app.get("/v1/events")
+        async def event_stream(request: Request):
+            """SSE stream for consciousness thoughts and task updates."""
+            queue: asyncio.Queue = asyncio.Queue()
+
+            def on_thought(thought):
+                queue.put_nowait({"event": "consciousness_thought", "data": thought})
+
+            def on_task_progress(task_id, step):
+                queue.put_nowait({
+                    "event": f"task_{step.get('type', 'progress')}",
+                    "data": {"task_id": task_id, **step},
+                })
+
+            def on_task_complete(bg_task):
+                event_type = "task_completed" if bg_task.status == "completed" else "task_failed"
+                queue.put_nowait({
+                    "event": event_type,
+                    "data": bg_task.to_dict(),
+                })
+
+            # Register callbacks
+            if self.inner_monologue:
+                self.inner_monologue.register_broadcast(on_thought)
+            if self.bg_manager:
+                self.bg_manager.register_progress_callback(on_task_progress)
+                self.bg_manager.register_completion_callback(on_task_complete)
+
+            async def generate():
+                try:
+                    while True:
+                        try:
+                            msg = await asyncio.wait_for(queue.get(), timeout=30.0)
+                            yield f"event: {msg['event']}\ndata: {json.dumps(msg['data'])}\n\n"
+                        except asyncio.TimeoutError:
+                            # Heartbeat with time context
+                            heartbeat = {}
+                            if self.inner_monologue:
+                                heartbeat = self.inner_monologue.get_time_context()
+                            yield f"event: heartbeat\ndata: {json.dumps(heartbeat)}\n\n"
+                except asyncio.CancelledError:
+                    pass
+                finally:
+                    # Unregister callbacks
+                    if self.inner_monologue and on_thought in self.inner_monologue._broadcast_callbacks:
+                        self.inner_monologue._broadcast_callbacks.remove(on_thought)
+                    if self.bg_manager:
+                        if on_task_progress in self.bg_manager._progress_callbacks:
+                            self.bg_manager._progress_callbacks.remove(on_task_progress)
+                        if on_task_complete in self.bg_manager._completion_callbacks:
+                            self.bg_manager._completion_callbacks.remove(on_task_complete)
+
+            return StreamingResponse(generate(), media_type="text/event-stream")
+
+        @app.post("/v1/tasks")
+        async def submit_task(request: Request):
+            """Submit a background task."""
+            if not self.bg_manager:
+                raise HTTPException(status_code=503, detail="Background task manager not available")
+            body = await request.json()
+            description = body.get("description", "")
+            if not description:
+                raise HTTPException(status_code=400, detail="No task description provided")
+            task = self.bg_manager.submit(description)
+            return task.to_dict()
+
+        @app.get("/v1/tasks")
+        async def list_bg_tasks(status: Optional[str] = None):
+            """List all background tasks."""
+            if not self.bg_manager:
+                raise HTTPException(status_code=503, detail="Background task manager not available")
+            tasks = self.bg_manager.list_tasks(status_filter=status)
+            return {"tasks": [t.to_dict() for t in tasks]}
+
+        @app.get("/v1/tasks/{task_id}")
+        async def get_task(task_id: str):
+            """Get a single background task."""
+            if not self.bg_manager:
+                raise HTTPException(status_code=503, detail="Background task manager not available")
+            task = self.bg_manager.get(task_id)
+            if not task:
+                raise HTTPException(status_code=404, detail="Task not found")
+            return task.to_dict()
+
+        @app.delete("/v1/tasks/{task_id}")
+        async def cancel_task(task_id: str):
+            """Cancel a queued background task."""
+            if not self.bg_manager:
+                raise HTTPException(status_code=503, detail="Background task manager not available")
+            ok = self.bg_manager.cancel(task_id)
+            if not ok:
+                raise HTTPException(status_code=400, detail="Task cannot be cancelled (not queued)")
+            return {"success": True, "task_id": task_id}
+
+        @app.get("/v1/consciousness/thoughts")
+        async def get_thoughts(n: int = 10):
+            """Get recent consciousness thoughts."""
+            if not self.inner_monologue:
+                return {"thoughts": []}
+            return {"thoughts": self.inner_monologue.get_recent_thoughts(n)}
+
         @app.websocket("/ws/chat")
         async def websocket_chat(websocket: WebSocket):
             await websocket.accept()
@@ -658,7 +796,8 @@ class TitanAPIServer:
 
         try:
             while True:
-                step = await loop.run_in_executor(None, _next, gen)
+                async with model_lock:
+                    step = await loop.run_in_executor(None, _next, gen)
                 if step is None:
                     break
 

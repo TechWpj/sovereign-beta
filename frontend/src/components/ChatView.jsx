@@ -18,6 +18,7 @@ export default function ChatView({
   isSpeaking,
   onSpeak,
   onStopSpeaking,
+  timeContext,
 }) {
   const scrollRef = useRef(null);
 
@@ -40,7 +41,7 @@ export default function ChatView({
       {/* Top bar */}
       <div className="flex items-center justify-between border-b border-titan-border px-4 py-2.5">
         <ModelBadge />
-        <StatusIndicator />
+        <StatusIndicator timeContext={timeContext} />
       </div>
 
       {/* Messages */}
