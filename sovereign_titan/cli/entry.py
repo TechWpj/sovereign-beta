@@ -85,8 +85,34 @@ def create_enhanced_titan(config: Optional[Dict] = None):
         titan.cognitive_core.model_nexus if titan.cognitive_core else None
     )
 
-    # Agents and orchestration
-    if titan.cognitive_core and hasattr(titan.cognitive_core, 'model_nexus'):
+    # ---------------------------------------------------------------
+    # Fleet vs single-model wiring
+    # ---------------------------------------------------------------
+    titan.model_fleet = None
+
+    if settings.TITAN_FLEET_ENABLED:
+        from sovereign_titan.cognitive.model_fleet import ModelFleet
+
+        fleet = ModelFleet()
+        titan.model_fleet = fleet
+
+        # Role-locked proxies for each consumer
+        tool_model = fleet.get_model("tool_calling")
+        reasoning_model = fleet.get_model("reasoning")
+        coding_model = fleet.get_model("coding")
+
+        titan.react_agent = ReActAgent(tool_model, titan.tool_registry, max_iterations=15)
+        titan.react_agent.coding_model = coding_model
+        titan.deep_analysis = DeepAnalysisPipeline(reasoning_model, titan.tool_registry, titan.vector_store)
+        titan.rag_pipeline = RAGPipeline(reasoning_model, titan.vector_store)
+        titan.orchestrator = AgentOrchestrator(reasoning_model, titan.tool_registry)
+        titan.autonomous_runner = AutonomousRunner(reasoning_model, titan.tool_registry, titan.orchestrator)
+
+        # Replace the cognitive core's model_nexus with auto-routing fleet
+        if titan.cognitive_core:
+            titan.cognitive_core.model_nexus = fleet
+
+    elif titan.cognitive_core and hasattr(titan.cognitive_core, 'model_nexus'):
         model = titan.cognitive_core.model_nexus
 
         titan.react_agent = ReActAgent(model, titan.tool_registry, max_iterations=15)
@@ -353,6 +379,14 @@ Examples:
     mb = hw_map.get('motherboard', {})
     if mb.get('available'):
         print(f"[DEPLOY] Board: {mb.get('manufacturer', '?')} {mb.get('product', '?')}")
+    fleet = getattr(titan, 'model_fleet', None)
+    if fleet:
+        fleet_stats = fleet.get_stats()
+        print(f"[DEPLOY] Fleet: {fleet_stats['specialists_loaded']} specialists loaded")
+        for role, info in fleet_stats.get('specialists', {}).items():
+            print(f"[DEPLOY]   {role}: {info['model']}")
+    else:
+        print(f"[DEPLOY] Fleet: Disabled (single-model mode)")
     print(f"[DEPLOY] Deep Analysis: Available")
     print(f"[DEPLOY] Consciousness: {'Enabled' if getattr(titan, 'inner_monologue', None) else 'Disabled'}")
     print(f"[DEPLOY] Background Tasks: Available")

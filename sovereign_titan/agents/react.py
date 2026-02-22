@@ -66,11 +66,13 @@ RULES:
 """
 
     def __init__(self, model_nexus: ModelNexus, tool_registry: ToolRegistry,
-                 max_iterations: int = 10, inner_monologue=None):
+                 max_iterations: int = 10, inner_monologue=None,
+                 coding_model=None):
         self.model = model_nexus
         self.tools = tool_registry
         self.max_iterations = max_iterations
         self.inner_monologue = inner_monologue
+        self.coding_model = coding_model  # Optional fleet coding specialist
         self.logger = logging.getLogger("ReActAgent")
 
         # Execution history

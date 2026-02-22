@@ -29,6 +29,13 @@ class TaskClassifier:
         "simple": [
             r'^(what|who|when|where|why|how) (is|are|was|were) \w+\?*$',
             r'\b(define|meaning|explain briefly)\b'
+        ],
+        "tool_use": [
+            r'\b(open|launch|start|run|kill|stop|restart|execute)\b',
+            r'\b(search|fetch|download|install|uninstall)\b',
+            r'\b(read file|write file|delete file|list files)\b',
+            r'\b(screenshot|screen capture|volume|mute|unmute)\b',
+            r'\b(docker|container|wsl|service)\b',
         ]
     }
 

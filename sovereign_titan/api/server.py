@@ -239,7 +239,11 @@ class TitanAPIServer:
         @app.on_event("startup")
         async def startup_event():
             model_nexus = None
-            if self.titan.cognitive_core and hasattr(self.titan.cognitive_core, "model_nexus"):
+            # Prefer fleet reasoning proxy for consciousness if available
+            fleet = getattr(self.titan, "model_fleet", None)
+            if fleet:
+                model_nexus = fleet.get_model("reasoning")
+            elif self.titan.cognitive_core and hasattr(self.titan.cognitive_core, "model_nexus"):
                 model_nexus = self.titan.cognitive_core.model_nexus
             if model_nexus and self.inner_monologue:
                 hw_map = getattr(self.titan, "hardware_map", None)
@@ -287,6 +291,9 @@ class TitanAPIServer:
                 }
             if self.bg_manager:
                 result["tasks"] = self.bg_manager.get_stats()
+            fleet = getattr(self.titan, 'model_fleet', None)
+            if fleet:
+                result["fleet"] = fleet.get_stats()
             kg = getattr(self.titan, 'knowledge_graph', None)
             if kg:
                 try:
@@ -303,29 +310,37 @@ class TitanAPIServer:
 
         @app.get("/v1/models")
         async def list_models():
-            return {
-                "object": "list",
-                "data": [
-                    {
-                        "id": "sovereign-titan",
+            models = [
+                {
+                    "id": "sovereign-titan",
+                    "object": "model",
+                    "created": int(time.time()),
+                    "owned_by": "sovereign-titan",
+                },
+                {
+                    "id": "sovereign-titan-agent",
+                    "object": "model",
+                    "created": int(time.time()),
+                    "owned_by": "sovereign-titan",
+                },
+                {
+                    "id": "sovereign-titan-deep",
+                    "object": "model",
+                    "created": int(time.time()),
+                    "owned_by": "sovereign-titan",
+                },
+            ]
+            # Fleet-specific model names
+            fleet = getattr(self.titan, "model_fleet", None)
+            if fleet and not fleet._simulation_mode:
+                for role in ("coding", "reasoning", "tool_calling"):
+                    models.append({
+                        "id": f"sovereign-titan-{role}",
                         "object": "model",
                         "created": int(time.time()),
-                        "owned_by": "sovereign-titan",
-                    },
-                    {
-                        "id": "sovereign-titan-agent",
-                        "object": "model",
-                        "created": int(time.time()),
-                        "owned_by": "sovereign-titan",
-                    },
-                    {
-                        "id": "sovereign-titan-deep",
-                        "object": "model",
-                        "created": int(time.time()),
-                        "owned_by": "sovereign-titan",
-                    },
-                ],
-            }
+                        "owned_by": "sovereign-titan-fleet",
+                    })
+            return {"object": "list", "data": models}
 
         @app.post("/v1/chat/completions")
         async def chat_completions(request: ChatCompletionRequest):
@@ -357,7 +372,23 @@ class TitanAPIServer:
                 use_deep = request.model == "sovereign-titan-deep"
                 use_agent = request.tools is not None or request.model == "sovereign-titan-agent"
 
-                if use_deep and self.vector_store:
+                # Fleet-specific model routing (e.g. sovereign-titan-coding)
+                fleet = getattr(self.titan, "model_fleet", None)
+                fleet_role = None
+                if fleet and request.model.startswith("sovereign-titan-"):
+                    suffix = request.model[len("sovereign-titan-"):]
+                    if suffix in ("coding", "reasoning", "tool_calling"):
+                        fleet_role = suffix
+
+                if fleet_role and fleet:
+                    response_text = fleet.generate(
+                        last_user_msg,
+                        system=system_prompt,
+                        temperature=request.temperature,
+                        max_tokens=request.max_tokens,
+                        role=fleet_role,
+                    )
+                elif use_deep and self.vector_store:
                     # SecurityKernel gate
                     if not self._authorize_action(ActionCategory.EXECUTE_TRADE, {"source": "api_deep"}):
                         raise HTTPException(status_code=403, detail="Action denied by security policy")
@@ -971,7 +1002,9 @@ class TitanAPIServer:
                     detail=f"No GGUF model found at {gguf_path}. Run the full pipeline first.",
                 )
 
-            result = finetuning.deploy(gguf_path)
+            # Use fleet hot-swap if available
+            fleet = getattr(self.titan, "model_fleet", None)
+            result = finetuning.deploy(gguf_path, fleet=fleet, fleet_role="tool_calling")
             if not result.get("success"):
                 raise HTTPException(status_code=500, detail=result.get("error", "Deployment failed"))
             return result

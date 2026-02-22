@@ -35,7 +35,57 @@ class ModelRouter:
         self._setup_defaults()
 
     def _setup_defaults(self):
-        """Setup default model profiles."""
+        """Setup default model profiles for local fleet."""
+        from sovereign_titan import settings
+
+        if settings.TITAN_FLEET_ENABLED:
+            self._setup_fleet_profiles()
+        else:
+            self._setup_single_model_profiles()
+
+    def _setup_fleet_profiles(self):
+        """Fleet mode: three local specialist models loaded simultaneously."""
+        self.add_model(ModelProfile(
+            name="fleet-tool",
+            model_id="Qwen2.5-3B-Instruct (tool calling)",
+            strengths=["tool_use", "action", "fast"],
+            speed=1.0,
+            cost=0.0,
+            max_tokens=8192,
+        ))
+
+        self.add_model(ModelProfile(
+            name="fleet-reasoning",
+            model_id="Phi-4-mini-reasoning (general reasoning)",
+            strengths=["general", "analysis", "creative", "math"],
+            speed=0.8,
+            cost=0.0,
+            max_tokens=16384,
+        ))
+
+        self.add_model(ModelProfile(
+            name="fleet-coding",
+            model_id="DeepSeek-Coder-1.3B (code generation)",
+            strengths=["code", "technical", "debug"],
+            speed=1.0,
+            cost=0.0,
+            max_tokens=16384,
+        ))
+
+        self.routing_rules = {
+            "code": "fleet-coding",
+            "math": "fleet-reasoning",
+            "creative": "fleet-reasoning",
+            "analysis": "fleet-reasoning",
+            "simple": "fleet-reasoning",
+            "general": "fleet-reasoning",
+            "tool_use": "fleet-tool",
+        }
+
+        self.fallback_chain = ["fleet-reasoning", "fleet-tool"]
+
+    def _setup_single_model_profiles(self):
+        """Legacy single-model profiles."""
         self.add_model(ModelProfile(
             name="llama-405b",
             model_id="neuralmagic/Meta-Llama-3.1-405B-Instruct-FP8",
@@ -81,7 +131,6 @@ class ModelRouter:
             max_tokens=4096
         ))
 
-        # Default routing
         self.routing_rules = {
             "code": "deepseek-coder",
             "math": "qwen-math",

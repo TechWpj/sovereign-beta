@@ -16,6 +16,7 @@ from sovereign_titan._compat import (
 )
 from sovereign_titan.utils import INTERNAL_LOG, HardwareInfo
 from sovereign_titan import settings
+from sovereign_titan.cognitive.prompt_templates import get_formatter
 
 
 # ---------------------------------------------------------------------------
@@ -275,6 +276,10 @@ class ModelNexus:
         self._backend: Optional[InferenceBackend] = None
         self._simulation_mode = False
 
+        # Prompt template (default llama3 for backward compat)
+        template_name = self.config.get("template", "llama3")
+        self._formatter = get_formatter(template_name)
+
         # Context management
         self.context_buffer: Deque[Dict[str, str]] = deque(maxlen=100)
         self.max_context = settings.TITAN_CONTEXT_LENGTH
@@ -402,24 +407,8 @@ class ModelNexus:
             return self._simulate_generation(prompt, system_prompt, max_tokens, temperature)
 
     def _format_prompt(self, user_prompt: str, system_prompt: Optional[str] = None) -> str:
-        """Format prompt for the loaded model.
-
-        Note: llama-cpp-python automatically prepends <|begin_of_text|>,
-        so we omit it here to avoid duplication.
-        """
-        if system_prompt:
-            return (
-                f"<|start_header_id|>system<|end_header_id|>\n\n"
-                f"{system_prompt}<|eot_id|>"
-                f"<|start_header_id|>user<|end_header_id|>\n\n"
-                f"{user_prompt}<|eot_id|>"
-                f"<|start_header_id|>assistant<|end_header_id|>\n\n"
-            )
-        return (
-            f"<|start_header_id|>user<|end_header_id|>\n\n"
-            f"{user_prompt}<|eot_id|>"
-            f"<|start_header_id|>assistant<|end_header_id|>\n\n"
-        )
+        """Format prompt for the loaded model using the template registry."""
+        return self._formatter(user_prompt, system_prompt)
 
     def _simulate_generation(self,
                              prompt: str,

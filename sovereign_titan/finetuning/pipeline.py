@@ -148,13 +148,8 @@ class FineTuningPipeline:
             }
 
         try:
-            from transformers import (
-                AutoModelForCausalLM, AutoTokenizer, TrainingArguments,
-                BitsAndBytesConfig
-            )
-            from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
-            from trl import SFTTrainer
-            import datasets
+            from transformers import AutoModelForCausalLM, AutoTokenizer
+            from peft import LoraConfig, get_peft_model
 
             self.training_active = True
             self.logger.info(f"Starting {config.method} fine-tuning on {config.base_model}")
@@ -164,38 +159,33 @@ class FineTuningPipeline:
             if not data_result["success"]:
                 return data_result
 
-            # Create HF dataset
-            train_dataset = datasets.Dataset.from_list(data_result["data"])
-
             # Load tokenizer
             self.tokenizer = AutoTokenizer.from_pretrained(config.base_model)
             if self.tokenizer.pad_token is None:
                 self.tokenizer.pad_token = self.tokenizer.eos_token
 
-            # Load model with quantization for QLoRA
-            if config.method == "qlora":
-                bnb_config = BitsAndBytesConfig(
-                    load_in_4bit=True,
-                    bnb_4bit_quant_type="nf4",
-                    bnb_4bit_compute_dtype=torch.float16,
-                    bnb_4bit_use_double_quant=True
-                )
-                self.model = AutoModelForCausalLM.from_pretrained(
-                    config.base_model,
-                    quantization_config=bnb_config,
-                    device_map="auto",
-                    trust_remote_code=True
-                )
-                self.model = prepare_model_for_kbit_training(self.model)
-            else:
-                self.model = AutoModelForCausalLM.from_pretrained(
-                    config.base_model,
-                    device_map="auto",
-                    torch_dtype=torch.float16,
-                    trust_remote_code=True
-                )
+            # Detect device: CUDA > DirectML > CPU
+            has_cuda = torch.cuda.is_available()
+            has_directml = False
+            dml_device = None
+            try:
+                import torch_directml
+                has_directml = True
+                dml_device = torch_directml.device()
+                self.logger.info(f"DirectML GPU: {torch_directml.device_name(0)}")
+            except ImportError:
+                pass
 
-            # Apply LoRA if not full fine-tuning
+            # Load model in fp16 on CPU first
+            print("Loading base model...", flush=True)
+            self.model = AutoModelForCausalLM.from_pretrained(
+                config.base_model,
+                torch_dtype=torch.float16,
+                low_cpu_mem_usage=True,
+                trust_remote_code=True
+            )
+
+            # Apply LoRA
             if config.method in ("lora", "qlora"):
                 lora_config = LoraConfig(
                     r=config.lora_r,
@@ -208,36 +198,138 @@ class FineTuningPipeline:
                 self.model = get_peft_model(self.model, lora_config)
                 self.model.print_trainable_parameters()
 
-            # Training arguments
-            training_args = TrainingArguments(
-                output_dir=config.output_dir,
-                num_train_epochs=config.epochs,
-                per_device_train_batch_size=config.batch_size,
-                learning_rate=config.learning_rate,
-                warmup_steps=config.warmup_steps,
-                logging_steps=10,
-                save_steps=100,
-                save_total_limit=3,
-                fp16=True,
-                gradient_checkpointing=True,
-                report_to="none"
-            )
+            # Device selection: CUDA > DirectML > CPU
+            device = torch.device("cpu")
+            if has_cuda:
+                try:
+                    self.model.enable_input_require_grads()
+                    self.model.gradient_checkpointing_enable()
+                    self.model = self.model.to("cuda")
+                    device = torch.device("cuda")
+                    print("Training on CUDA GPU", flush=True)
+                except RuntimeError:
+                    self.model = self.model.cpu()
+                    print("CUDA OOM, falling back to CPU", flush=True)
+            elif has_directml:
+                try:
+                    self.model.enable_input_require_grads()
+                    self.model.gradient_checkpointing_enable()
+                    self.model = self.model.to(dml_device)
+                    device = dml_device
+                    print(f"Training on DirectML GPU: {torch_directml.device_name(0)}", flush=True)
+                except RuntimeError as e:
+                    self.model = self.model.cpu()
+                    print(f"GPU OOM ({e}), falling back to CPU", flush=True)
+            if device == torch.device("cpu"):
+                print(f"Training on CPU ({torch.get_num_threads()} threads)", flush=True)
 
-            # Create trainer
-            self.trainer = SFTTrainer(
-                model=self.model,
-                args=training_args,
-                train_dataset=train_dataset,
-                tokenizer=self.tokenizer,
-                dataset_text_field="text",
-                max_seq_length=config.max_length
-            )
+            # Tokenize dataset
+            print("Tokenizing dataset...", flush=True)
+            texts = [ex["text"] for ex in data_result["data"]]
+            tokenized = []
+            for text in texts:
+                enc = self.tokenizer(
+                    text, truncation=True, max_length=config.max_length,
+                    padding=False, return_tensors="pt"
+                )
+                tokenized.append(enc)
 
-            # Train
-            self.trainer.train()
+            # Custom training loop (DirectML-compatible)
+            self.model.train()
 
-            # Save
-            self.trainer.save_model(config.output_dir)
+            # Collect trainable params — keep optimizer on CPU to save VRAM
+            trainable_params = [p for p in self.model.parameters() if p.requires_grad]
+            # Create CPU copies for optimizer (optimizer offloading)
+            use_cpu_optimizer = (device != torch.device("cpu"))
+            if use_cpu_optimizer:
+                cpu_params = [p.data.float().cpu().requires_grad_(True) for p in trainable_params]
+                optimizer = torch.optim.AdamW(cpu_params, lr=config.learning_rate)
+                print(f"Optimizer offloaded to CPU ({len(trainable_params)} param groups)")
+            else:
+                optimizer = torch.optim.AdamW(trainable_params, lr=config.learning_rate)
+
+            total_steps = len(tokenized) * config.epochs
+            grad_accum = 4
+            global_step = 0
+            total_loss = 0.0
+
+            # Linear warmup scheduler
+            def get_lr(step):
+                if step < config.warmup_steps:
+                    return config.learning_rate * (step / max(config.warmup_steps, 1))
+                return config.learning_rate
+
+            print(f"Training: {config.epochs} epochs, {len(tokenized)} examples, "
+                  f"{total_steps} steps, grad_accum={grad_accum}", flush=True)
+
+            import gc
+
+            for epoch in range(config.epochs):
+                epoch_loss = 0.0
+                for i, enc in enumerate(tokenized):
+                    global_step += 1
+
+                    # Update learning rate
+                    lr = get_lr(global_step)
+                    for pg in optimizer.param_groups:
+                        pg['lr'] = lr
+
+                    input_ids = enc["input_ids"].to(device)
+                    attention_mask = enc["attention_mask"].to(device)
+                    labels = input_ids.clone()
+
+                    outputs = self.model(
+                        input_ids=input_ids,
+                        attention_mask=attention_mask,
+                        labels=labels
+                    )
+                    loss = outputs.loss / grad_accum
+                    loss.backward()
+
+                    epoch_loss += outputs.loss.item()
+                    total_loss += outputs.loss.item()
+
+                    # Free forward pass memory
+                    del outputs, loss, input_ids, attention_mask, labels
+
+                    if (i + 1) % grad_accum == 0 or (i + 1) == len(tokenized):
+                        if use_cpu_optimizer:
+                            # Copy gradients from GPU to CPU optimizer params
+                            for gpu_p, cpu_p in zip(trainable_params, cpu_params):
+                                if gpu_p.grad is not None:
+                                    cpu_p.grad = gpu_p.grad.float().cpu()
+                                    gpu_p.grad = None  # Free GPU grad memory
+                            optimizer.step()
+                            optimizer.zero_grad()
+                            # Copy updated weights back to GPU
+                            for gpu_p, cpu_p in zip(trainable_params, cpu_params):
+                                gpu_p.data.copy_(cpu_p.data.half().to(device))
+                        else:
+                            optimizer.step()
+                            optimizer.zero_grad()
+                        gc.collect()
+
+                    if global_step % 5 == 0 or global_step <= 3:
+                        avg = total_loss / global_step
+                        print(f"  Step {global_step}/{total_steps} | "
+                              f"Loss: {total_loss / global_step:.4f} | "
+                              f"LR: {lr:.2e}", flush=True)
+
+                    if callback:
+                        callback({"step": global_step, "total": total_steps,
+                                  "loss": epoch_loss / (i + 1), "epoch": epoch})
+
+                    # Save checkpoint
+                    if global_step % 100 == 0:
+                        ckpt_dir = os.path.join(config.output_dir, f"checkpoint-{global_step}")
+                        self.model.save_pretrained(ckpt_dir)
+                        print(f"  Checkpoint saved: {ckpt_dir}", flush=True)
+
+                avg_epoch = epoch_loss / len(tokenized)
+                print(f"Epoch {epoch+1}/{config.epochs} complete | Avg loss: {avg_epoch:.4f}", flush=True)
+
+            # Save final model
+            self.model.save_pretrained(config.output_dir)
             self.tokenizer.save_pretrained(config.output_dir)
 
             self.training_active = False
@@ -247,7 +339,7 @@ class FineTuningPipeline:
                 "output_dir": config.output_dir,
                 "method": config.method,
                 "epochs": config.epochs,
-                "examples": len(train_dataset)
+                "examples": len(tokenized)
             }
 
         except Exception as e:
@@ -542,21 +634,48 @@ class FineTuningPipeline:
             "approved": stages.get("validation", {}).get("approved", False),
         }
 
-    def deploy(self, gguf_path: str, backup: bool = True) -> Dict[str, Any]:
-        """Deploy a validated GGUF model by replacing the current one.
+    def deploy(
+        self,
+        gguf_path: str,
+        backup: bool = True,
+        fleet: Any = None,
+        fleet_role: str = "tool_calling",
+    ) -> Dict[str, Any]:
+        """Deploy a validated GGUF model.
+
+        If a ModelFleet instance is provided, performs a hot-swap of the
+        specified specialist role without restarting the server. Otherwise
+        falls back to the file-copy approach.
 
         Args:
             gguf_path: Path to the new GGUF file.
             backup: If True, rename the current model to *.backup.gguf first.
+            fleet: Optional ModelFleet instance for hot-swap deployment.
+            fleet_role: Fleet specialist role to swap (default 'tool_calling').
 
         Returns:
-            Dict with success status and instructions for restart.
+            Dict with success status and details.
         """
         from sovereign_titan import settings
 
+        if not os.path.exists(gguf_path):
+            return {"success": False, "error": f"GGUF file not found: {gguf_path}"}
+
+        # Hot-swap via fleet if available
+        if fleet is not None:
+            self.logger.info(
+                "Hot-swapping fleet specialist [%s] with %s", fleet_role, gguf_path,
+            )
+            result = fleet.swap_specialist(fleet_role, gguf_path)
+            if result.get("success"):
+                result["message"] = (
+                    f"Model hot-swapped for [{fleet_role}] — no restart needed."
+                )
+            return result
+
+        # Legacy file-copy deploy
         current_model_path = settings.TITAN_MODEL_PATH
         if not current_model_path:
-            # Try to find the model in the default HuggingFace cache
             return {
                 "success": False,
                 "error": (
@@ -565,11 +684,9 @@ class FineTuningPipeline:
                 ),
             }
 
-        if not os.path.exists(gguf_path):
-            return {"success": False, "error": f"GGUF file not found: {gguf_path}"}
-
         try:
             # Backup current model
+            backup_path = None
             if backup and os.path.exists(current_model_path):
                 backup_path = current_model_path + ".backup"
                 self.logger.info("Backing up current model to %s", backup_path)
@@ -583,7 +700,7 @@ class FineTuningPipeline:
                 "success": True,
                 "deployed_from": gguf_path,
                 "deployed_to": current_model_path,
-                "backup": backup_path if backup and os.path.exists(current_model_path) else None,
+                "backup": backup_path,
                 "message": (
                     "Model deployed successfully. Restart the Sovereign Titan "
                     "server for the new model to take effect."

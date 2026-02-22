@@ -69,6 +69,33 @@ TITAN_CONTEXT_LENGTH: int = int(os.environ.get("TITAN_CONTEXT_LENGTH", "25600"))
 """Context window size for the model (default 25K — Llama 3.1 supports 131K, limited by Vulkan buffer size)."""
 
 # ---------------------------------------------------------------------------
+# Fleet: Multi-Model Specialist Architecture
+# ---------------------------------------------------------------------------
+TITAN_FLEET_ENABLED: bool = _bool(os.environ.get("TITAN_FLEET_ENABLED", "false"))
+"""Enable multi-model specialist fleet (Qwen tool + Phi reasoning + DeepSeek coding)."""
+
+# Tool Calling Specialist (Qwen2.5-3B-Instruct)
+TITAN_TOOL_MODEL_PATH: Optional[str] = os.environ.get("TITAN_TOOL_MODEL_PATH")
+TITAN_TOOL_MODEL_NAME: str = os.environ.get("TITAN_TOOL_MODEL_NAME", "bartowski/Qwen2.5-3B-Instruct-GGUF")
+TITAN_TOOL_MODEL_FILE: str = os.environ.get("TITAN_TOOL_MODEL_FILE", "Qwen2.5-3B-Instruct-Q4_K_M.gguf")
+TITAN_TOOL_CONTEXT_LENGTH: int = int(os.environ.get("TITAN_TOOL_CONTEXT_LENGTH", "8192"))
+TITAN_TOOL_GPU_LAYERS: int = int(os.environ.get("TITAN_TOOL_GPU_LAYERS", "-1"))
+
+# Reasoning Specialist (Phi-4-mini-reasoning)
+TITAN_REASONING_MODEL_PATH: Optional[str] = os.environ.get("TITAN_REASONING_MODEL_PATH")
+TITAN_REASONING_MODEL_NAME: str = os.environ.get("TITAN_REASONING_MODEL_NAME", "bartowski/microsoft_Phi-4-mini-reasoning-GGUF")
+TITAN_REASONING_MODEL_FILE: str = os.environ.get("TITAN_REASONING_MODEL_FILE", "microsoft_Phi-4-mini-reasoning-Q4_K_M.gguf")
+TITAN_REASONING_CONTEXT_LENGTH: int = int(os.environ.get("TITAN_REASONING_CONTEXT_LENGTH", "16384"))
+TITAN_REASONING_GPU_LAYERS: int = int(os.environ.get("TITAN_REASONING_GPU_LAYERS", "-1"))
+
+# Coding Specialist (DeepSeek-Coder-1.3B-Instruct)
+TITAN_CODING_MODEL_PATH: Optional[str] = os.environ.get("TITAN_CODING_MODEL_PATH")
+TITAN_CODING_MODEL_NAME: str = os.environ.get("TITAN_CODING_MODEL_NAME", "TheBloke/deepseek-coder-1.3b-instruct-GGUF")
+TITAN_CODING_MODEL_FILE: str = os.environ.get("TITAN_CODING_MODEL_FILE", "deepseek-coder-1.3b-instruct.Q4_K_M.gguf")
+TITAN_CODING_CONTEXT_LENGTH: int = int(os.environ.get("TITAN_CODING_CONTEXT_LENGTH", "16384"))
+TITAN_CODING_GPU_LAYERS: int = int(os.environ.get("TITAN_CODING_GPU_LAYERS", "-1"))
+
+# ---------------------------------------------------------------------------
 # API / Security
 # ---------------------------------------------------------------------------
 TITAN_API_KEY: Optional[str] = os.environ.get("TITAN_API_KEY")
