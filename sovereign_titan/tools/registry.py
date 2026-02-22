@@ -7,7 +7,7 @@ from sovereign_titan.tools.base import BaseTool, ToolResult
 from sovereign_titan.tools.web import WebSearchTool, WebFetchTool
 from sovereign_titan.tools.code import CodeExecutionTool
 from sovereign_titan.tools.calculator import CalculatorTool
-from sovereign_titan.tools.file_ops import FileReadTool, FileWriteTool
+from sovereign_titan.tools.file_ops import FileReadTool, FileWriteTool, FileDeleteTool
 from sovereign_titan.tools.shell import ShellTool
 from sovereign_titan.tools.rag_tool import RAGQueryTool
 
@@ -31,6 +31,7 @@ class ToolRegistry:
             CalculatorTool(),
             FileReadTool(),
             FileWriteTool(),
+            FileDeleteTool(),
             ShellTool(),
             RAGQueryTool(),
         ]
@@ -73,8 +74,14 @@ class ToolRegistry:
         """Get a formatted description of all tools for prompts."""
         lines = ["Available Tools:"]
         for name, tool in self.tools.items():
-            params = ", ".join(tool.parameters.keys())
-            lines.append(f"  - {name}({params}): {tool.description}")
+            param_parts = []
+            for pname, pinfo in tool.parameters.items():
+                desc = pinfo.get("description", pinfo.get("type", ""))
+                required = pinfo.get("required", False)
+                marker = " [required]" if required else ""
+                param_parts.append(f"{pname}: {desc}{marker}")
+            params_str = ", ".join(param_parts)
+            lines.append(f"  - {name}({params_str}): {tool.description}")
         return "\n".join(lines)
 
     def get_stats(self) -> Dict[str, Any]:

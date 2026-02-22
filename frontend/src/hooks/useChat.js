@@ -1,10 +1,31 @@
-import { useState, useRef, useCallback } from 'react';
-import { chatStream } from '../api/client';
-import { DEFAULT_MODEL } from '../lib/constants';
+import { useState, useRef, useCallback, useEffect } from 'react';
+import { chatStream, fetchTools } from '../api/client';
+import { DEFAULT_MODEL, SYSTEM_PROMPT } from '../lib/constants';
 
-export function useChat({ addMessage, updateLastMessage }) {
+function buildSystemPrompt(tools) {
+  if (!tools.length) {
+    return SYSTEM_PROMPT.replace('{TOOLS}', '(Tools loading...)');
+  }
+  const toolLines = tools.map((t) => {
+    const fn = t.function || t;
+    const params = fn.parameters?.properties
+      ? Object.entries(fn.parameters.properties)
+          .map(([k, v]) => `${k}: ${v.description || v.type}`)
+          .join(', ')
+      : '';
+    return `- ${fn.name}(${params}): ${fn.description}`;
+  });
+  return SYSTEM_PROMPT.replace('{TOOLS}', toolLines.join('\n'));
+}
+
+export function useChat({ addMessage, updateLastMessage, addToolCallToLastMessage }) {
   const [isStreaming, setIsStreaming] = useState(false);
   const abortRef = useRef(null);
+  const toolsRef = useRef([]);
+
+  useEffect(() => {
+    fetchTools().then((t) => { toolsRef.current = t; });
+  }, []);
 
   const sendMessage = useCallback(
     async (content, conversation) => {
@@ -20,7 +41,13 @@ export function useChat({ addMessage, updateLastMessage }) {
       };
       addMessage(convId, userMsg);
 
+      const systemMsg = {
+        role: 'system',
+        content: buildSystemPrompt(toolsRef.current),
+      };
+
       const apiMessages = [
+        systemMsg,
         ...conversation.messages.map((m) => ({
           role: m.role,
           content: m.content,
@@ -42,8 +69,16 @@ export function useChat({ addMessage, updateLastMessage }) {
 
       try {
         const stream = chatStream(apiMessages, DEFAULT_MODEL, controller.signal);
-        for await (const token of stream) {
-          updateLastMessage(convId, (prev) => prev + token);
+        for await (const event of stream) {
+          if (event.type === 'token') {
+            updateLastMessage(convId, (prev) => prev + event.content);
+          } else if (
+            event.type === 'thought' ||
+            event.type === 'tool_call' ||
+            event.type === 'tool_result'
+          ) {
+            addToolCallToLastMessage(convId, event);
+          }
         }
       } catch (err) {
         if (err.name !== 'AbortError') {
@@ -56,7 +91,7 @@ export function useChat({ addMessage, updateLastMessage }) {
         abortRef.current = null;
       }
     },
-    [isStreaming, addMessage, updateLastMessage],
+    [isStreaming, addMessage, updateLastMessage, addToolCallToLastMessage],
   );
 
   const stopStreaming = useCallback(() => {

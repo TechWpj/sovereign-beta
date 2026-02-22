@@ -72,6 +72,22 @@ export function useConversations() {
     });
   }, []);
 
+  const addToolCallToLastMessage = useCallback((convId, toolCallData) => {
+    setConversations((prev) => {
+      const next = prev.map((c) => {
+        if (c.id !== convId) return c;
+        const msgs = [...c.messages];
+        const last = msgs[msgs.length - 1];
+        if (!last) return c;
+        const toolCalls = [...(last.toolCalls || []), toolCallData];
+        msgs[msgs.length - 1] = { ...last, toolCalls };
+        return { ...c, messages: msgs, updatedAt: Date.now() };
+      });
+      saveConversations(next);
+      return next;
+    });
+  }, []);
+
   const activeConversation = conversations.find((c) => c.id === activeId) || null;
 
   return {
@@ -84,5 +100,6 @@ export function useConversations() {
     updateConversation,
     addMessage,
     updateLastMessage,
+    addToolCallToLastMessage,
   };
 }

@@ -13,11 +13,13 @@ export default function App() {
     deleteConversation,
     addMessage,
     updateLastMessage,
+    addToolCallToLastMessage,
   } = useConversations();
 
   const { isStreaming, sendMessage, stopStreaming } = useChat({
     addMessage,
     updateLastMessage,
+    addToolCallToLastMessage,
   });
 
   function handleSend(content) {

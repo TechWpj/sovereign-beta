@@ -57,20 +57,20 @@ def interactive_shell(titan: SovereignTitan) -> None:
 def enhanced_interactive_shell(titan: SovereignTitanV101Unified) -> None:
     """Enhanced interactive shell with tool and memory support."""
     print("""
-\u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510
-\u2502  SOVEREIGN TITAN v101 - ENHANCED INTERACTIVE MODE                           \u2502
-\u251c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2524
-\u2502  Commands:                                                                  \u2502
-\u2502    quit          - Exit                                                     \u2502
-\u2502    status        - Show system status                                       \u2502
-\u2502    tools         - List available tools                                     \u2502
-\u2502    memory add    - Add text to memory                                       \u2502
-\u2502    memory search - Search memory                                            \u2502
-\u2502    agent <task>  - Use ReAct agent for complex tasks                        \u2502
-\u2502    help          - Show this help                                           \u2502
-\u2502                                                                             \u2502
-\u2502  Or just type your question for the AI                                      \u2502
-\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518
++-----------------------------------------------------------------------------+
+|  SOVEREIGN TITAN v101 - ENHANCED INTERACTIVE MODE                           |
++-----------------------------------------------------------------------------+
+|  Commands:                                                                  |
+|    quit          - Exit                                                     |
+|    status        - Show system status                                       |
+|    tools         - List available tools                                     |
+|    memory add    - Add text to memory                                       |
+|    memory search - Search memory                                            |
+|    agent <task>  - Use ReAct agent for complex tasks                        |
+|    help          - Show this help                                           |
+|                                                                             |
+|  Or just type your question for the AI                                      |
++-----------------------------------------------------------------------------+
 """)
 
     while True:

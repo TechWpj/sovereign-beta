@@ -14,6 +14,17 @@ export async function fetchModels() {
   return json.data || [];
 }
 
+export async function fetchTools() {
+  try {
+    const res = await fetch('/v1/tools', { headers: headers() });
+    if (!res.ok) return [];
+    const json = await res.json();
+    return json.schemas || [];
+  } catch {
+    return [];
+  }
+}
+
 export async function checkHealth() {
   try {
     const res = await fetch('/health', { signal: AbortSignal.timeout(5000) });
@@ -61,8 +72,19 @@ export async function* chatStream(messages, model, signal) {
 
       try {
         const parsed = JSON.parse(payload);
-        const content = parsed.choices?.[0]?.delta?.content;
-        if (content) yield content;
+        const delta = parsed.choices?.[0]?.delta;
+        if (!delta) continue;
+
+        // Intermediate agent steps (thought, tool_call, tool_result)
+        if (delta.tool_meta) {
+          yield delta.tool_meta;
+          continue;
+        }
+
+        // Normal text content
+        if (delta.content) {
+          yield { type: 'token', content: delta.content };
+        }
       } catch {
         // skip malformed chunks
       }

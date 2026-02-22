@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import inspect
 import time
 import logging
 from abc import ABC, abstractmethod
@@ -50,13 +51,63 @@ class BaseTool(ABC):
         """Execute the tool with given parameters."""
         pass
 
+    def _sanitize_kwargs(self, kwargs: Dict[str, Any]) -> Dict[str, Any]:
+        """
+        Filter and remap kwargs so they match the execute() signature.
+
+        Handles two common LLM mistakes:
+        1. Extra parameters the tool doesn't accept (e.g. site= on web_search)
+        2. Wrong parameter names for a required arg (e.g. cmd= instead of command=)
+        """
+        sig = inspect.signature(self.execute)
+        accepted = set(sig.parameters.keys())
+        has_var_keyword = any(
+            p.kind == inspect.Parameter.VAR_KEYWORD
+            for p in sig.parameters.values()
+        )
+
+        # If execute() accepts **kwargs, pass everything through
+        if has_var_keyword:
+            return kwargs
+
+        known = {k: v for k, v in kwargs.items() if k in accepted}
+        extra = {k: v for k, v in kwargs.items() if k not in accepted}
+
+        if extra:
+            # Find required params that are still missing
+            missing_required = []
+            for name, param in sig.parameters.items():
+                if param.default is inspect.Parameter.empty and name not in known:
+                    missing_required.append(name)
+
+            # If exactly one required param is missing and there is exactly one
+            # extra value, assume the LLM used the wrong key name and remap it.
+            if len(missing_required) == 1 and len(extra) >= 1:
+                remap_key = missing_required[0]
+                # Pick the first extra value (most likely the mis-named arg)
+                donor_key = next(iter(extra))
+                self.logger.warning(
+                    "Remapping LLM kwarg '%s' -> '%s' for tool %s",
+                    donor_key, remap_key, self.name,
+                )
+                known[remap_key] = extra.pop(donor_key)
+
+            if extra:
+                self.logger.warning(
+                    "Dropping unknown kwargs %s for tool %s",
+                    list(extra.keys()), self.name,
+                )
+
+        return known
+
     def __call__(self, **kwargs) -> ToolResult:
-        """Execute with timing and error handling."""
+        """Execute with timing, kwarg sanitization, and error handling."""
         start = time.time()
         self.call_count += 1
 
         try:
-            result = self.execute(**kwargs)
+            clean_kwargs = self._sanitize_kwargs(kwargs)
+            result = self.execute(**clean_kwargs)
             self.total_time += time.time() - start
             return result
         except Exception as e:

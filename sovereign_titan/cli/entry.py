@@ -275,7 +275,7 @@ Examples:
                 key = input("Admin Key: ").strip()
                 if not key:
                     key = secrets.token_urlsafe(32)
-                    print(f"[AUTH] Generated ephemeral key: {key[:8]}…")
+                    print(f"[AUTH] Generated ephemeral key: {key[:8]}...")
                 titan.authenticate(key)
             except Exception:
                 ephemeral = secrets.token_urlsafe(32)

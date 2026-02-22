@@ -20,11 +20,15 @@ except ImportError:
     BeautifulSoup = None
 
 try:
-    from duckduckgo_search import DDGS
+    from ddgs import DDGS
     DDGS_AVAILABLE = True
 except ImportError:
-    DDGS_AVAILABLE = False
-    DDGS = None
+    try:
+        from duckduckgo_search import DDGS
+        DDGS_AVAILABLE = True
+    except ImportError:
+        DDGS_AVAILABLE = False
+        DDGS = None
 
 
 class WebSearchTool(BaseTool):
@@ -42,11 +46,19 @@ class WebSearchTool(BaseTool):
             # Fallback to httpx + simple scraping
             if HTTPX_AVAILABLE:
                 return self._fallback_search(query, max_results)
-            return ToolResult(False, None, "No search backend available. Install: pip install duckduckgo-search")
+            return ToolResult(False, None, "No search backend available. Install: pip install ddgs")
 
         try:
             with DDGS() as ddgs:
                 results = list(ddgs.text(query, max_results=max_results))
+
+            if not results:
+                return ToolResult(
+                    False, None,
+                    f"No search results found for '{query}'. "
+                    "The search backend may be rate-limited or unavailable. "
+                    "Try answering from your own knowledge instead.",
+                )
 
             formatted = []
             for r in results:
@@ -56,7 +68,18 @@ class WebSearchTool(BaseTool):
                     "snippet": r.get("body", r.get("snippet", ""))
                 })
 
-            return ToolResult(True, formatted, metadata={"query": query, "count": len(formatted)})
+            # Build a human-readable summary so the model can understand results
+            summary_lines = []
+            for i, f in enumerate(formatted, 1):
+                summary_lines.append(
+                    f"{i}. {f['title']}\n   {f['url']}\n   {f['snippet']}"
+                )
+            summary = "\n".join(summary_lines)
+
+            return ToolResult(
+                True, summary,
+                metadata={"query": query, "count": len(formatted), "results": formatted},
+            )
         except Exception as e:
             return ToolResult(False, None, f"Search failed: {e}")
 

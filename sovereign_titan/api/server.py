@@ -295,7 +295,17 @@ class TitanAPIServer:
                     # SecurityKernel gate (3h)
                     if not self._authorize_action(ActionCategory.EXECUTE_TRADE, {"source": "api_agent"}):
                         raise HTTPException(status_code=403, detail="Action denied by security policy")
-                    result = self.react_agent.run(last_user_msg)
+
+                    if request.stream:
+                        completion_id = f"chatcmpl-{uuid.uuid4().hex[:8]}"
+                        return StreamingResponse(
+                            self._stream_agent_response(
+                                last_user_msg, system_prompt, completion_id, request.model,
+                            ),
+                            media_type="text/event-stream",
+                        )
+
+                    result = self.react_agent.run(last_user_msg, context=system_prompt)
                     response_text = result["answer"]
                 else:
                     # Prefer calling the LLM directly for chat completions
@@ -447,6 +457,88 @@ class TitanAPIServer:
             except Exception as e:
                 self.logger.error(f"WebSocket error: {e}")
                 await websocket.close()
+
+    async def _stream_agent_response(
+        self, task: str, system_prompt: Optional[str],
+        completion_id: str, model: str,
+    ):
+        """Stream ReAct agent steps as SSE events, then stream the final answer."""
+        loop = asyncio.get_event_loop()
+        gen = self.react_agent.run_streaming(
+            task, system_prompt_override=system_prompt,
+        )
+
+        answer_text = ""
+
+        def _next(g):
+            try:
+                return next(g)
+            except StopIteration:
+                return None
+
+        try:
+            while True:
+                step = await loop.run_in_executor(None, _next, gen)
+                if step is None:
+                    break
+
+                if step["type"] == "answer":
+                    answer_text = step["content"]
+                    break
+
+                # Emit intermediate step as tool_meta SSE event
+                chunk = {
+                    "id": completion_id,
+                    "object": "chat.completion.chunk",
+                    "created": int(time.time()),
+                    "model": model,
+                    "choices": [{
+                        "index": 0,
+                        "delta": {"content": "", "tool_meta": step},
+                        "finish_reason": None,
+                    }],
+                }
+                yield f"data: {json.dumps(chunk)}\n\n"
+        except Exception as exc:
+            self.logger.error(f"Agent streaming error: {exc}")
+            answer_text = f"An error occurred during tool execution: {exc}"
+
+        # Save to conversation memory
+        if self.conversation_memory and answer_text:
+            self.conversation_memory.add_turn("assistant", answer_text)
+
+        # Stream the final answer as normal content deltas
+        if answer_text:
+            words = answer_text.split()
+            for word in words:
+                chunk = {
+                    "id": completion_id,
+                    "object": "chat.completion.chunk",
+                    "created": int(time.time()),
+                    "model": model,
+                    "choices": [{
+                        "index": 0,
+                        "delta": {"content": word + " "},
+                        "finish_reason": None,
+                    }],
+                }
+                yield f"data: {json.dumps(chunk)}\n\n"
+                await asyncio.sleep(0.02)
+
+        # Final stop chunk
+        final_chunk = {
+            "id": completion_id,
+            "object": "chat.completion.chunk",
+            "created": int(time.time()),
+            "model": model,
+            "choices": [{
+                "index": 0,
+                "delta": {},
+                "finish_reason": "stop",
+            }],
+        }
+        yield f"data: {json.dumps(final_chunk)}\n\n"
+        yield "data: [DONE]\n\n"
 
     async def _stream_response(self, text: str, completion_id: str, model: str):
         """Stream response as SSE events."""

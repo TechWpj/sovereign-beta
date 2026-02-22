@@ -4,7 +4,7 @@ import asyncio
 import json
 import logging
 import re
-from typing import TYPE_CHECKING, Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Dict, Generator, List, Optional
 
 if TYPE_CHECKING:
     from sovereign_titan.models.nexus import ModelNexus
@@ -38,16 +38,22 @@ THOUGHT: [Your reasoning about what to do next]
 ACTION: [tool_name]
 ACTION_INPUT: {{"param1": "value1", "param2": "value2"}}
 
-OR if you have enough information:
+OR if you have enough information to answer (or the question is conversational):
 
 THOUGHT: [Your final reasoning]
 ANSWER: [Your final response to the user]
 
-Important:
+CRITICAL RULES:
 - Always start with THOUGHT
 - Only use one ACTION per turn
-- ACTION_INPUT must be valid JSON
+- ACTION_INPUT must be valid JSON with properly escaped backslashes in paths (use \\\\ not \\)
 - When you have the answer, use ANSWER instead of ACTION
+- Do NOT write OBSERVATION yourself — the system provides that after tool execution
+- For greetings or conversational questions (hello, who are you, how are you), respond with ANSWER directly — do NOT use tools
+- To list files in a directory, use the shell tool (e.g. Get-ChildItem), NOT file_read (which only reads file contents)
+- When using shell on Windows, always quote paths that contain spaces (e.g. 'C:\\Program Files\\...')
+- Do NOT run bare interactive commands like 'powershell' or 'python' without arguments
+- Stop and give your ANSWER as soon as you have enough information — do not make extra unnecessary tool calls
 """
 
     def __init__(self, model_nexus: ModelNexus, tool_registry: ToolRegistry,
@@ -84,6 +90,9 @@ Important:
 
         reasoning_trace = []
         tools_used = []
+        format_failures = 0
+        tool_fail_streak = 0
+        last_failed_tool: Optional[str] = None
 
         for iteration in range(self.max_iterations):
             # Build prompt
@@ -113,6 +122,7 @@ Important:
                 }
 
             elif parsed['type'] == 'action':
+                format_failures = 0
                 # Execute tool
                 tool_name = parsed['action']
                 tool_input = parsed['action_input']
@@ -122,17 +132,57 @@ Important:
                 # Execute
                 result = self.tools.execute(tool_name, **tool_input)
 
-                # Add observation to messages
-                observation = f"OBSERVATION: {result}"
-                messages.append(response)
-                messages.append(observation)
+                # Track consecutive failures of the same tool
+                if not result.success:
+                    if tool_name == last_failed_tool:
+                        tool_fail_streak += 1
+                    else:
+                        tool_fail_streak = 1
+                        last_failed_tool = tool_name
+                else:
+                    tool_fail_streak = 0
+                    last_failed_tool = None
+
+                # Strip any hallucinated OBSERVATION from the LLM output
+                clean_response = self._strip_hallucinated_observation(response)
+                messages.append(clean_response)
+
+                if tool_fail_streak >= 2:
+                    messages.append(
+                        f"OBSERVATION: {result}\n\n"
+                        f"SYSTEM: The {tool_name} tool has failed {tool_fail_streak} "
+                        "times in a row. Do NOT call it again. Use the information "
+                        "you already have and provide your ANSWER now."
+                    )
+                    tool_fail_streak = 0
+                    last_failed_tool = None
+                else:
+                    messages.append(f"OBSERVATION: {result}")
 
                 reasoning_trace[-1]['observation'] = str(result)
 
             else:
-                # Parsing error - add clarification
+                # Model didn't follow the ReAct format
+                format_failures += 1
+
+                if format_failures >= 2:
+                    # Treat raw response as direct answer
+                    self.logger.info(
+                        "Model not following ReAct format after %d attempts; "
+                        "treating raw response as direct answer.", format_failures,
+                    )
+                    return {
+                        "answer": response.strip(),
+                        "reasoning_trace": reasoning_trace,
+                        "tools_used": tools_used,
+                        "iterations": iteration + 1,
+                    }
+
                 messages.append(response)
-                messages.append("Please format your response with THOUGHT, then either ACTION/ACTION_INPUT or ANSWER.")
+                messages.append(
+                    "Please format your response with THOUGHT, then either "
+                    "ACTION/ACTION_INPUT or ANSWER."
+                )
 
         # Max iterations reached
         return {
@@ -145,46 +195,278 @@ Important:
 
     def _parse_response(self, response: str) -> Dict[str, Any]:
         """Parse the model's response to extract thought, action, or answer."""
-        result = {
+        result: Dict[str, Any] = {
             "type": "unknown",
-            "raw": response
+            "raw": response,
         }
 
-        # Extract THOUGHT
-        thought_match = re.search(r'THOUGHT:\s*(.+?)(?=ACTION:|ANSWER:|$)', response, re.DOTALL)
+        _I = re.IGNORECASE | re.DOTALL
+
+        # Extract THOUGHT (case-insensitive)
+        thought_match = re.search(
+            r'THOUGHT:\s*(.+?)(?=ACTION:|ACTION_INPUT:|ANSWER:|\Z)', response, _I,
+        )
         if thought_match:
             result['thought'] = thought_match.group(1).strip()
 
-        # Check for ANSWER
-        answer_match = re.search(r'ANSWER:\s*(.+?)$', response, re.DOTALL)
+        # Check for ANSWER (case-insensitive)
+        answer_match = re.search(r'ANSWER:\s*(.+)', response, _I)
         if answer_match:
             result['type'] = 'answer'
             result['content'] = answer_match.group(1).strip()
             return result
 
-        # Check for ACTION
-        action_match = re.search(r'ACTION:\s*(\w+)', response)
+        # Check for ACTION (case-insensitive)
+        action_match = re.search(r'ACTION:\s*(\w+)', response, re.IGNORECASE)
         if action_match:
             result['type'] = 'action'
             result['action'] = action_match.group(1).strip()
 
-            # Extract ACTION_INPUT
-            input_match = re.search(r'ACTION_INPUT:\s*(\{.+?\})', response, re.DOTALL)
+            # Extract ACTION_INPUT — try JSON first, then bare value fallback
+            # Stop at OBSERVATION (which the LLM sometimes fabricates)
+            input_match = re.search(
+                r'ACTION_INPUT:\s*(\{.+?\})\s*(?:$|OBSERVATION|THOUGHT|ACTION|ANSWER)',
+                response, _I,
+            )
+            if not input_match:
+                # Greedy fallback: grab everything that looks like JSON
+                input_match = re.search(r'ACTION_INPUT:\s*(\{.+\})', response, _I)
             if input_match:
-                try:
-                    result['action_input'] = json.loads(input_match.group(1))
-                except json.JSONDecodeError:
-                    # Try to fix common JSON issues
-                    json_str = input_match.group(1)
-                    json_str = re.sub(r"'", '"', json_str)  # Replace single quotes
-                    try:
-                        result['action_input'] = json.loads(json_str)
-                    except:
-                        result['action_input'] = {}
+                raw_json = input_match.group(1)
+                result['action_input'] = self._parse_json_lenient(raw_json)
             else:
-                result['action_input'] = {}
+                # Fallback: model may have written a bare value without JSON
+                # e.g. "ACTION_INPUT: https://example.com" or "ACTION_INPUT: 2+2"
+                bare_match = re.search(
+                    r'ACTION_INPUT:\s*(.+?)(?:\n|$)', response, re.IGNORECASE,
+                )
+                if bare_match:
+                    bare_val = bare_match.group(1).strip()
+                    if bare_val:
+                        result['action_input'] = self._infer_input(
+                            result['action'], bare_val,
+                        )
+                    else:
+                        result['action_input'] = {}
+                else:
+                    result['action_input'] = {}
 
         return result
+
+    @staticmethod
+    def _parse_json_lenient(raw: str) -> Dict[str, Any]:
+        """Try to parse JSON, falling back to common fixups."""
+        # Step 0: strip trailing junk after the closing brace
+        # (LLM sometimes appends OBSERVATION, comments, etc.)
+        brace_depth = 0
+        end_pos = len(raw)
+        for i, ch in enumerate(raw):
+            if ch == '{':
+                brace_depth += 1
+            elif ch == '}':
+                brace_depth -= 1
+                if brace_depth == 0:
+                    end_pos = i + 1
+                    break
+        raw = raw[:end_pos]
+
+        try:
+            return json.loads(raw)
+        except json.JSONDecodeError:
+            pass
+
+        # Step 1: Fix unescaped backslashes (Windows paths like C:\Users\...)
+        # Turn lone \ into \\ but don't double-escape already-escaped \\
+        fixed = re.sub(r'(?<!\\)\\(?![\\"/bfnrtu])', r'\\\\', raw)
+        try:
+            return json.loads(fixed)
+        except json.JSONDecodeError:
+            pass
+
+        # Step 2: Replace single-quoted string values with double-quoted
+        # e.g. {'key': 'value'} → {"key": "value"}
+        # Be careful: only replace quotes that are JSON string delimiters
+        fixed2 = re.sub(r"'([^']*)'", r'"\1"', raw)
+        # Also fix backslashes in the single-quote-fixed version
+        fixed2 = re.sub(r'(?<!\\)\\(?![\\"/bfnrtu])', r'\\\\', fixed2)
+        try:
+            return json.loads(fixed2)
+        except json.JSONDecodeError:
+            pass
+
+        # Step 3: Try extracting key-value pairs manually
+        # Handles cases like {"command": "some value"} where escaping is broken
+        pairs = {}
+        for m in re.finditer(r'["\']?(\w+)["\']?\s*:\s*["\']([^"\']*)["\']', raw):
+            pairs[m.group(1)] = m.group(2)
+        if pairs:
+            return pairs
+
+        return {}
+
+    @staticmethod
+    def _strip_hallucinated_observation(response: str) -> str:
+        """
+        Remove any OBSERVATION the LLM fabricated in its own output.
+
+        The model sometimes writes:
+            ACTION_INPUT: {...}
+            OBSERVATION: The result is ...
+        We must strip everything from OBSERVATION onward so it doesn't
+        pollute the conversation history (the real observation comes from
+        the tool execution).
+        """
+        # Only strip OBSERVATION that appears AFTER ACTION_INPUT
+        m = re.search(r'(ACTION_INPUT:.+?)(\n\s*OBSERVATION:)', response, re.IGNORECASE | re.DOTALL)
+        if m:
+            return response[:m.end(1)].rstrip()
+        return response
+
+    def _infer_input(self, tool_name: str, bare_value: str) -> Dict[str, Any]:
+        """
+        When the LLM writes a bare value instead of JSON for ACTION_INPUT,
+        map it to the tool's first required parameter.
+
+        e.g. ACTION: web_fetch / ACTION_INPUT: https://example.com
+             → {"url": "https://example.com"}
+        """
+        tool = self.tools.get(tool_name)
+        if tool:
+            for pname, pinfo in tool.parameters.items():
+                if pinfo.get("required", False):
+                    self.logger.warning(
+                        "Bare ACTION_INPUT for %s; mapping to '%s'",
+                        tool_name, pname,
+                    )
+                    return {pname: bare_value}
+        # No required param found — return as generic "input"
+        return {"input": bare_value}
+
+    def run_streaming(
+        self, task: str, context: Optional[str] = None,
+        system_prompt_override: Optional[str] = None,
+    ) -> Generator[Dict[str, Any], None, None]:
+        """
+        Run the ReAct loop, yielding intermediate steps as typed dicts.
+
+        Yields:
+            {"type": "thought", "content": "..."}
+            {"type": "tool_call", "tool": "...", "input": {...}}
+            {"type": "tool_result", "tool": "...", "output": "...", "success": bool}
+            {"type": "answer", "content": "..."}
+        """
+        base_system = self.REACT_SYSTEM_PROMPT.format(
+            tools_description=self.tools.get_tools_description()
+        )
+        if system_prompt_override:
+            # Put persona first, ReAct format instructions last (recency bias)
+            system_prompt = system_prompt_override + "\n\n" + base_system
+        else:
+            system_prompt = base_system
+
+        messages: List[str] = []
+        if context:
+            messages.append(f"Context: {context}\n")
+        messages.append(f"Task: {task}")
+
+        format_failures = 0  # Track consecutive format failures
+        tool_fail_streak = 0  # Consecutive failures of the same tool
+        last_failed_tool: Optional[str] = None
+
+        for iteration in range(self.max_iterations):
+            full_prompt = "\n\n".join(messages)
+
+            response = self.model.generate(
+                prompt=full_prompt,
+                system=system_prompt,
+                temperature=0.3,
+                max_tokens=1024,
+            )
+
+            parsed = self._parse_response(response)
+            self.logger.info(
+                "Iteration %d | type=%s | raw response (first 300 chars): %s",
+                iteration + 1, parsed['type'], response[:300],
+            )
+
+            # Yield thought if present
+            if parsed.get("thought"):
+                yield {"type": "thought", "content": parsed["thought"]}
+
+            if parsed["type"] == "answer":
+                yield {"type": "answer", "content": parsed["content"]}
+                return
+
+            elif parsed["type"] == "action":
+                format_failures = 0  # Reset on successful parse
+                tool_name = parsed["action"]
+                tool_input = parsed["action_input"]
+
+                yield {"type": "tool_call", "tool": tool_name, "input": tool_input}
+
+                result = self.tools.execute(tool_name, **tool_input)
+
+                yield {
+                    "type": "tool_result",
+                    "tool": tool_name,
+                    "output": str(result.output) if result.success else str(result.error),
+                    "success": result.success,
+                }
+
+                # Track consecutive failures of the same tool
+                if not result.success:
+                    if tool_name == last_failed_tool:
+                        tool_fail_streak += 1
+                    else:
+                        tool_fail_streak = 1
+                        last_failed_tool = tool_name
+                else:
+                    tool_fail_streak = 0
+                    last_failed_tool = None
+
+                # Strip any hallucinated OBSERVATION from the LLM output
+                clean_response = self._strip_hallucinated_observation(response)
+                messages.append(clean_response)
+
+                if tool_fail_streak >= 2:
+                    # Force the model to stop retrying and answer
+                    messages.append(
+                        f"OBSERVATION: {result}\n\n"
+                        f"SYSTEM: The {tool_name} tool has failed {tool_fail_streak} "
+                        "times in a row. Do NOT call it again. Use the information "
+                        "you already have and provide your ANSWER now."
+                    )
+                    tool_fail_streak = 0
+                    last_failed_tool = None
+                else:
+                    messages.append(f"OBSERVATION: {result}")
+
+            else:
+                # Model didn't follow the ReAct format
+                format_failures += 1
+
+                if format_failures >= 2:
+                    # After 2 consecutive format failures, treat raw response
+                    # as a direct answer — the model is likely just responding
+                    # conversationally and doesn't need tools.
+                    self.logger.info(
+                        "Model not following ReAct format after %d attempts; "
+                        "treating raw response as direct answer.", format_failures,
+                    )
+                    yield {"type": "answer", "content": response.strip()}
+                    return
+
+                messages.append(response)
+                messages.append(
+                    "Please format your response with THOUGHT, then either "
+                    "ACTION/ACTION_INPUT or ANSWER."
+                )
+
+        # Max iterations reached
+        yield {
+            "type": "answer",
+            "content": "I was unable to complete the task within the allowed iterations.",
+        }
 
     async def run_async(self, task: str, context: Optional[str] = None) -> Dict[str, Any]:
         """Async version of run()."""
