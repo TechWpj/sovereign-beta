@@ -104,3 +104,15 @@ TITAN_CONSCIOUSNESS_ENABLED: bool = _bool(os.environ.get("TITAN_CONSCIOUSNESS_EN
 
 TITAN_CONSCIOUSNESS_INTERVAL: int = int(os.environ.get("TITAN_CONSCIOUSNESS_INTERVAL", "90"))
 """Seconds between consciousness thought attempts (default 90)."""
+
+TITAN_CONSCIOUSNESS_LEARN_COOLDOWN: int = int(os.environ.get("TITAN_CONSCIOUSNESS_LEARN_COOLDOWN", "300"))
+"""Minimum seconds between LEARN consciousness cycles (default 5 min)."""
+
+TITAN_CONSCIOUSNESS_REFLECT_COOLDOWN: int = int(os.environ.get("TITAN_CONSCIOUSNESS_REFLECT_COOLDOWN", "300"))
+"""Minimum seconds between REFLECT consciousness cycles (default 5 min)."""
+
+TITAN_CONSCIOUSNESS_ACT_COOLDOWN: int = int(os.environ.get("TITAN_CONSCIOUSNESS_ACT_COOLDOWN", "300"))
+"""Minimum seconds between ACT consciousness cycles (default 5 min)."""
+
+TITAN_KNOWLEDGE_PERSIST_PATH: str = os.environ.get("TITAN_KNOWLEDGE_PERSIST_PATH", "./titan_knowledge.json")
+"""File path for knowledge graph persistence."""

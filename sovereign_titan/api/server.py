@@ -251,6 +251,10 @@ class TitanAPIServer:
                 await self.bg_manager.start(
                     model_nexus, self.tool_registry, self.inner_monologue,
                 )
+            # Start workflow scheduler
+            workflow_engine = getattr(self.titan, 'workflows', None)
+            if workflow_engine:
+                asyncio.create_task(workflow_engine.start_scheduler())
 
         self._register_routes(app)
 
@@ -276,10 +280,24 @@ class TitanAPIServer:
                 result["consciousness"] = {
                     "active": True,
                     "thoughts": len(self.inner_monologue._thoughts),
+                    "mode_weights": self.inner_monologue.get_mode_weights(),
+                    "recent_modes": [e["mode"] for e in self.inner_monologue.get_mode_history()[-5:]],
                     **self.inner_monologue.get_time_context(),
                 }
             if self.bg_manager:
                 result["tasks"] = self.bg_manager.get_stats()
+            kg = getattr(self.titan, 'knowledge_graph', None)
+            if kg:
+                try:
+                    result["knowledge_graph"] = kg.get_stats()
+                except Exception:
+                    pass
+            autonomy = getattr(self.titan, 'autonomy', None)
+            if autonomy:
+                try:
+                    result["autonomy"] = autonomy.get_stats()
+                except Exception:
+                    pass
             return result
 
         @app.get("/v1/models")
@@ -387,6 +405,24 @@ class TitanAPIServer:
 
                 if self.conversation_memory:
                     self.conversation_memory.add_turn("assistant", response_text)
+
+                # Auto-track interaction for self-improvement
+                self_improve = getattr(self.titan, 'self_improve', None)
+                if self_improve and last_user_msg and response_text:
+                    try:
+                        self_improve.add_feedback(
+                            query=last_user_msg, response=response_text[:500], rating=0.6,
+                        )
+                    except Exception:
+                        pass
+
+                # Emit workflow event
+                workflow_engine = getattr(self.titan, 'workflows', None)
+                if workflow_engine:
+                    try:
+                        workflow_engine.emit_event("conversation_end", {"query": last_user_msg[:200]})
+                    except Exception:
+                        pass
 
                 completion_id = f"chatcmpl-{uuid.uuid4().hex[:8]}"
 
@@ -754,6 +790,72 @@ class TitanAPIServer:
             if not self.inner_monologue:
                 return {"thoughts": []}
             return {"thoughts": self.inner_monologue.get_recent_thoughts(n)}
+
+        @app.get("/v1/consciousness/modes")
+        async def consciousness_modes():
+            """Get consciousness mode history and weight distribution."""
+            if not self.inner_monologue:
+                return {"mode_weights": {}, "mode_history": []}
+            return {
+                "mode_weights": self.inner_monologue.get_mode_weights(),
+                "mode_history": self.inner_monologue.get_mode_history(),
+            }
+
+        @app.get("/v1/knowledge/stats")
+        async def knowledge_stats():
+            """Get knowledge graph statistics."""
+            kg = getattr(self.titan, 'knowledge_graph', None)
+            if not kg:
+                raise HTTPException(status_code=503, detail="Knowledge graph not available")
+            return kg.get_stats()
+
+        @app.post("/v1/knowledge/query")
+        async def knowledge_query(request: Request):
+            """Query knowledge graph by natural language."""
+            kg = getattr(self.titan, 'knowledge_graph', None)
+            if not kg:
+                raise HTTPException(status_code=503, detail="Knowledge graph not available")
+            body = await request.json()
+            query_text = body.get("query", "")
+            if not query_text:
+                raise HTTPException(status_code=400, detail="No query provided")
+            # Search entities by name match
+            results = []
+            query_lower = query_text.lower()
+            for eid, entity in kg.entities.items():
+                if query_lower in entity.name.lower():
+                    relations = kg.get_relations(eid)
+                    results.append({
+                        "entity": {"id": eid, "name": entity.name, "type": entity.entity_type},
+                        "relations": [
+                            {"type": r.relation_type, "target": r.target_id}
+                            for r in relations
+                        ],
+                    })
+            return {"query": query_text, "results": results[:20]}
+
+        @app.get("/v1/self-improvement/report")
+        async def self_improvement_report():
+            """Get performance report from self-improvement engine."""
+            si = getattr(self.titan, 'self_improve', None)
+            if not si:
+                raise HTTPException(status_code=503, detail="Self-improvement engine not available")
+            return {
+                "report": si.get_performance_report(),
+                "summary": si.get_improvement_summary(),
+                "stats": si.get_stats(),
+            }
+
+        @app.get("/v1/autonomy/goals")
+        async def autonomy_goals():
+            """Get active and completed goals."""
+            autonomy = getattr(self.titan, 'autonomy', None)
+            if not autonomy:
+                raise HTTPException(status_code=503, detail="Autonomy engine not available")
+            return {
+                "current_goal": autonomy.get_current_goal(),
+                "stats": autonomy.get_stats(),
+            }
 
         @app.websocket("/ws/chat")
         async def websocket_chat(websocket: WebSocket):

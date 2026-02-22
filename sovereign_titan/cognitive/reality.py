@@ -52,16 +52,37 @@ class RealityEngine:
         self.world_state["last_update"] = time.time()
 
     def predict(self, entity: str, horizon: int = 1) -> Dict[str, Any]:
-        """Predict future state of entity."""
+        """Predict future state of entity using linear trend extrapolation."""
         current = self.world_state["entities"].get(entity)
+
+        predicted_state = current["state"] if current else None
+        confidence = (current["confidence"] * 0.9 ** horizon) if current else 0.0
+
+        # Linear trend extrapolation from historical predictions with known outcomes
+        if current and isinstance(current["state"], (int, float)):
+            history = [
+                p for p in self.predictions
+                if p["entity"] == entity and p.get("actual_state") is not None
+            ]
+            if history:
+                recent = [
+                    h.get("actual_state", h["current_state"])
+                    for h in history[-5:]
+                    if isinstance(h.get("actual_state", h["current_state"]), (int, float))
+                ]
+                if len(recent) >= 2:
+                    delta = recent[-1] - recent[0]
+                    avg_delta = delta / len(recent)
+                    predicted_state = current["state"] + (avg_delta * horizon)
+                    confidence = min(0.8, confidence + 0.1)
 
         prediction = {
             "entity": entity,
             "horizon": horizon,
             "timestamp": time.time(),
             "current_state": current["state"] if current else None,
-            "predicted_state": current["state"] if current else None,  # Simple persistence
-            "confidence": (current["confidence"] * 0.9 ** horizon) if current else 0.0
+            "predicted_state": predicted_state,
+            "confidence": confidence,
         }
 
         self.predictions.append(prediction)

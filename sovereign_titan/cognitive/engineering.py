@@ -88,16 +88,33 @@ class EngineeringEngine:
 
         return analysis
 
-    def generate_code(self, specification: str, language: str = "python") -> Dict[str, Any]:
-        """Generate code from specification (placeholder for LLM generation)."""
+    def generate_code(self, specification: str, language: str = "python",
+                       model=None) -> Dict[str, Any]:
+        """Generate code from specification using LLM if available."""
         self.generations += 1
 
-        # This would integrate with ModelNexus for actual generation
+        if model is None:
+            return {
+                "success": False,
+                "code": "# No model available for code generation",
+                "language": language,
+                "specification": specification,
+            }
+
+        prompt = (
+            f"Generate {language} code for the following specification:\n"
+            f"{specification}\n\n"
+            f"Output ONLY the code, no explanations or markdown fences."
+        )
+        code = model.generate(prompt=prompt, temperature=0.3, max_tokens=2048)
+
+        analysis = self.analyze_code(code)
         return {
-            "success": True,
-            "code": f"# Generated from: {specification[:50]}...\n# TODO: LLM integration",
+            "success": analysis["syntax_valid"],
+            "code": code,
             "language": language,
-            "specification": specification
+            "specification": specification,
+            "analysis": analysis,
         }
 
     def execute_code(self, code: str, inputs: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:

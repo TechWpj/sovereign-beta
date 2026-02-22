@@ -245,6 +245,15 @@ Output only the improved response."""
             "output_path": output_path
         }
 
+    def get_improvement_summary(self) -> str:
+        """Summarize recent learned patterns for consciousness reflection."""
+        if not self.patterns:
+            return "No patterns learned yet."
+        summaries = []
+        for pat in list(self.patterns.values())[-5:]:
+            summaries.append(f"- Issue: {pat.trigger} -> Fix: {pat.preferred_response}")
+        return "\n".join(summaries)
+
     def get_stats(self) -> Dict[str, Any]:
         return {
             **self._stats,

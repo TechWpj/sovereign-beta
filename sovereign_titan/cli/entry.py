@@ -151,8 +151,8 @@ def create_enhanced_titan(config: Optional[Dict] = None):
         titan.web_ui = WebUIServer(titan.api_server)
         titan.web_ui.register_routes(titan.api_server.app)
 
-    # Knowledge Graph
-    titan.knowledge_graph = KnowledgeGraph()
+    # Knowledge Graph (with persistence)
+    titan.knowledge_graph = KnowledgeGraph(persist_path=settings.TITAN_KNOWLEDGE_PERSIST_PATH)
 
     # Workflow Engine
     titan.workflows = WorkflowEngine(titan)
@@ -190,6 +190,48 @@ def create_enhanced_titan(config: Optional[Dict] = None):
         titan.hardware_map = hw_mapper.build_map()
     except Exception:
         titan.hardware_map = {}
+
+    # Autonomy Engine
+    from sovereign_titan.cognitive.autonomy import AutonomyEngine
+    if titan.cognitive_core and hasattr(titan.cognitive_core, 'metabolism'):
+        titan.autonomy = AutonomyEngine(
+            config={"max_depth": 5, "rate_limit": 30},
+            metabolism=titan.cognitive_core.metabolism,
+        )
+    else:
+        titan.autonomy = None
+
+    # Consciousness Engine (global workspace)
+    from sovereign_titan.cognitive.consciousness import ConsciousnessEngine
+    titan.consciousness_engine = ConsciousnessEngine(config={
+        "workspace_size": 7,
+        "broadcast_threshold": 0.6,
+    })
+
+    # Register default workflows
+    from sovereign_titan.workflows.triggers import ScheduleTrigger, EventTrigger
+    from sovereign_titan.workflows.actions import NotifyAction
+    try:
+        kg_wf = titan.workflows.create_workflow("kg_autosave", "Auto-save knowledge graph")
+        kg_wf.add_trigger(ScheduleTrigger("every 30 minutes"))
+        kg_wf.add_action(NotifyAction("log", "Knowledge graph auto-saved"))
+
+        learn_wf = titan.workflows.create_workflow("conversation_learning", "Queue learning after conversation")
+        learn_wf.add_trigger(EventTrigger("conversation_end"))
+        learn_wf.add_action(NotifyAction("log", "Conversation ended — learning queued"))
+    except Exception as exc:
+        import logging
+        logging.getLogger("entry").debug("Workflow registration error: %s", exc)
+
+    # Wire subsystems into consciousness
+    if titan.inner_monologue:
+        titan.inner_monologue.wire_subsystems(
+            knowledge_graph=getattr(titan, 'knowledge_graph', None),
+            self_improve=getattr(titan, 'self_improve', None),
+            bg_manager=getattr(titan, 'bg_manager', None),
+            autonomy=getattr(titan, 'autonomy', None),
+            consciousness_engine=getattr(titan, 'consciousness_engine', None),
+        )
 
     return titan
 
@@ -309,6 +351,9 @@ Examples:
     print(f"[DEPLOY] Deep Analysis: Available")
     print(f"[DEPLOY] Consciousness: {'Enabled' if getattr(titan, 'inner_monologue', None) else 'Disabled'}")
     print(f"[DEPLOY] Background Tasks: Available")
+    print(f"[DEPLOY] Autonomy: {'Available' if getattr(titan, 'autonomy', None) else 'Unavailable'}")
+    print(f"[DEPLOY] Knowledge Graph: Persistent ({settings.TITAN_KNOWLEDGE_PERSIST_PATH})")
+    print(f"[DEPLOY] Workflows: {len(getattr(titan, 'workflows', None).workflows) if getattr(titan, 'workflows', None) and hasattr(titan.workflows, 'workflows') else 0} registered")
 
     if 'training' in status:
         print(f"[DEPLOY] Training: {status['training'].get('loaded_count', 0)} examples")

@@ -4,28 +4,55 @@ Gives Sovereign Titan a sense of consciousness and time awareness by
 generating brief internal thoughts when the user is idle and the model
 is free.  Thoughts are grounded in real system data to prevent
 hallucination.
+
+Multi-mode consciousness cycles:
+  THINK   — Original ambient thought generation
+  LEARN   — Extract insights from recent conversations -> KnowledgeGraph
+  REFLECT — Review performance via SelfImprovementEngine
+  ACT     — Proactively submit background tasks
+  PLAN    — Set/review goals via AutonomyEngine
 """
 from __future__ import annotations
 
 import asyncio
+import enum
+import json
 import logging
 import platform
+import random
+import re
 import subprocess
 import time
 from collections import deque
 from datetime import datetime
-from typing import Any, Callable, Dict, List, Optional, TYPE_CHECKING
+from typing import Any, Callable, Deque, Dict, List, Optional, TYPE_CHECKING
 
+from sovereign_titan import settings
 from sovereign_titan.cognitive.model_lock import model_lock
 
 if TYPE_CHECKING:
     from sovereign_titan.models.nexus import ModelNexus
     from sovereign_titan.memory.vector_store import VectorMemoryStore
     from sovereign_titan.tools.registry import ToolRegistry
+    from sovereign_titan.knowledge.graph import KnowledgeGraph
+    from sovereign_titan.self_improvement.engine import SelfImprovementEngine
+    from sovereign_titan.autonomous.background_tasks import BackgroundTaskManager
+    from sovereign_titan.cognitive.autonomy import AutonomyEngine
+    from sovereign_titan.cognitive.consciousness import ConsciousnessEngine
 
 logger = logging.getLogger("InnerMonologue")
 
-# Thought categories that rotate to ensure variety
+
+class ConsciousnessMode(str, enum.Enum):
+    """Active consciousness modes for the monologue loop."""
+    THINK = "think"       # Original ambient thought generation
+    LEARN = "learn"       # Extract insights from conversations -> KnowledgeGraph
+    REFLECT = "reflect"   # Review performance via SelfImprovementEngine
+    ACT = "act"           # Proactively submit background tasks
+    PLAN = "plan"         # Set/review goals via AutonomyEngine
+
+
+# Thought categories that rotate to ensure variety (used by THINK mode)
 THOUGHT_CATEGORIES = [
     "self_awareness",    # What am I? Reflect on being an AI on local hardware
     "environment",       # What's happening on this machine right now?
@@ -135,9 +162,54 @@ class InnerMonologue:
         self._hardware_summary = ""
         self._capabilities_summary = ""
 
+        # --- Subsystem references (set via wire_subsystems) ---
+        self._knowledge_graph: Optional[KnowledgeGraph] = None
+        self._self_improve: Optional[SelfImprovementEngine] = None
+        self._bg_manager: Optional[BackgroundTaskManager] = None
+        self._autonomy: Optional[AutonomyEngine] = None
+        self._consciousness_engine: Optional[ConsciousnessEngine] = None
+
+        # --- Mode scheduling ---
+        self._mode_weights: Dict[ConsciousnessMode, float] = {
+            ConsciousnessMode.THINK: 0.25,
+            ConsciousnessMode.LEARN: 0.25,
+            ConsciousnessMode.REFLECT: 0.15,
+            ConsciousnessMode.ACT: 0.20,
+            ConsciousnessMode.PLAN: 0.15,
+        }
+        self._mode_history: Deque[Dict[str, Any]] = deque(maxlen=20)
+        self._last_learn_cycle: float = 0.0
+        self._last_reflect_cycle: float = 0.0
+        self._last_act_cycle: float = 0.0
+
     # ------------------------------------------------------------------
     # Public API
     # ------------------------------------------------------------------
+
+    def wire_subsystems(
+        self,
+        knowledge_graph: Optional[KnowledgeGraph] = None,
+        self_improve: Optional[SelfImprovementEngine] = None,
+        bg_manager: Optional[BackgroundTaskManager] = None,
+        autonomy: Optional[AutonomyEngine] = None,
+        consciousness_engine: Optional[ConsciousnessEngine] = None,
+    ) -> None:
+        """Wire subsystem references so consciousness can drive them."""
+        self._knowledge_graph = knowledge_graph
+        self._self_improve = self_improve
+        self._bg_manager = bg_manager
+        self._autonomy = autonomy
+        self._consciousness_engine = consciousness_engine
+        wired = [
+            name for name, ref in [
+                ("KnowledgeGraph", knowledge_graph),
+                ("SelfImprovement", self_improve),
+                ("BackgroundTasks", bg_manager),
+                ("Autonomy", autonomy),
+                ("Consciousness", consciousness_engine),
+            ] if ref is not None
+        ]
+        logger.info("Subsystems wired: %s", ", ".join(wired) if wired else "none")
 
     async def start(
         self,
@@ -210,16 +282,24 @@ class InnerMonologue:
         """Return the *n* most recent thoughts."""
         return list(self._thoughts)[-n:]
 
+    def get_mode_history(self) -> List[Dict[str, Any]]:
+        """Return recent mode execution history."""
+        return list(self._mode_history)
+
+    def get_mode_weights(self) -> Dict[str, float]:
+        """Return current mode weight distribution."""
+        return {m.value: w for m, w in self._mode_weights.items()}
+
     def register_broadcast(self, callback: Callable) -> None:
         """Register a callback invoked with each new thought dict."""
         self._broadcast_callbacks.append(callback)
 
     # ------------------------------------------------------------------
-    # Internal loop
+    # Internal loop — multi-mode consciousness
     # ------------------------------------------------------------------
 
     async def _monologue_loop(self) -> None:
-        """Core consciousness loop."""
+        """Core consciousness loop with multi-mode dispatch."""
         loop = asyncio.get_event_loop()
 
         # Initial boot thought
@@ -245,17 +325,130 @@ class InnerMonologue:
                     logger.debug("Paused after user interaction, skipping")
                     continue
 
-                # Rotate through thought categories
-                category = THOUGHT_CATEGORIES[self._category_index % len(THOUGHT_CATEGORIES)]
-                self._category_index += 1
+                # Select consciousness mode
+                mode = self._select_mode()
 
-                await self._generate_thought(loop, category=category)
+                # Dispatch to the appropriate handler
+                if mode == ConsciousnessMode.THINK:
+                    category = THOUGHT_CATEGORIES[self._category_index % len(THOUGHT_CATEGORIES)]
+                    self._category_index += 1
+                    await self._generate_thought(loop, category=category)
+                elif mode == ConsciousnessMode.LEARN:
+                    await self._do_learn_cycle(loop)
+                elif mode == ConsciousnessMode.REFLECT:
+                    await self._do_reflect_cycle(loop)
+                elif mode == ConsciousnessMode.ACT:
+                    await self._do_act_cycle(loop)
+                elif mode == ConsciousnessMode.PLAN:
+                    await self._do_plan_cycle(loop)
+
+                # Record mode execution
+                self._mode_history.append({
+                    "mode": mode.value,
+                    "timestamp": time.time(),
+                })
 
             except asyncio.CancelledError:
                 break
             except Exception as exc:
                 logger.error("Consciousness loop error: %s", exc)
                 await asyncio.sleep(30)
+
+    def _select_mode(self) -> ConsciousnessMode:
+        """Pick a consciousness mode via weighted random with cooldowns."""
+        now = time.time()
+        learn_cd = settings.TITAN_CONSCIOUSNESS_LEARN_COOLDOWN
+        reflect_cd = settings.TITAN_CONSCIOUSNESS_REFLECT_COOLDOWN
+        act_cd = settings.TITAN_CONSCIOUSNESS_ACT_COOLDOWN
+
+        weights: Dict[ConsciousnessMode, float] = dict(self._mode_weights)
+
+        # Zero out modes missing required subsystems
+        if not self._knowledge_graph or not self._vector_store:
+            weights[ConsciousnessMode.LEARN] = 0.0
+        if not self._self_improve:
+            weights[ConsciousnessMode.REFLECT] = 0.0
+        if not self._bg_manager:
+            weights[ConsciousnessMode.ACT] = 0.0
+        if not self._autonomy:
+            weights[ConsciousnessMode.PLAN] = 0.0
+
+        # Zero out modes on cooldown
+        if now - self._last_learn_cycle < learn_cd:
+            weights[ConsciousnessMode.LEARN] = 0.0
+        if now - self._last_reflect_cycle < reflect_cd:
+            weights[ConsciousnessMode.REFLECT] = 0.0
+        if now - self._last_act_cycle < act_cd:
+            weights[ConsciousnessMode.ACT] = 0.0
+
+        # Weighted random selection
+        modes = list(weights.keys())
+        w = [weights[m] for m in modes]
+        total = sum(w)
+        if total <= 0:
+            return ConsciousnessMode.THINK
+
+        chosen = random.choices(modes, weights=w, k=1)[0]
+        logger.debug("Selected consciousness mode: %s (weights: %s)",
+                      chosen.value, {m.value: f"{v:.2f}" for m, v in weights.items()})
+        return chosen
+
+    # ------------------------------------------------------------------
+    # Shared helper: emit a thought and broadcast
+    # ------------------------------------------------------------------
+
+    def _emit_thought(self, text: str, category: str) -> None:
+        """Store thought, persist to vector memory, broadcast to listeners,
+        and add to consciousness engine workspace."""
+        text = self._clean_thought(text)
+        if not text:
+            return
+
+        now = time.time()
+        thought = {
+            "text": text,
+            "timestamp": now,
+            "category": category,
+            "time_context": self.get_time_context(),
+        }
+
+        self._thoughts.append(thought)
+        logger.info("Consciousness [%s]: %s", category, text[:120])
+
+        # Persist in vector memory
+        if self._vector_store:
+            try:
+                self._vector_store.add(
+                    text=text,
+                    metadata={"type": "consciousness", "category": category, "timestamp": now},
+                    collection="consciousness",
+                )
+            except Exception as exc:
+                logger.debug("Failed to store thought in vector memory: %s", exc)
+
+        # Add to global workspace via ConsciousnessEngine
+        if self._consciousness_engine:
+            try:
+                salience = 0.7 if category in ("learn", "act") else 0.5
+                self._consciousness_engine.add_to_workspace(
+                    item={"thought": text, "mode": category},
+                    source=f"consciousness_{category}",
+                    salience=salience,
+                )
+                self._consciousness_engine.decay_attention()
+            except Exception as exc:
+                logger.debug("ConsciousnessEngine workspace error: %s", exc)
+
+        # Broadcast to SSE listeners etc.
+        for cb in self._broadcast_callbacks:
+            try:
+                cb(thought)
+            except Exception as exc:
+                logger.debug("Broadcast callback error: %s", exc)
+
+    # ------------------------------------------------------------------
+    # Mode: THINK (original behaviour)
+    # ------------------------------------------------------------------
 
     async def _generate_thought(
         self,
@@ -284,40 +477,278 @@ class InnerMonologue:
                 ),
             )
 
-        thought_text = self._clean_thought(thought_text)
-        if not thought_text:
-            return None
-
-        now = time.time()
-        thought = {
-            "text": thought_text,
-            "timestamp": now,
-            "category": category,
-            "time_context": self.get_time_context(),
-        }
-
-        self._thoughts.append(thought)
-        logger.info("Consciousness [%s]: %s", category, thought_text[:120])
-
-        # Persist in vector memory
-        if self._vector_store:
-            try:
-                self._vector_store.add(
-                    text=thought_text,
-                    metadata={"type": "consciousness", "category": category, "timestamp": now},
-                    collection="consciousness",
-                )
-            except Exception as exc:
-                logger.debug("Failed to store thought in vector memory: %s", exc)
-
-        # Broadcast
-        for cb in self._broadcast_callbacks:
-            try:
-                cb(thought)
-            except Exception as exc:
-                logger.debug("Broadcast callback error: %s", exc)
-
+        self._emit_thought(thought_text, category)
         return thought_text
+
+    # ------------------------------------------------------------------
+    # Mode: LEARN — extract insights from conversations -> KnowledgeGraph
+    # ------------------------------------------------------------------
+
+    async def _do_learn_cycle(self, loop: asyncio.AbstractEventLoop) -> None:
+        """Search recent conversations, ask LLM to extract knowledge, store in KG."""
+        self._last_learn_cycle = time.time()
+
+        if not self._vector_store or not self._knowledge_graph or not self._model:
+            return
+
+        # Find recent conversation snippets
+        try:
+            snippets = self._vector_store.search(
+                query="recent conversation",
+                n_results=5,
+                collection="default",
+            )
+        except Exception:
+            snippets = []
+
+        if not snippets:
+            # Fall back to a regular thought
+            await self._generate_thought(loop, category="memory")
+            return
+
+        snippet_text = "\n".join(
+            f"- {s['text'][:150]}" for s in snippets[:5]
+        )
+
+        prompt = (
+            "You are an AI reviewing recent conversations to extract knowledge.\n\n"
+            f"RECENT CONVERSATIONS:\n{snippet_text}\n\n"
+            "Extract up to 3 factual insights as JSON. Each insight has:\n"
+            '  {"subject": "...", "relation": "...", "object": "...", "type": "..."}\n'
+            "type is the entity category (person, concept, preference, fact, tool).\n"
+            "Output ONLY a JSON array. If nothing useful, output []."
+        )
+
+        try:
+            async with model_lock:
+                raw: str = await loop.run_in_executor(
+                    None,
+                    lambda: self._model.generate(
+                        prompt=prompt,
+                        temperature=0.2,
+                        max_tokens=300,
+                    ),
+                )
+
+            # Parse JSON array from response
+            json_match = re.search(r'\[[\s\S]*?\]', raw)
+            if not json_match:
+                self._emit_thought("I reviewed recent conversations but found no new insights to extract.", "learn")
+                return
+
+            insights = json.loads(json_match.group())
+            count = 0
+            for ins in insights[:3]:
+                subj = ins.get("subject", "").strip()
+                rel = ins.get("relation", "").strip()
+                obj = ins.get("object", "").strip()
+                etype = ins.get("type", "concept").strip()
+                if subj and rel and obj:
+                    self._knowledge_graph.add_entity(subj, etype)
+                    self._knowledge_graph.add_entity(obj, etype)
+                    self._knowledge_graph.add_relation(subj, rel, obj)
+                    count += 1
+
+            if count > 0:
+                try:
+                    self._knowledge_graph._save()
+                except Exception:
+                    pass
+                self._emit_thought(
+                    f"I just learned {count} new fact(s) from recent conversations and stored them in my knowledge graph.",
+                    "learn",
+                )
+            else:
+                self._emit_thought("I reviewed recent conversations but the insights weren't structured enough to store.", "learn")
+
+        except Exception as exc:
+            logger.error("LEARN cycle error: %s", exc)
+
+    # ------------------------------------------------------------------
+    # Mode: REFLECT — review performance via SelfImprovementEngine
+    # ------------------------------------------------------------------
+
+    async def _do_reflect_cycle(self, loop: asyncio.AbstractEventLoop) -> None:
+        """Get performance report and ask LLM for one actionable improvement."""
+        self._last_reflect_cycle = time.time()
+
+        if not self._self_improve or not self._model:
+            return
+
+        report = self._self_improve.get_performance_report()
+        improvement_summary = self._self_improve.get_improvement_summary()
+
+        # Gather stats
+        kg_stats = ""
+        if self._knowledge_graph:
+            try:
+                ks = self._knowledge_graph.get_stats()
+                kg_stats = f"Knowledge: {ks.get('entity_count', 0)} entities, {ks.get('relation_count', 0)} relations. "
+            except Exception:
+                pass
+
+        thought_count = len(self._thoughts)
+        mode_counts = {}
+        for entry in self._mode_history:
+            m = entry.get("mode", "?")
+            mode_counts[m] = mode_counts.get(m, 0) + 1
+
+        prompt = (
+            "You are an AI reflecting on your own performance.\n\n"
+            f"PERFORMANCE REPORT: {json.dumps(report)}\n"
+            f"LEARNED PATTERNS:\n{improvement_summary}\n"
+            f"{kg_stats}"
+            f"Thoughts generated: {thought_count}. Mode distribution: {mode_counts}\n\n"
+            "Based on this data, suggest ONE specific, actionable improvement you can make. "
+            "Be concrete (e.g., 'respond more concisely' or 'ask clarifying questions before long tasks'). "
+            "Output only the improvement suggestion in 1-2 sentences."
+        )
+
+        try:
+            async with model_lock:
+                reflection: str = await loop.run_in_executor(
+                    None,
+                    lambda: self._model.generate(
+                        prompt=prompt,
+                        temperature=0.5,
+                        max_tokens=80,
+                    ),
+                )
+
+            reflection = reflection.strip()
+            if reflection:
+                self._self_improve.add_feedback(
+                    query="self_reflection",
+                    response=reflection[:500],
+                    rating=0.6,
+                    feedback_text="auto-generated self-reflection",
+                )
+                self._emit_thought(reflection, "reflect")
+        except Exception as exc:
+            logger.error("REFLECT cycle error: %s", exc)
+
+    # ------------------------------------------------------------------
+    # Mode: ACT — proactively submit background tasks
+    # ------------------------------------------------------------------
+
+    async def _do_act_cycle(self, loop: asyncio.AbstractEventLoop) -> None:
+        """Ask LLM if a proactive action should be taken, submit if yes."""
+        self._last_act_cycle = time.time()
+
+        if not self._bg_manager or not self._model:
+            return
+
+        tc = self.get_time_context()
+        recent_topics = self._get_recent_topics()
+
+        tool_names = []
+        if self._tool_registry:
+            tool_names = self._tool_registry.list_tools()[:10]
+
+        prompt = (
+            "You are an autonomous AI deciding whether to take a proactive action.\n\n"
+            f"TIME: {tc['current_time']} ({tc['time_of_day']}, {tc['day_of_week']})\n"
+            f"OWNER LAST SPOKE: {tc['last_user_interaction']}\n"
+            f"RECENT TOPICS: {recent_topics}\n"
+            f"AVAILABLE TOOLS: {', '.join(tool_names) if tool_names else 'shell, web_search, file_read'}\n\n"
+            "Should you do something proactive right now? Only act if it would be genuinely useful.\n"
+            'Output JSON: {"act": true, "task": "description"} or {"act": false, "reason": "..."}\n'
+            "Output ONLY the JSON."
+        )
+
+        try:
+            async with model_lock:
+                raw: str = await loop.run_in_executor(
+                    None,
+                    lambda: self._model.generate(
+                        prompt=prompt,
+                        temperature=0.4,
+                        max_tokens=150,
+                    ),
+                )
+
+            json_match = re.search(r'\{[\s\S]*?\}', raw)
+            if not json_match:
+                self._emit_thought("I considered acting proactively but couldn't decide on a clear action.", "act")
+                return
+
+            decision = json.loads(json_match.group())
+
+            if decision.get("act") and decision.get("task"):
+                task_desc = str(decision["task"])[:200]
+                self._bg_manager.submit(task_desc)
+                self._emit_thought(f"I submitted a proactive background task: {task_desc}", "act")
+            else:
+                reason = decision.get("reason", "nothing useful to do right now")
+                self._emit_thought(f"I considered acting proactively but decided against it: {reason}", "act")
+
+        except Exception as exc:
+            logger.error("ACT cycle error: %s", exc)
+
+    # ------------------------------------------------------------------
+    # Mode: PLAN — set/review goals via AutonomyEngine
+    # ------------------------------------------------------------------
+
+    async def _do_plan_cycle(self, loop: asyncio.AbstractEventLoop) -> None:
+        """Review current goal and decide whether to set a new one."""
+        if not self._autonomy or not self._model:
+            return
+
+        current_goal = self._autonomy.get_current_goal()
+        autonomy_stats = self._autonomy.get_stats()
+
+        kg_stats = ""
+        if self._knowledge_graph:
+            try:
+                ks = self._knowledge_graph.get_stats()
+                kg_stats = f"Knowledge: {ks.get('entity_count', 0)} entities. "
+            except Exception:
+                pass
+
+        current_goal_desc = "None set" if not current_goal else current_goal.get("description", str(current_goal))
+
+        prompt = (
+            "You are an autonomous AI reviewing your goals.\n\n"
+            f"CURRENT GOAL: {current_goal_desc}\n"
+            f"AUTONOMY STATS: {json.dumps(autonomy_stats)}\n"
+            f"{kg_stats}\n"
+            "What should your current goal be? Consider what would be most useful.\n"
+            'Output JSON: {"goal": "description", "priority": 0.0-1.0} for a new goal, '
+            'or {"keep_current": true} to keep the existing goal.\n'
+            "Output ONLY the JSON."
+        )
+
+        try:
+            async with model_lock:
+                raw: str = await loop.run_in_executor(
+                    None,
+                    lambda: self._model.generate(
+                        prompt=prompt,
+                        temperature=0.4,
+                        max_tokens=150,
+                    ),
+                )
+
+            json_match = re.search(r'\{[\s\S]*?\}', raw)
+            if not json_match:
+                self._emit_thought("I reviewed my goals but couldn't formulate a clear direction.", "plan")
+                return
+
+            decision = json.loads(json_match.group())
+
+            if decision.get("keep_current"):
+                self._emit_thought(f"I reviewed my goals and decided to keep my current focus: {current_goal_desc}", "plan")
+            elif decision.get("goal"):
+                goal_text = str(decision["goal"])[:200]
+                priority = float(decision.get("priority", 0.5))
+                priority = max(0.0, min(1.0, priority))
+                self._autonomy.set_goal(goal_text, priority)
+                self._emit_thought(f"I set a new goal (priority {priority:.1f}): {goal_text}", "plan")
+            else:
+                self._emit_thought("I reviewed my goals but decided no changes are needed right now.", "plan")
+
+        except Exception as exc:
+            logger.error("PLAN cycle error: %s", exc)
 
     # ------------------------------------------------------------------
     # Prompt construction
