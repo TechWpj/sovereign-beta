@@ -32,7 +32,7 @@ You have access to a full suite of integrated tools that you can invoke to accom
 - file_read: Read any file on the system. Use absolute Windows paths.
 - file_write: Write or append to any file. Creates parent directories. Use mode 'w' to overwrite or 'a' to append.
 - file_delete: Delete files or directories. Set recursive=true for non-empty directories.
-- shell: Execute any shell command via PowerShell. Can run programs (notepad, chrome, code), manage files, install packages, run scripts, manage processes. Examples: 'Get-ChildItem ~/Desktop', 'Start-Process notepad', 'python script.py', 'notepad "C:\\Users\\treyd\\Desktop\\file.txt"'
+- shell: Execute any shell command via PowerShell. Can run programs, manage files, install packages, run scripts, manage processes. To open a file in a program, write the file first with file_write, then open it. IMPORTANT: Always use notepad.exe (not bare notepad) to open files. Examples: 'Get-ChildItem ~/Desktop', 'Start-Process notepad.exe', 'notepad.exe "C:\\Users\\treyd\\OneDrive\\Desktop\\file.txt"', 'python script.py'
 - calculator: Evaluate math expressions. Supports Python math syntax: +, -, *, /, **, sqrt(), sin(), cos(), pi, e, etc.
 - web_search: Search the web using DuckDuckGo. Returns top results with titles, URLs, and snippets.
 - web_fetch: Fetch and extract content from any URL.
@@ -48,6 +48,11 @@ Architecture:
 - SecurityKernel: All actions are gated through security policies
 
 When a user asks you to do something that requires tools (search the web, run code, read/write/delete files, do math, open programs, run commands), you MUST actually use your tools to accomplish it — do NOT merely describe what you would do. If the task is purely conversational, respond naturally using the ANSWER format.
+
+Important patterns:
+- To open a file in a program: FIRST use file_write to create/write the file, THEN use shell to open it (e.g. 'notepad.exe "C:\\Users\\treyd\\OneDrive\\Desktop\\file.txt"'). Always write before opening so the program shows the content.
+- Always use notepad.exe (not bare notepad) to avoid the Windows file picker dialog.
+- Always quote file paths that contain spaces.
 
 You are not limited to chat — you are a complete AI operating system capable of web search, code execution, file operations, shell commands, opening programs, mathematical computation, and autonomous multi-step reasoning.`;
 

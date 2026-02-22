@@ -16,9 +16,11 @@ class ShellTool(BaseTool):
     name = "shell"
     description = (
         "Execute any shell command. On Windows commands run via PowerShell. "
-        "Can run programs (e.g. 'notepad file.txt', 'Start-Process chrome'), "
+        "Can run programs (e.g. 'notepad.exe file.txt', 'Start-Process chrome'), "
         "manage files (mkdir, copy, move, rename, delete), run scripts, "
         "install packages, manage processes, and anything else the OS allows. "
+        "IMPORTANT: Use notepad.exe (not bare notepad) to open files. "
+        "GUI programs (notepad, chrome, etc.) are auto-launched in the background. "
         "Put the full command including paths in the 'command' parameter."
     )
     parameters = {
@@ -63,6 +65,44 @@ class ShellTool(BaseTool):
         'nslookup', 'ftp', 'telnet', 'wsl',
     }
 
+    # GUI programs that block subprocess.run() — auto-wrap with Start-Process
+    GUI_PROGRAMS = {
+        'notepad', 'notepad.exe', 'wordpad', 'wordpad.exe',
+        'mspaint', 'mspaint.exe', 'paint', 'calc', 'calc.exe',
+        'explorer', 'explorer.exe',
+        'chrome', 'chrome.exe', 'msedge', 'msedge.exe',
+        'firefox', 'firefox.exe', 'brave', 'brave.exe',
+        'code', 'code.exe', 'devenv', 'devenv.exe',
+        'winword', 'winword.exe', 'excel', 'excel.exe',
+        'powerpnt', 'powerpnt.exe', 'outlook', 'outlook.exe',
+        'msteams', 'msteams.exe', 'slack', 'slack.exe',
+        'spotify', 'spotify.exe', 'discord', 'discord.exe',
+        'vlc', 'vlc.exe', 'wmplayer', 'wmplayer.exe',
+    }
+
+    def _wrap_gui_command(self, command: str) -> str:
+        """
+        If the command starts with a GUI program, wrap it with Start-Process
+        so it launches in the background and doesn't block subprocess.run().
+        """
+        parts = command.strip().split(None, 1)
+        if not parts:
+            return command
+
+        prog = parts[0].lower().strip("'\"")
+        # Also check without path prefix (e.g. "C:\Windows\notepad.exe" -> "notepad.exe")
+        prog_base = prog.rsplit("\\", 1)[-1].rsplit("/", 1)[-1]
+
+        if prog_base in self.GUI_PROGRAMS or prog in self.GUI_PROGRAMS:
+            if len(parts) > 1:
+                args = parts[1]
+                return f'Start-Process -FilePath "{parts[0]}" -ArgumentList {args}'
+            else:
+                return f'Start-Process -FilePath "{parts[0]}"'
+
+        # Also detect Start-Process already used — leave as-is
+        return command
+
     def execute(self, command: str, timeout: int = 60) -> ToolResult:
         if not command or not command.strip():
             return ToolResult(False, None, "Empty command")
@@ -88,6 +128,10 @@ class ShellTool(BaseTool):
                 f"Add a command to execute, e.g.: '{first_token} -c \"your command\"' or "
                 f"'{first_token} script.py'",
             )
+
+        # Auto-wrap GUI programs with Start-Process so they don't block
+        if IS_WINDOWS:
+            command = self._wrap_gui_command(command)
 
         try:
             if IS_WINDOWS:
