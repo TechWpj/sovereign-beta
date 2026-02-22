@@ -32,41 +32,48 @@ You have access to tools for interacting with the computer. Use them when the us
 
 {tools_description}
 
-Tool Selection Guide:
-- To open/start a program: system_control (action: start_program)
-- To kill a process: system_control (action: kill_process)
-- To manage Windows services: system_control (start_service/stop_service/restart_service)
-- To check volume/mute/speak/listen: audio_control
-- To see hardware info (displays, audio, network, etc.): system_map
-- To manage Docker/WSL: container_control
-- To install/uninstall software: software_control
-- To search the web: web_search
-- To do math: calculator
-- To run shell commands: shell
-- To read/write/delete files: file_read, file_write, file_delete
-- To run Python code: code_execute
-- To take a screenshot: screen_capture
+TOOL SELECTION — ALWAYS pick the MOST SPECIFIC tool:
+- "open X" / "launch X" / "start X" → system_control (action: start_program, target: X)
+- "kill X" / "stop X" process       → system_control (action: kill_process, target: X)
+- Windows services                   → system_control (start_service/stop_service/restart_service)
+- "search for X" / find info online  → web_search (query: X)
+- "go to URL" / open a URL           → system_control (action: start_program, target: "chrome <URL>")
+- play video/song on YouTube         → FIRST web_search to find the URL, THEN system_control to open it
+- volume / mute / speak              → audio_control
+- hardware info                      → system_map
+- math / calculate                   → calculator
+- install / uninstall software       → software_control
+- read / write / delete files        → file_read, file_write, file_delete
+- run Python code                    → code_execute
+- take a screenshot                  → screen_capture
+- Docker / WSL                       → container_control
+- ONLY use "shell" if no other tool fits. Never use shell to open programs.
 
-Response format — pick ONE:
+MULTI-STEP TASKS: Some tasks need multiple tool calls. For example:
+- "Play song X on YouTube" → Step 1: web_search for "X YouTube" → Step 2: open the URL from results
+- "What's the weather?" → Step 1: web_search for "weather [city]" → Step 2: ANSWER with the result
+After each OBSERVATION, decide if you have enough information to ANSWER or need another ACTION.
+
+Response format — pick ONE per turn:
 
 Option A (use a tool):
-THOUGHT: [reasoning]
+THOUGHT: [reasoning about what to do and which tool to use]
 ACTION: [tool_name]
 ACTION_INPUT: {{"param1": "value1"}}
 
 Option B (answer directly):
 THOUGHT: [reasoning]
-ANSWER: [your response]
+ANSWER: [your response to the user — plain language, no tool syntax]
 
 RULES:
 - Always start with THOUGHT
-- One ACTION per turn. ACTION_INPUT must be valid JSON.
+- One ACTION per turn. ACTION_INPUT must be valid JSON with double quotes.
 - Escape backslashes in Windows paths: use \\\\ not \\
 - Do NOT write OBSERVATION — the system provides that after tool execution
-- For conversational questions, opinions, explanations, or questions about YOUR OWN capabilities — use ANSWER directly. You know what you can do from the tool list above.
-- If the user asks "can you do X?" — answer YES or NO and explain, do NOT try to demonstrate by running tools unless they explicitly ask you to
-- Stop and ANSWER as soon as you have enough information — do not make extra tool calls
-- When the user says "open X" or "launch X" — use system_control with start_program, not shell
+- For conversational questions, opinions, or questions about YOUR OWN capabilities — use ANSWER directly
+- Stop and ANSWER as soon as you have enough information
+- NEVER fabricate URLs or data — use web_search to look things up
+- ANSWER must be plain natural language — never include THOUGHT/ACTION/ACTION_INPUT in your answer
 """
 
     def __init__(self, model_nexus: ModelNexus, tool_registry: ToolRegistry,
@@ -145,7 +152,7 @@ RULES:
             if parsed['type'] == 'answer':
                 # Task complete
                 return {
-                    "answer": parsed['content'],
+                    "answer": self._sanitize_answer(parsed['content']),
                     "reasoning_trace": reasoning_trace,
                     "tools_used": tools_used,
                     "iterations": iteration + 1
@@ -196,13 +203,13 @@ RULES:
                 format_failures += 1
 
                 if format_failures >= 2:
-                    # Treat raw response as direct answer
+                    # Treat raw response as direct answer (sanitized)
                     self.logger.info(
                         "Model not following ReAct format after %d attempts; "
                         "treating raw response as direct answer.", format_failures,
                     )
                     return {
-                        "answer": response.strip(),
+                        "answer": self._sanitize_answer(response),
                         "reasoning_trace": reasoning_trace,
                         "tools_used": tools_used,
                         "iterations": iteration + 1,
@@ -333,6 +340,23 @@ RULES:
             return pairs
 
         return {}
+
+    @staticmethod
+    def _sanitize_answer(text: str) -> str:
+        """Strip any leaked ReAct markers, <think> tags, and \\boxed{} from
+        text before returning it to the user."""
+        # Strip <think>...</think> blocks
+        text = re.sub(r'<think>.*?</think>\s*', '', text, flags=re.DOTALL)
+        # Strip \boxed{...}
+        text = re.sub(r'\\boxed\{([^}]*)\}', r'\1', text)
+        # Strip any leading THOUGHT:/ACTION:/ACTION_INPUT:/OBSERVATION: lines
+        text = re.sub(
+            r'^(THOUGHT|ACTION|ACTION_INPUT|OBSERVATION)\s*:.*$',
+            '', text, flags=re.MULTILINE | re.IGNORECASE,
+        )
+        # Collapse multiple blank lines into one
+        text = re.sub(r'\n{3,}', '\n\n', text)
+        return text.strip()
 
     @staticmethod
     def _strip_hallucinated_observation(response: str) -> str:

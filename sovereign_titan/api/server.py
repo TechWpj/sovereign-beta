@@ -92,7 +92,7 @@ if FASTAPI_AVAILABLE:
 
 
 # Endpoints that never require authentication
-_PUBLIC_PATHS = frozenset({"/", "/health", "/docs", "/openapi.json", "/redoc", "/favicon.svg"})
+_PUBLIC_PATHS = frozenset({"/", "/health", "/docs", "/openapi.json", "/redoc", "/favicon.svg", "/v1/events"})
 _PUBLIC_PREFIXES = ("/assets/",)
 
 
@@ -1142,6 +1142,17 @@ class TitanAPIServer:
         except Exception as exc:
             self.logger.error(f"Agent streaming error: {exc}")
             answer_text = f"An error occurred during tool execution: {exc}"
+
+        # Clean up answer text (strip <think> tags, ReAct markers, etc.)
+        if answer_text:
+            import re as _re
+            answer_text = _re.sub(r'<think>.*?</think>\s*', '', answer_text, flags=_re.DOTALL)
+            answer_text = _re.sub(r'\\boxed\{([^}]*)\}', r'\1', answer_text)
+            answer_text = _re.sub(
+                r'^(THOUGHT|ACTION|ACTION_INPUT|OBSERVATION)\s*:.*$',
+                '', answer_text, flags=_re.MULTILINE | _re.IGNORECASE,
+            )
+            answer_text = _re.sub(r'\n{3,}', '\n\n', answer_text).strip()
 
         # Save to conversation memory
         if self.conversation_memory and answer_text:
