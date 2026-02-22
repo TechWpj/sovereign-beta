@@ -241,7 +241,12 @@ class TitanAPIServer:
             if self.titan.cognitive_core and hasattr(self.titan.cognitive_core, "model_nexus"):
                 model_nexus = self.titan.cognitive_core.model_nexus
             if model_nexus and self.inner_monologue:
-                await self.inner_monologue.start(model_nexus, self.vector_store)
+                hw_map = getattr(self.titan, "hardware_map", None)
+                await self.inner_monologue.start(
+                    model_nexus, self.vector_store,
+                    tool_registry=self.tool_registry,
+                    hardware_map=hw_map,
+                )
             if model_nexus and self.bg_manager:
                 await self.bg_manager.start(
                     model_nexus, self.tool_registry, self.inner_monologue,
