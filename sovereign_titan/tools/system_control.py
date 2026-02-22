@@ -13,6 +13,74 @@ class SystemControlTool(BaseTool):
     """Control system hardware and services: manage processes, services, display, network, Bluetooth, printers, firewall, and power."""
 
     name = "system_control"
+
+    # Critical Windows processes that must NEVER be killed — doing so causes BSOD or system hang
+    CRITICAL_PROCESSES = {
+        "csrss", "csrss.exe",
+        "wininit", "wininit.exe",
+        "winlogon", "winlogon.exe",
+        "smss", "smss.exe",
+        "services", "services.exe",
+        "lsass", "lsass.exe",
+        "lsaiso", "lsaiso.exe",
+        "svchost", "svchost.exe",
+        "system",
+        "system idle process",
+        "dwm", "dwm.exe",
+        "ntoskrnl", "ntoskrnl.exe",
+        "wudfhost", "wudfhost.exe",
+        "memory compression",
+        "registry",
+        "secure system",
+    }
+
+    # Important processes — warn but allow (explorer can be restarted safely)
+    PROTECTED_PROCESSES = {
+        "explorer", "explorer.exe",
+        "taskmgr", "taskmgr.exe",
+        "searchui", "searchui.exe",
+        "shellexperiencehost", "shellexperiencehost.exe",
+        "startmenuexperiencehost", "startmenuexperiencehost.exe",
+        "runtimebroker", "runtimebroker.exe",
+        "sihost", "sihost.exe",
+        "fontdrvhost", "fontdrvhost.exe",
+        "ctfmon", "ctfmon.exe",
+    }
+
+    # Programs that should NEVER be launched by the AI
+    BLOCKED_PROGRAMS = {
+        "diskpart", "diskpart.exe",
+        "format", "format.exe", "format.com",
+        "bcdedit", "bcdedit.exe",
+        "cipher", "cipher.exe",
+        "sfc", "sfc.exe",
+        "dism", "dism.exe",
+        "reagentc", "reagentc.exe",
+        "bootrec", "bootrec.exe",
+        "bcdboot", "bcdboot.exe",
+        "wbadmin", "wbadmin.exe",
+    }
+
+    # Critical Windows services that must not be stopped
+    CRITICAL_SERVICES = {
+        "rpcss",              # Remote Procedure Call
+        "dcomlaunch",         # DCOM Server Process Launcher
+        "lsm",               # Local Session Manager
+        "samss",              # Security Accounts Manager
+        "eventlog",           # Windows Event Log
+        "plugplay",           # Plug and Play
+        "windefend",          # Windows Defender
+        "mpssvc",             # Windows Firewall
+        "bfe",                # Base Filtering Engine
+        "power",              # Power service
+        "cryptsvc",           # Cryptographic Services
+        "wuauserv",           # Windows Update
+        "bits",               # Background Intelligent Transfer
+        "trustedinstaller",   # Windows Modules Installer
+        "schedule",           # Task Scheduler
+        "profiling",          # Windows Profiling
+        "w32time",            # Windows Time
+    }
     description = (
         "Control system hardware and services: kill/start processes, start/stop/restart "
         "Windows services, change display resolution, connect/disconnect WiFi, "
@@ -116,9 +184,31 @@ class SystemControlTool(BaseTool):
         if not target:
             return ToolResult(False, None, "No process name or PID provided")
 
+        target_lower = target.lower().strip()
+
+        # Block critical system processes — killing these causes BSOD or system hang
+        if target_lower in self.CRITICAL_PROCESSES:
+            return ToolResult(
+                False, None,
+                f"BLOCKED: '{target}' is a critical Windows system process. "
+                f"Killing it would cause a system crash or BSOD."
+            )
+
+        # Warn about protected processes (allow but log warning)
+        if target_lower in self.PROTECTED_PROCESSES:
+            self.logger.warning("Killing protected process: %s", target)
+
         # Try as PID first
         try:
             pid = int(target)
+            # Check if PID belongs to a critical process
+            check = self._ps(f"(Get-Process -Id {pid} -ErrorAction SilentlyContinue).ProcessName")
+            proc_name = (check.stdout or "").strip().lower()
+            if proc_name in self.CRITICAL_PROCESSES or f"{proc_name}.exe" in self.CRITICAL_PROCESSES:
+                return ToolResult(
+                    False, None,
+                    f"BLOCKED: PID {pid} is '{proc_name}', a critical system process."
+                )
             r = self._ps(f"Stop-Process -Id {pid} -Force -ErrorAction Stop")
             if r.returncode == 0:
                 return ToolResult(True, f"Killed process with PID {pid}")
@@ -135,6 +225,18 @@ class SystemControlTool(BaseTool):
     def _start_program(self, target: str, extra: Dict) -> ToolResult:
         if not target:
             return ToolResult(False, None, "No program path provided")
+
+        # Extract the base program name for safety checks
+        target_base = target.strip().split()[0]  # first token (program name)
+        target_base = target_base.rsplit("\\", 1)[-1].rsplit("/", 1)[-1].lower().strip('"\'')
+
+        # Block dangerous system tools
+        if target_base in self.BLOCKED_PROGRAMS:
+            return ToolResult(
+                False, None,
+                f"BLOCKED: '{target_base}' is a dangerous system tool that could damage the OS. "
+                f"This program cannot be launched."
+            )
 
         args = extra.get("arguments", "")
         cmd = f'Start-Process "{target}"'
@@ -155,12 +257,24 @@ class SystemControlTool(BaseTool):
         return ToolResult(False, None, f"Failed to start service '{target}': {r.stderr[:200]}")
 
     def _stop_service(self, target: str, extra: Dict) -> ToolResult:
+        if target.lower().strip() in self.CRITICAL_SERVICES:
+            return ToolResult(
+                False, None,
+                f"BLOCKED: '{target}' is a critical Windows service. "
+                f"Stopping it could cause system instability or security issues."
+            )
         r = self._ps(f'Stop-Service -Name "{target}" -Force -ErrorAction Stop')
         if r.returncode == 0:
             return ToolResult(True, f"Service '{target}' stopped")
         return ToolResult(False, None, f"Failed to stop service '{target}': {r.stderr[:200]}")
 
     def _restart_service(self, target: str, extra: Dict) -> ToolResult:
+        if target.lower().strip() in self.CRITICAL_SERVICES:
+            return ToolResult(
+                False, None,
+                f"BLOCKED: '{target}' is a critical Windows service. "
+                f"Restarting it could cause system instability."
+            )
         r = self._ps(f'Restart-Service -Name "{target}" -Force -ErrorAction Stop')
         if r.returncode == 0:
             return ToolResult(True, f"Service '{target}' restarted")

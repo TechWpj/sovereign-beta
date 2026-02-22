@@ -23,7 +23,8 @@ _ACTION_PATTERNS: List[tuple] = [
     ("open_program", re.compile(
         r"\b(open|launch|start|run)\b.*(app|program|calculator|notepad|chrome|firefox|"
         r"edge|explorer|cmd|powershell|code|spotify|discord|steam|vlc|taskmgr|"
-        r"mspaint|winword|excel|outlook|terminal|browser)\b", re.I)),
+        r"task\s*manager|mspaint|paint|winword|word|excel|outlook|terminal|browser|"
+        r"settings|control\s*panel|snipping\s*tool|obs|gimp|audacity|blender)\b", re.I)),
     ("kill_process", re.compile(
         r"\b(kill|stop|end|terminate|close)\b.*(process|task|program|app)\b|"
         r"\b(kill|terminate)\b\s+\w+", re.I)),

@@ -90,9 +90,53 @@ class SoftwareControlTool(BaseTool):
             return ToolResult(True, f"Installed: {package}\n{output[-500:]}")
         return ToolResult(False, None, f"Install failed: {output[:500]} {r.stderr[:200]}")
 
+    # Critical packages that must never be uninstalled
+    PROTECTED_PACKAGES = {
+        # Security
+        'microsoft.windowsdefender', 'windows defender', 'windowssecurity',
+        'microsoft.securitycenter',
+        # Core runtime
+        'microsoft.dotnet', '.net runtime', '.net desktop runtime',
+        'microsoft.vcredist', 'visual c++ redistributable',
+        'microsoft.directx',
+        # System components
+        'microsoft.windowsterminal',
+        'microsoft.edge', 'microsoft edge',
+        'microsoft.webexperience',  # Widgets
+        # Drivers — generic patterns checked with 'in' not exact match
+    }
+
+    # Patterns that indicate a driver or system component (substring match)
+    PROTECTED_PATTERNS = [
+        'driver', 'nvidia driver', 'amd driver', 'intel driver',
+        'realtek', 'synaptics', 'chipset',
+        'windows update', 'windows installer',
+        'microsoft visual c++',
+    ]
+
     def _uninstall(self, package: str) -> ToolResult:
         if not package:
             return ToolResult(False, None, "No package name provided")
+
+        pkg_lower = package.lower().strip()
+
+        # Block uninstall of critical packages
+        for protected in self.PROTECTED_PACKAGES:
+            if protected in pkg_lower or pkg_lower in protected:
+                return ToolResult(
+                    False, None,
+                    f"Cannot uninstall protected system component: {package}. "
+                    f"This is a critical Windows component."
+                )
+
+        # Block uninstall of drivers and system components
+        for pattern in self.PROTECTED_PATTERNS:
+            if pattern in pkg_lower:
+                return ToolResult(
+                    False, None,
+                    f"Cannot uninstall '{package}' — it appears to be a driver or critical system component."
+                )
+
         r = self._run_winget(["uninstall", package], timeout=120)
         output = r.stdout.strip()
         if r.returncode == 0 or "Successfully uninstalled" in output:

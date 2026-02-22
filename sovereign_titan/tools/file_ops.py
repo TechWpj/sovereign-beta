@@ -95,22 +95,54 @@ class FileDeleteTool(BaseTool):
         "recursive": {"type": "boolean", "description": "Delete directories recursively (default false)", "required": False}
     }
 
-    # Protect critical system paths from accidental deletion
-    PROTECTED = [
-        'c:\\windows', 'c:\\program files', 'c:\\program files (x86)',
-        'c:\\users\\default', 'c:\\recovery',
+    # Protect critical system paths from accidental deletion (case-insensitive, slash-normalized)
+    PROTECTED_DIRS = [
+        'c:/windows',
+        'c:/program files',
+        'c:/program files (x86)',
+        'c:/users/default',
+        'c:/users/public',
+        'c:/recovery',
+        'c:/system volume information',
+        'c:/perflogs',
+        'c:/$recycle.bin',
+        'c:/boot',
+        'c:/efi',
+        # Linux
         '/bin', '/sbin', '/usr', '/etc', '/var', '/boot', '/dev', '/proc', '/sys',
     ]
+
+    # Critical system files that must never be deleted
+    PROTECTED_FILES = {
+        'bootmgr', 'ntldr', 'ntdetect.com', 'boot.ini',
+        'pagefile.sys', 'hiberfil.sys', 'swapfile.sys',
+        'ntuser.dat', 'ntuser.dat.log',
+        'desktop.ini',  # in system root only
+        'autoexec.bat', 'config.sys',
+        'io.sys', 'msdos.sys',
+    }
 
     def execute(self, path: str, recursive: bool = False) -> ToolResult:
         try:
             resolved = Path(path).expanduser().resolve()
 
-            # Protect system directories
-            resolved_lower = str(resolved).lower().replace('\\', '/')
-            for protected in self.PROTECTED:
-                if resolved_lower == protected.replace('\\', '/'):
+            # Normalize for comparison: lowercase, forward slashes
+            resolved_norm = str(resolved).lower().replace('\\', '/')
+
+            # Protect system directories — block exact match OR anything inside them
+            for protected in self.PROTECTED_DIRS:
+                if resolved_norm == protected or resolved_norm.startswith(protected + '/'):
                     return ToolResult(False, None, f"Cannot delete protected system path: {resolved}")
+
+            # Protect critical system files anywhere on the system drive
+            filename_lower = resolved.name.lower()
+            if filename_lower in self.PROTECTED_FILES:
+                # Only block if on system drive root or Windows directory
+                if resolved_norm.startswith('c:/') and (
+                    resolved_norm.count('/') <= 2 or  # root-level file
+                    '/windows/' in resolved_norm
+                ):
+                    return ToolResult(False, None, f"Cannot delete protected system file: {resolved}")
 
             if not resolved.exists():
                 return ToolResult(False, None, f"Path not found: {path}")

@@ -40,22 +40,70 @@ class ShellTool(BaseTool):
         },
     }
 
-    # Only block commands that could brick the machine or are clearly malicious
+    # Block commands that could brick the machine, damage the OS, or are clearly malicious
     HARD_BLOCKED = [
+        # Disk destruction
         'format c:', 'format d:',
         'diskpart',
-        ':(){:|:&};:',           # fork bomb
         'mkfs',
         'dd if=/dev/zero',
         'dd if=/dev/random',
         '> /dev/sda',
+        # Recursive deletion of system paths
         'rm -rf /',
         'rm -rf /*',
         'del /f /s /q c:\\windows',
         'rd /s /q c:\\windows',
+        'rd /s /q c:\\users',
+        'rd /s /q c:\\program files',
         'remove-item -recurse -force c:\\windows',
+        'remove-item -recurse -force c:\\users',
+        'remove-item -recurse -force c:\\program',
+        # Fork bombs
+        ':(){:|:&};:',
+        # Boot and system config
         'bcdedit',
+        'bcdboot',
+        'bootrec',
+        'reagentc',
+        # Registry destruction
+        'reg delete hklm',
+        'reg delete hkcr',
+        'reg delete hkcc',
+        'remove-itemproperty -path hklm:',
+        'remove-item -path hklm:',
+        # System file tampering
+        'sfc /scannow',
+        'dism /online',
+        'dism.exe /online',
+        # Security overrides
+        'takeown /f c:\\windows',
+        'takeown /f c:\\program',
+        'icacls c:\\windows',
+        'icacls c:\\program',
+        'attrib -s -h -r c:\\',
+        # Firewall and network destruction
+        'netsh advfirewall reset',
+        'netsh firewall reset',
+        'netsh winsock reset',
+        'netsh int ip reset',
+        # Data wiping
         'cipher /w:c',
+        'cipher /w:d',
+        # Dangerous admin tools
+        'wmic os delete',
+        'wmic process delete',
+        'wmic useraccount delete',
+        'net user administrator',
+        'net localgroup administrators',
+        # PowerShell equivalents
+        'set-executionpolicy unrestricted',
+        'disable-windowsoptionalfeature',
+        'uninstall-windowsfeature',
+        'clear-disk',
+        'initialize-disk',
+        'remove-partition',
+        'format-volume',
     ]
 
     # Commands that start interactive REPL sessions and would hang
