@@ -22,3 +22,16 @@ Thumbs.db
 # Frontend
 frontend/node_modules/
 frontend/dist/
+
+# Large model files
+finetuned_model/*.gguf
+finetuned_model/merged/
+finetuned_model/checkpoint-*/
+
+# Security / secrets
+security_audit/.admin_key_hash
+security_audit/.audit_key
+security_audit/audit_chain.jsonl
+
+# Claude Code local config
+.claude/settings.local.json

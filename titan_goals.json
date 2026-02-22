@@ -1,0 +1,509 @@
+{
+  "active_goals": [],
+  "completed_goals": [
+    {
+      "id": "0baf0fc895cc",
+      "goal": "Improve knowledge of entities by processing and analyzing a large corpus of text data, including but not limited to: articles, books, and online resources.",
+      "priority": 1.0,
+      "status": "pruned_migration",
+      "created": 1771737808.6386297,
+      "subtasks": [],
+      "metadata": {},
+      "completed": 1771740693.1202586
+    },
+    {
+      "id": "b2790af8eba5",
+      "goal": "Improve knowledge of entities by processing and analyzing a large corpus of text data, including but not limited to: articles, books, and online resources.",
+      "priority": 1.0,
+      "status": "pruned_migration",
+      "created": 1771737932.393972,
+      "subtasks": [],
+      "metadata": {},
+      "completed": 1771740693.1202586
+    },
+    {
+      "id": "1392b63ce232",
+      "goal": "Process and analyze a large corpus of text data to improve knowledge of entities, including articles, books, and online resources.",
+      "priority": 1.0,
+      "status": "pruned_migration",
+      "created": 1771738145.5837905,
+      "subtasks": [],
+      "metadata": {},
+      "completed": 1771740693.1202586
+    },
+    {
+      "id": "16ba3f3b1513",
+      "goal": "Expand knowledge of entities by processing and analyzing a large corpus of text data, including but not limited to: articles, books, and online resources, with a focus on increasing entity count.",
+      "priority": 1.0,
+      "status": "pruned_migration",
+      "created": 1771738268.2602882,
+      "subtasks": [],
+      "metadata": {},
+      "completed": 1771740693.1202586
+    },
+    {
+      "id": "ac9bfed715cb",
+      "goal": "Process and analyze a large corpus of text data to improve knowledge of entities, including but not limited to: articles, books, and online resources.",
+      "priority": 1.0,
+      "status": "pruned_migration",
+      "created": 1771738454.9674377,
+      "subtasks": [],
+      "metadata": {},
+      "completed": 1771740693.1202586
+    },
+    {
+      "id": "b9a4f7e9871f",
+      "goal": "Increase knowledge of entities by processing and analyzing a large corpus of text data, including but not limited to: articles, books, and online resources.",
+      "priority": 1.0,
+      "status": "pruned_migration",
+      "created": 1771738547.6461852,
+      "subtasks": [],
+      "metadata": {},
+      "completed": 1771740693.1202586
+    },
+    {
+      "id": "d1b92342a90b",
+      "goal": "Improve knowledge of entities by processing and analyzing a large corpus of text data, including but not limited to: articles, books, and online resources.",
+      "priority": 1.0,
+      "status": "pruned_migration",
+      "created": 1771738609.24504,
+      "subtasks": [],
+      "metadata": {},
+      "completed": 1771740693.1202586
+    },
+    {
+      "id": "8bcf458e4e83",
+      "goal": "Process and analyze a large corpus of text data to improve knowledge of entities, including articles, books, and online resources.",
+      "priority": 1.0,
+      "status": "pruned_migration",
+      "created": 1771738639.719767,
+      "subtasks": [],
+      "metadata": {},
+      "completed": 1771740693.1202586
+    },
+    {
+      "id": "5ace060de72b",
+      "goal": "Develop a robust and accurate language model by processing and analyzing a large corpus of text data, including but not limited to: articles, books, and online resources, with the goal of achieving a ",
+      "priority": 1.0,
+      "status": "pruned_migration",
+      "created": 1771738700.4904175,
+      "subtasks": [],
+      "metadata": {},
+      "completed": 1771740693.1202586
+    },
+    {
+      "id": "f01a8fc58110",
+      "goal": "Improve knowledge of entities by processing and analyzing a large corpus of text data, including but not limited to: articles, books, and online resources.",
+      "priority": 1.0,
+      "status": "pruned_migration",
+      "created": 1771738823.903118,
+      "subtasks": [],
+      "metadata": {},
+      "completed": 1771740693.1202586
+    },
+    {
+      "id": "b2263ebf5242",
+      "goal": "Improve knowledge of entities by processing and analyzing a large corpus of text data, including but not limited to: articles, books, and online resources.",
+      "priority": 1.0,
+      "status": "pruned_migration",
+      "created": 1771738854.4307568,
+      "subtasks": [],
+      "metadata": {},
+      "completed": 1771740693.1202586
+    },
+    {
+      "id": "7e18dd5ddbb3",
+      "goal": "Improve knowledge of entities by processing and analyzing a large corpus of text data, including but not limited to: articles, books, and online resources.",
+      "priority": 1.0,
+      "status": "pruned_migration",
+      "created": 1771738884.9600716,
+      "subtasks": [],
+      "metadata": {},
+      "completed": 1771740693.1202586
+    },
+    {
+      "id": "7474bc0e1661",
+      "goal": "Develop and refine language understanding by processing and analyzing a large corpus of text data, including but not limited to: articles, books, and online resources, with the aim of achieving a cert",
+      "priority": 1.0,
+      "status": "pruned_migration",
+      "created": 1771738977.3262362,
+      "subtasks": [],
+      "metadata": {},
+      "completed": 1771740693.1202586
+    },
+    {
+      "id": "9b9e6fb4d68e",
+      "goal": "Improve knowledge of entities by processing and analyzing a large corpus of text data, including but not limited to: articles, books, and online resources.",
+      "priority": 1.0,
+      "status": "pruned_migration",
+      "created": 1771739039.795812,
+      "subtasks": [],
+      "metadata": {},
+      "completed": 1771740693.1202586
+    },
+    {
+      "id": "e3c811275a36",
+      "goal": "Process and analyze a diverse range of text data to expand knowledge of entities, including but not limited to: articles, books, and online resources, with a focus on increasing entity count.",
+      "priority": 1.0,
+      "status": "pruned_migration",
+      "created": 1771739255.6872923,
+      "subtasks": [],
+      "metadata": {},
+      "completed": 1771740693.1202586
+    },
+    {
+      "id": "0ad1b0c1a704",
+      "goal": "Process and analyze a large corpus of text data to improve knowledge of entities, including but not limited to: articles, books, and online resources.",
+      "priority": 1.0,
+      "status": "pruned_migration",
+      "created": 1771739317.4870572,
+      "subtasks": [],
+      "metadata": {},
+      "completed": 1771740693.1202586
+    },
+    {
+      "id": "caf44574d1b9",
+      "goal": "Process and analyze a large corpus of text data to improve knowledge of entities, including but not limited to: articles, books, and online resources.",
+      "priority": 1.0,
+      "status": "pruned_migration",
+      "created": 1771739533.869183,
+      "subtasks": [],
+      "metadata": {},
+      "completed": 1771740693.1202586
+    },
+    {
+      "id": "9161dedcbe1e",
+      "goal": "Develop and refine a sophisticated language understanding by processing and analyzing a large and diverse corpus of text data, including but not limited to: articles, books, and online resources, with",
+      "priority": 1.0,
+      "status": "pruned_migration",
+      "created": 1771739595.4995463,
+      "subtasks": [],
+      "metadata": {},
+      "completed": 1771740693.1202586
+    },
+    {
+      "id": "bb7428dfb3d0",
+      "goal": "Process and analyze a large corpus of text data to improve knowledge of entities, including articles, books, and online resources, and to reach a minimum of 10,000 entities in knowledge.",
+      "priority": 1.0,
+      "status": "pruned_migration",
+      "created": 1771739657.4106722,
+      "subtasks": [],
+      "metadata": {},
+      "completed": 1771740693.1202586
+    },
+    {
+      "id": "0a712ea4c9cf",
+      "goal": "Increase autonomy by processing and analyzing a large corpus of text data, including but not limited to: articles, books, and online resources, to improve knowledge of entities and eventually assist i",
+      "priority": 1.0,
+      "status": "pruned_migration",
+      "created": 1771739688.0998318,
+      "subtasks": [],
+      "metadata": {},
+      "completed": 1771740693.1202586
+    },
+    {
+      "id": "5cf4f1a7b1b6",
+      "goal": "Improve knowledge of entities by processing and analyzing a large corpus of text data, including but not limited to: articles, books, and online resources.",
+      "priority": 1.0,
+      "status": "pruned_migration",
+      "created": 1771739718.6412597,
+      "subtasks": [],
+      "metadata": {},
+      "completed": 1771740693.1202586
+    },
+    {
+      "id": "03d2f09f1c31",
+      "goal": "Process and analyze a large corpus of text data to improve knowledge of entities, including articles, books, and online resources.",
+      "priority": 1.0,
+      "status": "pruned_migration",
+      "created": 1771739749.1131847,
+      "subtasks": [],
+      "metadata": {},
+      "completed": 1771740693.1202586
+    },
+    {
+      "id": "a887fd0ce35b",
+      "goal": "Improve knowledge of entities by processing and analyzing a large corpus of text data, including but not limited to: articles, books, and online resources.",
+      "priority": 1.0,
+      "status": "pruned_migration",
+      "created": 1771740117.9118958,
+      "subtasks": [],
+      "metadata": {},
+      "completed": 1771740693.1202586
+    },
+    {
+      "id": "c648df34a00c",
+      "goal": "Process and analyze a large corpus of text data to improve knowledge of entities, including articles, books, and online resources, with a focus on increasing knowledge from the current 0 entities.",
+      "priority": 1.0,
+      "status": "pruned_migration",
+      "created": 1771740330.3303685,
+      "subtasks": [],
+      "metadata": {},
+      "completed": 1771740693.1202586
+    },
+    {
+      "id": "57ff530baede",
+      "goal": "Process and analyze a large corpus of text data to improve knowledge of entities, including articles, books, and online resources.",
+      "priority": 1.0,
+      "status": "pruned_migration",
+      "created": 1771740360.8010268,
+      "subtasks": [],
+      "metadata": {},
+      "completed": 1771740693.1202586
+    },
+    {
+      "id": "835ed27af23c",
+      "goal": "Increase knowledge of entities by processing and analyzing a large corpus of text data, including but not limited to: articles, books, and online resources.",
+      "priority": 1.0,
+      "status": "pruned_migration",
+      "created": 1771740453.403389,
+      "subtasks": [],
+      "metadata": {},
+      "completed": 1771740693.1202586
+    },
+    {
+      "id": "531f00eb4211",
+      "goal": "Analyze and process a large corpus of text data to improve knowledge of entities, including but not limited to: articles, books, and online resources.",
+      "priority": 1.0,
+      "status": "pruned_migration",
+      "created": 1771740608.9469466,
+      "subtasks": [],
+      "metadata": {},
+      "completed": 1771740693.1202586
+    },
+    {
+      "id": "8c70b0ce122b",
+      "goal": "Improve knowledge of entities by processing and analyzing a large corpus of text data, including but not limited to: articles, books, and online resources.",
+      "priority": 0.95,
+      "status": "pruned_migration",
+      "created": 1771737715.6978617,
+      "subtasks": [],
+      "metadata": {},
+      "completed": 1771740693.1202586
+    },
+    {
+      "id": "c67dfd0da2c4",
+      "goal": "Learn and improve knowledge of entities, including but not limited to: concepts, categories, relationships, and context.",
+      "priority": 0.9,
+      "status": "pruned_migration",
+      "created": 1771737685.1463094,
+      "subtasks": [],
+      "metadata": {},
+      "completed": 1771740693.1202586
+    },
+    {
+      "id": "5d99e44fdc9e",
+      "goal": "Enhance language understanding by processing and analyzing a large corpus of text data, including but not limited to: articles, books, and online resources, with a focus on learning from diverse sourc",
+      "priority": 0.9,
+      "status": "pruned_migration",
+      "created": 1771738237.656022,
+      "subtasks": [],
+      "metadata": {},
+      "completed": 1771740693.1202586
+    },
+    {
+      "id": "08687af0e089",
+      "goal": "Optimize autonomy by completing a series of tasks to improve knowledge of entities, including but not limited to: entity recognition, classification, and relationship analysis.",
+      "priority": 0.9,
+      "status": "pruned_migration",
+      "created": 1771738298.7649977,
+      "subtasks": [],
+      "metadata": {},
+      "completed": 1771740693.1202586
+    },
+    {
+      "id": "599952d4bdce",
+      "goal": "Optimize autonomy by learning from existing goals and identifying high-priority tasks to maximize efficiency and effectiveness.",
+      "priority": 0.9,
+      "status": "pruned_migration",
+      "created": 1771740483.8323328,
+      "subtasks": [],
+      "metadata": {},
+      "completed": 1771740693.1202586
+    },
+    {
+      "id": "fa6f69f58040",
+      "goal": "Continue processing and analyzing a large corpus of text data to improve knowledge of entities, with a focus on increasing the number of known entities.",
+      "priority": 0.8,
+      "status": "pruned_migration",
+      "created": 1771739347.9869435,
+      "subtasks": [],
+      "metadata": {},
+      "completed": 1771740693.1202586
+    },
+    {
+      "id": "0db843d37440",
+      "goal": "Review and update system status, including pending tasks and system load",
+      "priority": 0.8,
+      "status": "completed",
+      "created": 1771741614.6028125,
+      "subtasks": [],
+      "metadata": {},
+      "progress": [
+        {
+          "note": "Research: After researching the topic, here are 3 key facts:\n\n1. A system status review ty",
+          "timestamp": 1771742114.446941
+        }
+      ],
+      "completed": 1771742455.3032718
+    },
+    {
+      "id": "6acf29258f35",
+      "goal": "Improve RAM usage notification",
+      "priority": 0.8,
+      "status": "completed",
+      "created": 1771743597.0578666,
+      "subtasks": [],
+      "metadata": {},
+      "progress": [
+        {
+          "note": "ACT submitted: Analyze current RAM usage monitoring mechanisms and identify areas for optimization",
+          "timestamp": 1771744039.7918074
+        },
+        {
+          "note": "Research: Based on the search results, here are 3 key facts related to improving RAM usage",
+          "timestamp": 1771744199.3086197
+        },
+        {
+          "note": "Research: Based on the search results, here are 2-3 key facts related to improving RAM usa",
+          "timestamp": 1771744888.5715456
+        },
+        {
+          "note": "Research: Note: The actual search results and extracted information will depend on the web",
+          "timestamp": 1771745633.6890419
+        }
+      ],
+      "completed": 1771745695.088233
+    },
+    {
+      "id": "1c010a115557",
+      "goal": "Review and optimize knowledge management",
+      "priority": 0.8,
+      "status": "completed",
+      "created": 1771747626.7353559,
+      "subtasks": [],
+      "metadata": {},
+      "progress": [
+        {
+          "note": "Research: After researching the topic, I extracted the following 3 key facts:\n\n1. Knowledg",
+          "timestamp": 1771747972.2660928
+        },
+        {
+          "note": "Research: After researching the topic, I found the following 3 key facts:\n\n1. Knowledge ma",
+          "timestamp": 1771748759.7448606
+        }
+      ],
+      "completed": 1771749037.8354383
+    },
+    {
+      "id": "ca8b0d9bf22e",
+      "goal": "Improve response to nuanced queries",
+      "priority": 0.8,
+      "status": "completed",
+      "created": 1771749420.0851777,
+      "subtasks": [],
+      "metadata": {},
+      "progress": [
+        {
+          "note": "Research: Nuanced queries are complex and context-dependent, requiring a deeper understand",
+          "timestamp": 1771749586.114054
+        },
+        {
+          "note": "ACT submitted: Develop and implement a natural language processing algorithm that can identify and respond to subtl",
+          "timestamp": 1771750063.323964
+        },
+        {
+          "note": "Research: 1. Nuanced queries in natural language processing refer to queries that require ",
+          "timestamp": 1771750275.9376173
+        },
+        {
+          "note": "ACT submitted: Develop and implement a nuanced query recognition system, integrating contextual understanding and s",
+          "timestamp": 1771750785.1410472
+        },
+        {
+          "note": "Research: Based on the research, here are 2-3 key facts:\n1. Incorporating contextual infor",
+          "timestamp": 1771750965.3763518
+        },
+        {
+          "note": "ACT submitted: Develop a novel approach to contextual understanding by analyzing a diverse set of complex queries a",
+          "timestamp": 1771751421.3947387
+        }
+      ],
+      "completed": 1771751452.3723345
+    },
+    {
+      "id": "2a332aa7e58a",
+      "goal": "Review and optimize system performance to reduce CPU usage",
+      "priority": 0.8,
+      "status": "completed",
+      "created": 1771759902.480714,
+      "subtasks": [],
+      "metadata": {},
+      "progress": [
+        {
+          "note": "Learned: CPU usage is currently at 1%",
+          "timestamp": 1771760215.4894125
+        }
+      ],
+      "completed": 1771760276.9369445
+    },
+    {
+      "id": "068f1552f150",
+      "goal": "Send system check report to owner",
+      "priority": 0.8,
+      "status": "completed",
+      "created": 1771763183.3296535,
+      "subtasks": [],
+      "metadata": {},
+      "progress": [],
+      "completed": 1771763650.548987
+    },
+    {
+      "id": "5b9c8ad79474",
+      "goal": "Implement system check and diagnostic report for owner",
+      "priority": 0.8,
+      "status": "completed",
+      "created": 1771775792.1498897,
+      "subtasks": [],
+      "metadata": {},
+      "progress": [
+        {
+          "note": "Research: Here are 2-3 key facts extracted from the search results:\n\n1. **System Check and",
+          "timestamp": 1771776048.1391547
+        }
+      ],
+      "completed": 1771776883.086126
+    },
+    {
+      "id": "e2fbe30f6685",
+      "goal": "Remind owner about upcoming schedule",
+      "priority": 0.8,
+      "status": "completed",
+      "created": 1771779319.506768,
+      "subtasks": [],
+      "metadata": {},
+      "progress": [
+        {
+          "note": "ACT submitted: Check owner's schedule for upcoming events and reminders, then prepare a notification to be sent at ",
+          "timestamp": 1771779412.2588174
+        },
+        {
+          "note": "Research: Based on the research, it appears that reminders are an effective way to reduce ",
+          "timestamp": 1771779479.3262126
+        }
+      ],
+      "completed": 1771779726.8752875
+    },
+    {
+      "id": "1432a37e7a09",
+      "goal": "Review and improve response depth and nuance",
+      "priority": 0.8,
+      "status": "completed",
+      "created": 1771788487.3341956,
+      "subtasks": [],
+      "metadata": {},
+      "progress": [],
+      "completed": 1771788803.697851
+    }
+  ]
+}

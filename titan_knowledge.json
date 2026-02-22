@@ -1,0 +1,2806 @@
+{
+  "entities": {
+    "ent_c83a4d760c0e": {
+      "id": "ent_c83a4d760c0e",
+      "name": "AMD64 Family 25 Model 97 Stepping 2 CPU",
+      "type": "fact",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_8ee19baa9783": {
+      "id": "ent_8ee19baa9783",
+      "name": "24 cores",
+      "type": "fact",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_2bc9266cec49": {
+      "id": "ent_2bc9266cec49",
+      "name": "24 threads",
+      "type": "fact",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_89eda8536678": {
+      "id": "ent_89eda8536678",
+      "name": "31.19 GB of RAM",
+      "type": "fact",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_9e4f38b4386b": {
+      "id": "ent_9e4f38b4386b",
+      "name": "the system",
+      "type": "fact",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_7c19187658a4": {
+      "id": "ent_7c19187658a4",
+      "name": "neural networks",
+      "type": "concept",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_12d144375f32": {
+      "id": "ent_12d144375f32",
+      "name": "a process of learning through experience and feedback",
+      "type": "fact",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_82fc1aa57b1f": {
+      "id": "ent_82fc1aa57b1f",
+      "name": "natural language processing (NLP) tasks",
+      "type": "fact",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_dab2dc80408d": {
+      "id": "ent_dab2dc80408d",
+      "name": "transformer architecture and RNNs",
+      "type": "fact",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_3b2cbf320dba": {
+      "id": "ent_3b2cbf320dba",
+      "name": "their approach to NLP tasks",
+      "type": "fact",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_baaaef6612f5": {
+      "id": "ent_baaaef6612f5",
+      "name": "a process of learning through adjusting connections between nodes",
+      "type": "fact",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_52bb3b8d4b30": {
+      "id": "ent_52bb3b8d4b30",
+      "name": "how a neural network learns",
+      "type": "concept",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_735390e6c87e": {
+      "id": "ent_735390e6c87e",
+      "name": "in 2 sentences",
+      "type": "fact",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_15d89abf5447": {
+      "id": "ent_15d89abf5447",
+      "name": "in simple terms",
+      "type": "fact",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_45029c9e5deb": {
+      "id": "ent_45029c9e5deb",
+      "name": "learning process",
+      "type": "concept",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_8f82826f0f7f": {
+      "id": "ent_8f82826f0f7f",
+      "name": "a type of machine learning model",
+      "type": "concept",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_072b31226b8e": {
+      "id": "ent_072b31226b8e",
+      "name": "used in various applications",
+      "type": "fact",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_5d41402abc4b": {
+      "id": "ent_5d41402abc4b",
+      "name": "hello",
+      "type": "fact",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_ac837ce31a8e": {
+      "id": "ent_ac837ce31a8e",
+      "name": "exists in multiple languages",
+      "type": "fact",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_2b842cb30ffd": {
+      "id": "ent_2b842cb30ffd",
+      "name": "research_finding",
+      "type": "fact",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_23c3886eac91": {
+      "id": "ent_23c3886eac91",
+      "name": "1. AI-powered system administration uses machine learning algorithms to automate routine tasks, such as monitoring system performance, detecting anomalies, and predicting potential issues.\n2. AI can h",
+      "type": "unknown",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_9751efabb68f": {
+      "id": "ent_9751efabb68f",
+      "name": "AI-powered system administration",
+      "type": "fact",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_44605040ac27": {
+      "id": "ent_44605040ac27",
+      "name": "machine learning algorithms",
+      "type": "fact",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_d544e90fb5cd": {
+      "id": "ent_d544e90fb5cd",
+      "name": "routine tasks",
+      "type": "fact",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_9ef4f785b268": {
+      "id": "ent_9ef4f785b268",
+      "name": "Llama",
+      "type": "concept",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_51e9de80af0f": {
+      "id": "ent_51e9de80af0f",
+      "name": "an artificial intelligence model",
+      "type": "concept",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_3ca14c518d1b": {
+      "id": "ent_3ca14c518d1b",
+      "name": "hardware",
+      "type": "fact",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_a21b06e11dc9": {
+      "id": "ent_a21b06e11dc9",
+      "name": "Based on the search results, here are 2-3 key facts about artificial intelligence (AI) and its capabilities:\n\n1. Artificial intelligence (AI) is the capability of computational systems to perform task",
+      "type": "unknown",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_59bc41e89980": {
+      "id": "ent_59bc41e89980",
+      "name": "a system load of 82% used RAM",
+      "type": "fact",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_fe830501cf54": {
+      "id": "ent_fe830501cf54",
+      "name": "82% used RAM",
+      "type": "fact",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_32aefdddec00": {
+      "id": "ent_32aefdddec00",
+      "name": "After researching the topic, here are 3 key facts:\n\n1. A system status review typically involves checking the system's current state, including pending tasks, system load, and any errors or warnings.\n",
+      "type": "unknown",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_4a931512ce65": {
+      "id": "ent_4a931512ce65",
+      "name": "tools",
+      "type": "tool",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_efcba3092fca": {
+      "id": "ent_efcba3092fca",
+      "name": "Large Language Model Meta AI",
+      "type": "concept",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_4c89d2563ebe": {
+      "id": "ent_4c89d2563ebe",
+      "name": "Based on the search results and the extracted webpage content, here are 2-3 key facts about AI assistants' self-description:\n\n1. AI assistants can be designed to create a self-description that is tail",
+      "type": "unknown",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_f47bf0924b07": {
+      "id": "ent_f47bf0924b07",
+      "name": "1. Artificial intelligence is the capability of computational systems to perform tasks typically associated with human intelligence, such as learning, reasoning, problem-solving, perception, and decis",
+      "type": "unknown",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_8f7b21fc5978": {
+      "id": "ent_8f7b21fc5978",
+      "name": "78% RAM usage",
+      "type": "fact",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_1cd2315c0d35": {
+      "id": "ent_1cd2315c0d35",
+      "name": "Based on the search results, here are 3 key facts related to improving RAM usage notification:\n\n1. You can use the `mpstat` command to monitor memory usage over time on Linux.\n2. Other tools, such as ",
+      "type": "unknown",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_ec89b0fffb2c": {
+      "id": "ent_ec89b0fffb2c",
+      "name": "Based on the search results, here are 2-3 key facts related to improving RAM usage notification:\n1. The Windows Memory Manager provides notifications to the system when the available memory is low.\n2.",
+      "type": "unknown",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_7b9e442c827d": {
+      "id": "ent_7b9e442c827d",
+      "name": "32 transformer layers",
+      "type": "fact",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_96a874def655": {
+      "id": "ent_96a874def655",
+      "name": "Note: The actual search results and extracted information will depend on the web search and web fetch tools' output.",
+      "type": "unknown",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_6bb555c9a11a": {
+      "id": "ent_6bb555c9a11a",
+      "name": "32 transformer layers and an 8B parameter network",
+      "type": "fact",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_1f12cd480da3": {
+      "id": "ent_1f12cd480da3",
+      "name": "Based on the search results, the key facts about artificial intelligence capabilities are:\n\n* Learning: AI systems can learn from data and improve their performance over time.\n* Reasoning: AI systems ",
+      "type": "unknown",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_5ec8e3817357": {
+      "id": "ent_5ec8e3817357",
+      "name": "Based on the search results and extracted text, here are 2-3 key facts about the capabilities and limitations of artificial intelligence:\n\n1. Artificial intelligence has limitations, including its ina",
+      "type": "unknown",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_3961ed0f6c7c": {
+      "id": "ent_3961ed0f6c7c",
+      "name": "After researching the topic, I extracted the following 3 key facts:\n\n1. Knowledge management is a systematic approach to identifying, acquiring, organizing, storing, sharing, and utilizing knowledge w",
+      "type": "unknown",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_69be3c7be970": {
+      "id": "ent_69be3c7be970",
+      "name": "After researching the topic, I found the following 3 key facts:\n\n1. Knowledge management (KM) is a systematic approach to identifying, capturing, organizing, storing, retrieving, sharing, and utilizin",
+      "type": "unknown",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_a60b5e7e43ab": {
+      "id": "ent_a60b5e7e43ab",
+      "name": "Nuanced queries are complex and context-dependent, requiring a deeper understanding of the user's intent and the underlying knowledge domain. \nThey often involve multiple subtopics, ambiguity, and unc",
+      "type": "unknown",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_ea718177b087": {
+      "id": "ent_ea718177b087",
+      "name": "1. Nuanced queries in natural language processing refer to queries that require a deeper understanding of the context and nuances of language, such as idioms, sarcasm, and figurative language.\n2. To a",
+      "type": "unknown",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_71bf6778efe9": {
+      "id": "ent_71bf6778efe9",
+      "name": "Based on the research, here are 2-3 key facts:\n1. Incorporating contextual information and using more nuanced language can improve response accuracy.\n2. Contextualized embeddings can be used to better",
+      "type": "unknown",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_5534ce68f38e": {
+      "id": "ent_5534ce68f38e",
+      "name": "The assistant's response to the question \"What t\" was likely a technical explanation of how multiple assistants can work together on a single conversation thread, using thread_id to identify and manag",
+      "type": "unknown",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_1b8ee60a39e5": {
+      "id": "ent_1b8ee60a39e5",
+      "name": "Conversational AI systems like myself use large volumes of data, machine learning, and natural language processing to imitate human interactions, recognizing speech and text inputs. They can understan",
+      "type": "unknown",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_f2a4609f4c7f": {
+      "id": "ent_f2a4609f4c7f",
+      "name": "32 transformer layer architecture",
+      "type": "fact",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_2580be48de33": {
+      "id": "ent_2580be48de33",
+      "name": "Based on the search results and the extracted text, here are 2-3 key facts about the assistant:\n\n1. The assistant is a capable tool that can perform various tasks, such as running errands and doing cl",
+      "type": "unknown",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_ac2137ec7c50": {
+      "id": "ent_ac2137ec7c50",
+      "name": "CPU usage",
+      "type": "fact",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_d27d44b91ea4": {
+      "id": "ent_d27d44b91ea4",
+      "name": "currently at 6%",
+      "type": "fact",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_d4eddb1505fa": {
+      "id": "ent_d4eddb1505fa",
+      "name": "Based on the search results and the extracted text, here are 2-3 key facts about artificial intelligence:\n\n1. Artificial intelligence is the capability of computational systems to perform tasks typica",
+      "type": "unknown",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_68d8bd7b9e61": {
+      "id": "ent_68d8bd7b9e61",
+      "name": "Artificial intelligence is the capability of computational systems to perform tasks typically associated with human intelligence, such as learning, reasoning, problem-solving, perception, and decision",
+      "type": "unknown",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_de97ad800e36": {
+      "id": "ent_de97ad800e36",
+      "name": "a type of computational model",
+      "type": "concept",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_c88a3465dd61": {
+      "id": "ent_c88a3465dd61",
+      "name": "Artificial intelligence assistants use natural language processing, machine learning, and other technologies to provide personalized and context-aware responses. They can learn from user interactions ",
+      "type": "unknown",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_c37cd0e0b095": {
+      "id": "ent_c37cd0e0b095",
+      "name": "currently at 4%",
+      "type": "fact",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_33ed5ec7cc51": {
+      "id": "ent_33ed5ec7cc51",
+      "name": "Artificial intelligence (AI) is a capability of computational systems to perform tasks typically associated with human intelligence, such as learning, problem-solving, and decision-making. There are d",
+      "type": "unknown",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_d146fde2ff9d": {
+      "id": "ent_d146fde2ff9d",
+      "name": "a Radeon RX 7900 XT GPU",
+      "type": "tool",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_73b06eee893c": {
+      "id": "ent_73b06eee893c",
+      "name": "a capability of computational systems",
+      "type": "fact",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_eae4c915f9e2": {
+      "id": "ent_eae4c915f9e2",
+      "name": "1. Artificial intelligence (AI) is the capability of computational systems to perform tasks typically associated with human intelligence, such as learning, reasoning, problem-solving, perception, and ",
+      "type": "unknown",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_b6259779738d": {
+      "id": "ent_b6259779738d",
+      "name": "an AMD Radeon",
+      "type": "tool",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_338b83c9648f": {
+      "id": "ent_338b83c9648f",
+      "name": "* Artificial intelligence (AI) has several capabilities, including machine learning, natural language processing, and computer vision.\n* However, AI also has limitations, such as bias, lack of transpa",
+      "type": "unknown",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_cc5a7f2b662e": {
+      "id": "ent_cc5a7f2b662e",
+      "name": "Based on the extracted information, here are 3 key facts about conversational AI:\n\n1. Conversational AI uses NLP and ML to offer advanced and fluid conversational experiences, capable of interpreting ",
+      "type": "unknown",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_c94753788250": {
+      "id": "ent_c94753788250",
+      "name": "currently at 1%",
+      "type": "fact",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_5ee795f20dcc": {
+      "id": "ent_5ee795f20dcc",
+      "name": "Based on the extracted text content, here are 2-3 key facts about artificial intelligence assistants:\n\n1. Top AI personal assistants for work and home in 2024 include Gemini, Google Assistant, and Ama",
+      "type": "unknown",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_7b9c3c2414a6": {
+      "id": "ent_7b9c3c2414a6",
+      "name": "Conversational AI assistants are designed to simulate human-like conversations, use NLP and machine learning algorithms, and can learn and improve over time.",
+      "type": "unknown",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_9162b8bbdc82": {
+      "id": "ent_9162b8bbdc82",
+      "name": "Based on the search results, here are 2-3 key facts about artificial intelligence capabilities:\n\n1. Artificial intelligence can help automate workflow, cut costs, and improve efficiency in organizatio",
+      "type": "unknown",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_b16fd2ece53a": {
+      "id": "ent_b16fd2ece53a",
+      "name": "1. Artificial intelligence is a field of computer science that focuses on creating intelligent machines that can perform tasks that typically require human intelligence.\n2. There are several types of ",
+      "type": "unknown",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_70aa565aa87e": {
+      "id": "ent_70aa565aa87e",
+      "name": "Based on the search results, here are 3 key facts about artificial intelligence:\n\n1. **Definition**: Artificial intelligence (AI) is the ability of a digital computer or computer-controlled robot to p",
+      "type": "unknown",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_18969351350c": {
+      "id": "ent_18969351350c",
+      "name": "Based on the search results, the key characteristics of artificial intelligence assistants include:\n1. Natural language understanding\n2. Ability to learn from user interactions\n3. Autonomy in performi",
+      "type": "unknown",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_d6d813bdb0a6": {
+      "id": "ent_d6d813bdb0a6",
+      "name": "I'm still waiting for the search results to be processed...",
+      "type": "unknown",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_510bf9286c46": {
+      "id": "ent_510bf9286c46",
+      "name": "neural network",
+      "type": "concept",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_5e7472e30fea": {
+      "id": "ent_5e7472e30fea",
+      "name": "a type of architecture",
+      "type": "concept",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_b171ba855995": {
+      "id": "ent_b171ba855995",
+      "name": "1. Artificial intelligence is a field of research in computer science that focuses on developing and studying methods and software that enable machines to perceive their environment and use learning a",
+      "type": "unknown",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_e799e9f1c7f2": {
+      "id": "ent_e799e9f1c7f2",
+      "name": "a type of machine learning architecture",
+      "type": "concept",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_9e64d1a0a1dd": {
+      "id": "ent_9e64d1a0a1dd",
+      "name": "remarkably low at 5%",
+      "type": "fact",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_ea9b57475401": {
+      "id": "ent_ea9b57475401",
+      "name": "Based on the extracted text content, here are 3 key facts about artificial intelligence:\n\n1.  Artificial intelligence is the capability of computational systems to perform tasks typically associated w",
+      "type": "unknown",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_41f7f4089ae1": {
+      "id": "ent_41f7f4089ae1",
+      "name": "Based on the search results and webpage extracts, here are 2-3 key facts about the conversation between the user and the assistant:\n\n1. The assistant is likely a chatbot, which is a software applicati",
+      "type": "unknown",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_4fa9b2b149b2": {
+      "id": "ent_4fa9b2b149b2",
+      "name": "32 transformer layers and 8B parameters",
+      "type": "fact",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_0381bc319877": {
+      "id": "ent_0381bc319877",
+      "name": "Conversational AI systems have several limitations, including limited domain knowledge, limited common sense, limited ability to reason, and limited understanding of idioms, colloquialisms, sarcasm, a",
+      "type": "unknown",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_12b501b32826": {
+      "id": "ent_12b501b32826",
+      "name": "Conversational AI systems",
+      "type": "fact",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_3991bbd22423": {
+      "id": "ent_3991bbd22423",
+      "name": "several limitations",
+      "type": "fact",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_e1c7eb0c2757": {
+      "id": "ent_e1c7eb0c2757",
+      "name": "Based on the search results, here are 2-3 key facts about artificial intelligence:\n\n1. **Definition**: Artificial intelligence (AI) refers to the development of computer systems that can perform tasks",
+      "type": "unknown",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_156f6bdef412": {
+      "id": "ent_156f6bdef412",
+      "name": "at 4%",
+      "type": "fact",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_0ce1ea2fa946": {
+      "id": "ent_0ce1ea2fa946",
+      "name": "Here are 2-3 key facts about artificial intelligence:\n\n1. Artificial intelligence (AI) is a field of study that focuses on creating intelligent machines that can perform tasks that typically require h",
+      "type": "unknown",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_2af9aa03a50e": {
+      "id": "ent_2af9aa03a50e",
+      "name": "1. Artificial intelligence is a field of research in computer science that focuses on developing and studying methods and software that enable machines to perform tasks typically associated with human",
+      "type": "unknown",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_42a01c5af9f3": {
+      "id": "ent_42a01c5af9f3",
+      "name": "a field of research in computer science",
+      "type": "fact",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_1c25c967b177": {
+      "id": "ent_1c25c967b177",
+      "name": "a series of interconnected nodes",
+      "type": "concept",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_d590c6dcfeb7": {
+      "id": "ent_d590c6dcfeb7",
+      "name": "Conversational AI assistants leverage contextual intelligence and emotional intelligence to engage in nuanced, personalized interactions, and use natural language processing (NLP) and machine learning",
+      "type": "unknown",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_0766e8ffb143": {
+      "id": "ent_0766e8ffb143",
+      "name": "Conversational AI assistants",
+      "type": "fact",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_508cf4107c0b": {
+      "id": "ent_508cf4107c0b",
+      "name": "contextual intelligence",
+      "type": "fact",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_25f061fcdd71": {
+      "id": "ent_25f061fcdd71",
+      "name": "Based on the research, here are 2-3 key facts about the characteristics of artificial intelligence:\n\n1. AI can imitate human intelligence and possibly exceed human capabilities.\n2. AI has unique chara",
+      "type": "unknown",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_dfc5cab37017": {
+      "id": "ent_dfc5cab37017",
+      "name": "Based on the web search results, here are 2-3 key facts about artificial intelligence assistants:\n\n1. Virtual assistants use natural language processing (NLP) to match user input to executable command",
+      "type": "unknown",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_f164fb1c7120": {
+      "id": "ent_f164fb1c7120",
+      "name": "Here are 2-3 key facts extracted from the search results:\n\n1. **System Check and Diagnostic Report**: A system check and diagnostic report is a tool used to identify and troubleshoot issues with a com",
+      "type": "unknown",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_1de93ec6d5b9": {
+      "id": "ent_1de93ec6d5b9",
+      "name": "Artificial intelligence (AI) is a field of research in computer science that develops and studies methods and software that enable machines to perceive their environment and use learning and intellige",
+      "type": "unknown",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_58c3c144ac16": {
+      "id": "ent_58c3c144ac16",
+      "name": "Based on the web search results, here are 3 key facts about the nature and capabilities of artificial intelligence:\n\n1. **Artificial Intelligence (AI) is a subfield of computer science**: AI involves ",
+      "type": "unknown",
+      "properties": {},
+      "created_at": 1771800923.7395449,
+      "updated_at": 1771800923.7395449
+    },
+    "ent_3fb2d9c650a1": {
+      "id": "ent_3fb2d9c650a1",
+      "name": "an AMD Radeon RX 7900 XT",
+      "type": "fact",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_2dd0692ccbad": {
+      "id": "ent_2dd0692ccbad",
+      "name": "artificial intelligence",
+      "type": "concept",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_bbec6d20b980": {
+      "id": "ent_bbec6d20b980",
+      "name": "31.2 GB of RAM",
+      "type": "fact",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_e21c1eaf8305": {
+      "id": "ent_e21c1eaf8305",
+      "name": "Based on the research, it appears that reminders are an effective way to reduce no-shows and improve the overall scheduling experience. Personalized, timely, and relevant reminders can be particularly",
+      "type": "unknown",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_67c445c32139": {
+      "id": "ent_67c445c32139",
+      "name": "THOUGHT: The search results provide information about AI self-description generators, but I need to extract 2-3 key facts about how AI systems like myself describe themselves in a more general sense.\n",
+      "type": "unknown",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_95851ac56463": {
+      "id": "ent_95851ac56463",
+      "name": "1. AI primarily relies on patterns in the training data and may not possess real-world knowledge or common sense reasoning.\n2. AI can lead to inaccurate or irrelevant responses in certain situations d",
+      "type": "unknown",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_c197ee7263f7": {
+      "id": "ent_c197ee7263f7",
+      "name": "CPU load percentage",
+      "type": "fact",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_cdf80b787ce3": {
+      "id": "ent_cdf80b787ce3",
+      "name": "4%",
+      "type": "fact",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_4680188a3ecb": {
+      "id": "ent_4680188a3ecb",
+      "name": "1. Artificial intelligence is the capability of computational systems to perform tasks typically associated with human intelligence.\n2. AI is a field of research in computer science that develops and ",
+      "type": "unknown",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_9f1ef07877f9": {
+      "id": "ent_9f1ef07877f9",
+      "name": "0%",
+      "type": "fact",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_290f7eb96a08": {
+      "id": "ent_290f7eb96a08",
+      "name": "32 transformer layers and 8 billion parameters",
+      "type": "fact",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_d14e6409f60e": {
+      "id": "ent_d14e6409f60e",
+      "name": "Artificial intelligence (AI) assistants like myself have several capabilities and limitations. Some key facts about our capabilities include:\n\n* We can process and analyze large amounts of data quickl",
+      "type": "unknown",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_98bbbf1d137e": {
+      "id": "ent_98bbbf1d137e",
+      "name": "Based on the search results, here are 2-3 key facts about artificial intelligence capabilities:\n\n1. Artificial general intelligence (AGI) refers to a machine's ability to solve a wide variety of probl",
+      "type": "unknown",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_15bc569619ab": {
+      "id": "ent_15bc569619ab",
+      "name": "at 1%",
+      "type": "fact",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_2b4924d02488": {
+      "id": "ent_2b4924d02488",
+      "name": "The assistant's response to incomplete user questions is typically handled through techniques such as predicting and completing user queries, or dealing with uncertainty in conversational AI.",
+      "type": "unknown",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_18ce0cd4b811": {
+      "id": "ent_18ce0cd4b811",
+      "name": "An AI assistant is a software program that uses artificial intelligence to provide information and perform specific tasks. It leverages natural language processing and large language models to underst",
+      "type": "unknown",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_7ac398b744ca": {
+      "id": "ent_7ac398b744ca",
+      "name": "Here are 3 key facts about conversational AI:\n\n1. Conversational AI refers to technologies, such as chatbots or virtual agents, that users can talk to.\n2. Conversational AI can be used to unlock game-",
+      "type": "unknown",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_9638f1623be2": {
+      "id": "ent_9638f1623be2",
+      "name": "RAM usage",
+      "type": "fact",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_3e5145350f8b": {
+      "id": "ent_3e5145350f8b",
+      "name": "at 47%",
+      "type": "fact",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_8481db2f71cb": {
+      "id": "ent_8481db2f71cb",
+      "name": "a concept",
+      "type": "concept",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_6782c8b0f96e": {
+      "id": "ent_6782c8b0f96e",
+      "name": "1. AI assistants are designed to perform tasks such as scheduling, email management, and data analysis.\n2. Some popular AI assistants include Google Assistant, Amazon Alexa, and Microsoft Cortana.\n3. ",
+      "type": "unknown",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_edbbe524e655": {
+      "id": "ent_edbbe524e655",
+      "name": "Here are 2-3 key facts about artificial intelligence and myself:\n\n1. I am a software application that converses through text or speech, using generative artificial intelligence systems to maintain a c",
+      "type": "unknown",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_20898ffec1e2": {
+      "id": "ent_20898ffec1e2",
+      "name": "currently at 2%",
+      "type": "fact",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_e1d9b053ccf1": {
+      "id": "ent_e1d9b053ccf1",
+      "name": "Based on the search results, artificial intelligence refers to the simulation of human intelligence in machines that are programmed to think and learn like humans. It has various types, including narr",
+      "type": "unknown",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_f0d07b197271": {
+      "id": "ent_f0d07b197271",
+      "name": "Sovereign Titan",
+      "type": "concept",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_fe629148c453": {
+      "id": "ent_fe629148c453",
+      "name": "Sovereign OS",
+      "type": "concept",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_4d17ed7017e1": {
+      "id": "ent_4d17ed7017e1",
+      "name": "self-awareness category refusal",
+      "type": "fact",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_0ad9c7cc69b5": {
+      "id": "ent_0ad9c7cc69b5",
+      "name": "30 seconds ago",
+      "type": "fact",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_bcbcbd7a578c": {
+      "id": "ent_bcbcbd7a578c",
+      "name": "<think>\nOkay, I need to provide 2-3 key facts about AI, technology, or system administration. Let me start by focusing on AI advancements. I remember that GPT-4 has been a big deal. Let me confirm its",
+      "type": "unknown",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_0a40e3c91a3a": {
+      "id": "ent_0a40e3c91a3a",
+      "name": "AI",
+      "type": "fact",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_14b2c411f995": {
+      "id": "ent_14b2c411f995",
+      "name": "a form of technology",
+      "type": "fact",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_83ec45960b80": {
+      "id": "ent_83ec45960b80",
+      "name": "technology",
+      "type": "fact",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_cc933c97a069": {
+      "id": "ent_cc933c97a069",
+      "name": "system administration",
+      "type": "fact",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_6fc7a4c01f61": {
+      "id": "ent_6fc7a4c01f61",
+      "name": "advanced capabilities",
+      "type": "fact",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_5b3585289706": {
+      "id": "ent_5b3585289706",
+      "name": "an autonomous AI operating system",
+      "type": "concept",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_3a7ae355cb1b": {
+      "id": "ent_3a7ae355cb1b",
+      "name": "Chrome Browser",
+      "type": "tool",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_f9ef7ead54bf": {
+      "id": "ent_f9ef7ead54bf",
+      "name": "used for automated recursive research",
+      "type": "tool",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_1ec5386d7c0d": {
+      "id": "ent_1ec5386d7c0d",
+      "name": "AI language models",
+      "type": "person",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_c1c82650ef63": {
+      "id": "ent_c1c82650ef63",
+      "name": "**  \n1. **AI Fact:** GPT-4, released by Open",
+      "type": "unknown",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_1518924d90cd": {
+      "id": "ent_1518924d90cd",
+      "name": "[FLEET SIMULATION] No specialist models loaded.\nQuery: Research this topic: Research something useful about AI, technology, or system administration. Searc",
+      "type": "unknown",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_0ed5305f984e": {
+      "id": "ent_0ed5305f984e",
+      "name": "<think>\nOkay, let's tackle this problem. The user wants me to research AI, technology, or system administration, find 2-3 key facts, and present them using the ReAct format. They mentioned using tools",
+      "type": "unknown",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_4524461bda4d": {
+      "id": "ent_4524461bda4d",
+      "name": "Sovereign Titan v100.0.0 OMEGA",
+      "type": "concept",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_3f734ab014c2": {
+      "id": "ent_3f734ab014c2",
+      "name": "a cybernetic AI",
+      "type": "concept",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_cc84fa821011": {
+      "id": "ent_cc84fa821011",
+      "name": "Calculator",
+      "type": "tool",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_a557d9c570b4": {
+      "id": "ent_a557d9c570b4",
+      "name": "now open",
+      "type": "tool",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_986c37480b1f": {
+      "id": "ent_986c37480b1f",
+      "name": "Chrome",
+      "type": "tool",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_a2afdd3bc0d5": {
+      "id": "ent_a2afdd3bc0d5",
+      "name": "a web browser",
+      "type": "concept",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_65232af781ca": {
+      "id": "ent_65232af781ca",
+      "name": "an operating system",
+      "type": "concept",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_8cd267273e23": {
+      "id": "ent_8cd267273e23",
+      "name": "used for visiting websites",
+      "type": "tool",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_30033207f68c": {
+      "id": "ent_30033207f68c",
+      "name": "<think>\nOkay, let's tackle this problem step by step. The user wants me to research AI, technology, or system administration, find 2-3 key facts, and present them using the ReAct format. I need to mak",
+      "type": "unknown",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_d74d99e09b64": {
+      "id": "ent_d74d99e09b64",
+      "name": "Sovereign Titan v100",
+      "type": "concept",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_adb841b0e0dc": {
+      "id": "ent_adb841b0e0dc",
+      "name": "an AI",
+      "type": "concept",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_90de85bedd62": {
+      "id": "ent_90de85bedd62",
+      "name": "Cybernetic AI operating system",
+      "type": "concept",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_1327fbbcf4d1": {
+      "id": "ent_1327fbbcf4d1",
+      "name": "Sovereig",
+      "type": "concept",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_8a1f2fca5bf9": {
+      "id": "ent_8a1f2fca5bf9",
+      "name": "Titan v100",
+      "type": "concept",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_0457bfb99fc5": {
+      "id": "ent_0457bfb99fc5",
+      "name": "1. **AI**: GPT-4, released by OpenAI in March 2023, is the latest in large language models (LLMs), demonstrating advanced natural language understanding and generation, surpassing prior models in task",
+      "type": "unknown",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_ed49cf187cc2": {
+      "id": "ent_ed49cf187cc2",
+      "name": "a cybernetic AI operating system",
+      "type": "concept",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_e358efa489f5": {
+      "id": "ent_e358efa489f5",
+      "name": "t",
+      "type": "concept",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_d9f77162e268": {
+      "id": "ent_d9f77162e268",
+      "name": "<think>\nOkay, let's see. The user wants me to generate a response in the ReAct format based on researching AI, technology, or system administration. They provided an example where the assistant though",
+      "type": "unknown",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_b1526a8d2afa": {
+      "id": "ent_b1526a8d2afa",
+      "name": "an AI operating system",
+      "type": "concept",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_32a9a70d5a15": {
+      "id": "ent_32a9a70d5a15",
+      "name": "<think>\nOkay, let's see. The user wants a response using the ReAct format. They provided example inputs and outputs, including a scenario where the web_search tool is missing a positional argument. My",
+      "type": "unknown",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_46a86bae5bf0": {
+      "id": "ent_46a86bae5bf0",
+      "name": "AI assistant",
+      "type": "concept",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_88447116fdd5": {
+      "id": "ent_88447116fdd5",
+      "name": "programming language",
+      "type": "tool",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_11d35643f265": {
+      "id": "ent_11d35643f265",
+      "name": "AMD Ryzen AI",
+      "type": "concept",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_d83f147fd804": {
+      "id": "ent_d83f147fd804",
+      "name": "operating system",
+      "type": "concept",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_b37180b7af9a": {
+      "id": "ent_b37180b7af9a",
+      "name": "To open Google Chrome: 1. Visit chrome.google.com/download.html. 2. Click \"Download Chrome\". 3. Follow installation prompts. Chrome is developed by Google and supports extensions, sync, and privacy fe",
+      "type": "unknown",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_f549cd73f694": {
+      "id": "ent_f549cd73f694",
+      "name": "assistant",
+      "type": "concept",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_bc46da0ead65": {
+      "id": "ent_bc46da0ead65",
+      "name": "latest AI news",
+      "type": "concept",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_e900e40bc91d": {
+      "id": "ent_e900e40bc91d",
+      "name": "environment",
+      "type": "concept",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_ef65cc4e0f77": {
+      "id": "ent_ef65cc4e0f77",
+      "name": "how to open Google Chrome",
+      "type": "concept",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_79162b02a4ad": {
+      "id": "ent_79162b02a4ad",
+      "name": "Alexis",
+      "type": "person",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_bbd8a1c8b716": {
+      "id": "ent_bbd8a1c8b716",
+      "name": "Jesse",
+      "type": "person",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_9b1363da9503": {
+      "id": "ent_9b1363da9503",
+      "name": "Assistant",
+      "type": "tool",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_357b61bc0449": {
+      "id": "ent_357b61bc0449",
+      "name": "summarize_conversations",
+      "type": "concept",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_ede52a3b7da3": {
+      "id": "ent_ede52a3b7da3",
+      "name": "proactive task",
+      "type": "concept",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_554838a8451a": {
+      "id": "ent_554838a8451a",
+      "name": "chrome",
+      "type": "tool",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_de966216999c": {
+      "id": "ent_de966216999c",
+      "name": "by user",
+      "type": "tool",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_cd226642ef51": {
+      "id": "ent_cd226642ef51",
+      "name": "RAM utilization",
+      "type": "fact",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_5e5999037d37": {
+      "id": "ent_5e5999037d37",
+      "name": "60% used",
+      "type": "fact",
+      "properties": {},
+      "created_at": 1771800923.7410545,
+      "updated_at": 1771800923.7410545
+    },
+    "ent_fb98880eeb5d": {
+      "id": "ent_fb98880eeb5d",
+      "name": "AMD Ryzen 5 3600GHz processor",
+      "type": "concept",
+      "properties": {},
+      "created_at": 1771801028.01199,
+      "updated_at": 1771801028.01199
+    },
+    "ent_158316ec6e4f": {
+      "id": "ent_158316ec6e4f",
+      "name": "32 G",
+      "type": "concept",
+      "properties": {},
+      "created_at": 1771801028.01199,
+      "updated_at": 1771801028.01199
+    },
+    "ent_e20d37a5d7fc": {
+      "id": "ent_e20d37a5d7fc",
+      "name": "Paris",
+      "type": "fact",
+      "properties": {},
+      "created_at": 1771801028.01199,
+      "updated_at": 1771801028.01199
+    },
+    "ent_0309a6c666a7": {
+      "id": "ent_0309a6c666a7",
+      "name": "France",
+      "type": "fact",
+      "properties": {},
+      "created_at": 1771801028.01199,
+      "updated_at": 1771801028.01199
+    },
+    "ent_a08372b70196": {
+      "id": "ent_a08372b70196",
+      "name": "Alex",
+      "type": "self_awareness",
+      "properties": {},
+      "created_at": 1771801028.01199,
+      "updated_at": 1771801028.01199
+    },
+    "ent_d36313685a34": {
+      "id": "ent_d36313685a34",
+      "name": "how to solve the problem",
+      "type": "self_awareness",
+      "properties": {},
+      "created_at": 1771801028.01199,
+      "updated_at": 1771801028.01199
+    }
+  },
+  "relations": {
+    "rel_ent_c83a4d760c0e_has_ent_8ee19baa9783": {
+      "id": "rel_ent_c83a4d760c0e_has_ent_8ee19baa9783",
+      "source": "ent_c83a4d760c0e",
+      "relation": "has",
+      "target": "ent_8ee19baa9783",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_c83a4d760c0e_has_ent_2bc9266cec49": {
+      "id": "rel_ent_c83a4d760c0e_has_ent_2bc9266cec49",
+      "source": "ent_c83a4d760c0e",
+      "relation": "has",
+      "target": "ent_2bc9266cec49",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_89eda8536678_is allocated and recognized by_ent_9e4f38b4386b": {
+      "id": "rel_ent_89eda8536678_is allocated and recognized by_ent_9e4f38b4386b",
+      "source": "ent_89eda8536678",
+      "relation": "is allocated and recognized by",
+      "target": "ent_9e4f38b4386b",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_7c19187658a4_can be explained in simple terms as_ent_12d144375f32": {
+      "id": "rel_ent_7c19187658a4_can be explained in simple terms as_ent_12d144375f32",
+      "source": "ent_7c19187658a4",
+      "relation": "can be explained in simple terms as",
+      "target": "ent_12d144375f32",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_7c19187658a4_are used in_ent_82fc1aa57b1f": {
+      "id": "rel_ent_7c19187658a4_are used in_ent_82fc1aa57b1f",
+      "source": "ent_7c19187658a4",
+      "relation": "are used in",
+      "target": "ent_82fc1aa57b1f",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_dab2dc80408d_differ fundamentally in_ent_3b2cbf320dba": {
+      "id": "rel_ent_dab2dc80408d_differ fundamentally in_ent_3b2cbf320dba",
+      "source": "ent_dab2dc80408d",
+      "relation": "differ fundamentally in",
+      "target": "ent_3b2cbf320dba",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_7c19187658a4_can be explained in simple terms as_ent_baaaef6612f5": {
+      "id": "rel_ent_7c19187658a4_can be explained in simple terms as_ent_baaaef6612f5",
+      "source": "ent_7c19187658a4",
+      "relation": "can be explained in simple terms as",
+      "target": "ent_baaaef6612f5",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_7c19187658a4_explain_ent_52bb3b8d4b30": {
+      "id": "rel_ent_7c19187658a4_explain_ent_52bb3b8d4b30",
+      "source": "ent_7c19187658a4",
+      "relation": "explain",
+      "target": "ent_52bb3b8d4b30",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_7c19187658a4_describe_ent_735390e6c87e": {
+      "id": "rel_ent_7c19187658a4_describe_ent_735390e6c87e",
+      "source": "ent_7c19187658a4",
+      "relation": "describe",
+      "target": "ent_735390e6c87e",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_7c19187658a4_learn_ent_15d89abf5447": {
+      "id": "rel_ent_7c19187658a4_learn_ent_15d89abf5447",
+      "source": "ent_7c19187658a4",
+      "relation": "learn",
+      "target": "ent_15d89abf5447",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_7c19187658a4_explain_ent_15d89abf5447": {
+      "id": "rel_ent_7c19187658a4_explain_ent_15d89abf5447",
+      "source": "ent_7c19187658a4",
+      "relation": "explain",
+      "target": "ent_15d89abf5447",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_7c19187658a4_explain_ent_45029c9e5deb": {
+      "id": "rel_ent_7c19187658a4_explain_ent_45029c9e5deb",
+      "source": "ent_7c19187658a4",
+      "relation": "explain",
+      "target": "ent_45029c9e5deb",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_7c19187658a4_definition_ent_8f82826f0f7f": {
+      "id": "rel_ent_7c19187658a4_definition_ent_8f82826f0f7f",
+      "source": "ent_7c19187658a4",
+      "relation": "definition",
+      "target": "ent_8f82826f0f7f",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_7c19187658a4_example_ent_072b31226b8e": {
+      "id": "rel_ent_7c19187658a4_example_ent_072b31226b8e",
+      "source": "ent_7c19187658a4",
+      "relation": "example",
+      "target": "ent_072b31226b8e",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_5d41402abc4b_translation_ent_ac837ce31a8e": {
+      "id": "rel_ent_5d41402abc4b_translation_ent_ac837ce31a8e",
+      "source": "ent_5d41402abc4b",
+      "relation": "translation",
+      "target": "ent_ac837ce31a8e",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_2b842cb30ffd_discovered_ent_23c3886eac91": {
+      "id": "rel_ent_2b842cb30ffd_discovered_ent_23c3886eac91",
+      "source": "ent_2b842cb30ffd",
+      "relation": "discovered",
+      "target": "ent_23c3886eac91",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_9751efabb68f_uses_ent_44605040ac27": {
+      "id": "rel_ent_9751efabb68f_uses_ent_44605040ac27",
+      "source": "ent_9751efabb68f",
+      "relation": "uses",
+      "target": "ent_44605040ac27",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_9751efabb68f_automates_ent_d544e90fb5cd": {
+      "id": "rel_ent_9751efabb68f_automates_ent_d544e90fb5cd",
+      "source": "ent_9751efabb68f",
+      "relation": "automates",
+      "target": "ent_d544e90fb5cd",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_9ef4f785b268_is_ent_51e9de80af0f": {
+      "id": "rel_ent_9ef4f785b268_is_ent_51e9de80af0f",
+      "source": "ent_9ef4f785b268",
+      "relation": "is",
+      "target": "ent_51e9de80af0f",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_7c19187658a4_are_ent_8f82826f0f7f": {
+      "id": "rel_ent_7c19187658a4_are_ent_8f82826f0f7f",
+      "source": "ent_7c19187658a4",
+      "relation": "are",
+      "target": "ent_8f82826f0f7f",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_9ef4f785b268_does not have_ent_3ca14c518d1b": {
+      "id": "rel_ent_9ef4f785b268_does not have_ent_3ca14c518d1b",
+      "source": "ent_9ef4f785b268",
+      "relation": "does not have",
+      "target": "ent_3ca14c518d1b",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_2b842cb30ffd_discovered_ent_a21b06e11dc9": {
+      "id": "rel_ent_2b842cb30ffd_discovered_ent_a21b06e11dc9",
+      "source": "ent_2b842cb30ffd",
+      "relation": "discovered",
+      "target": "ent_a21b06e11dc9",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_7c19187658a4_is_ent_8f82826f0f7f": {
+      "id": "rel_ent_7c19187658a4_is_ent_8f82826f0f7f",
+      "source": "ent_7c19187658a4",
+      "relation": "is",
+      "target": "ent_8f82826f0f7f",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_9ef4f785b268_has_ent_59bc41e89980": {
+      "id": "rel_ent_9ef4f785b268_has_ent_59bc41e89980",
+      "source": "ent_9ef4f785b268",
+      "relation": "has",
+      "target": "ent_59bc41e89980",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_9ef4f785b268_has_ent_fe830501cf54": {
+      "id": "rel_ent_9ef4f785b268_has_ent_fe830501cf54",
+      "source": "ent_9ef4f785b268",
+      "relation": "has",
+      "target": "ent_fe830501cf54",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_2b842cb30ffd_discovered_ent_32aefdddec00": {
+      "id": "rel_ent_2b842cb30ffd_discovered_ent_32aefdddec00",
+      "source": "ent_2b842cb30ffd",
+      "relation": "discovered",
+      "target": "ent_32aefdddec00",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_9ef4f785b268_has_ent_4a931512ce65": {
+      "id": "rel_ent_9ef4f785b268_has_ent_4a931512ce65",
+      "source": "ent_9ef4f785b268",
+      "relation": "has",
+      "target": "ent_4a931512ce65",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_9ef4f785b268_is known as_ent_efcba3092fca": {
+      "id": "rel_ent_9ef4f785b268_is known as_ent_efcba3092fca",
+      "source": "ent_9ef4f785b268",
+      "relation": "is known as",
+      "target": "ent_efcba3092fca",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_2b842cb30ffd_discovered_ent_4c89d2563ebe": {
+      "id": "rel_ent_2b842cb30ffd_discovered_ent_4c89d2563ebe",
+      "source": "ent_2b842cb30ffd",
+      "relation": "discovered",
+      "target": "ent_4c89d2563ebe",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_9ef4f785b268_stands for_ent_efcba3092fca": {
+      "id": "rel_ent_9ef4f785b268_stands for_ent_efcba3092fca",
+      "source": "ent_9ef4f785b268",
+      "relation": "stands for",
+      "target": "ent_efcba3092fca",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_2b842cb30ffd_discovered_ent_f47bf0924b07": {
+      "id": "rel_ent_2b842cb30ffd_discovered_ent_f47bf0924b07",
+      "source": "ent_2b842cb30ffd",
+      "relation": "discovered",
+      "target": "ent_f47bf0924b07",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_9ef4f785b268_has_ent_8f7b21fc5978": {
+      "id": "rel_ent_9ef4f785b268_has_ent_8f7b21fc5978",
+      "source": "ent_9ef4f785b268",
+      "relation": "has",
+      "target": "ent_8f7b21fc5978",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_2b842cb30ffd_discovered_ent_1cd2315c0d35": {
+      "id": "rel_ent_2b842cb30ffd_discovered_ent_1cd2315c0d35",
+      "source": "ent_2b842cb30ffd",
+      "relation": "discovered",
+      "target": "ent_1cd2315c0d35",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_2b842cb30ffd_discovered_ent_ec89b0fffb2c": {
+      "id": "rel_ent_2b842cb30ffd_discovered_ent_ec89b0fffb2c",
+      "source": "ent_2b842cb30ffd",
+      "relation": "discovered",
+      "target": "ent_ec89b0fffb2c",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_9ef4f785b268_has_ent_7b9e442c827d": {
+      "id": "rel_ent_9ef4f785b268_has_ent_7b9e442c827d",
+      "source": "ent_9ef4f785b268",
+      "relation": "has",
+      "target": "ent_7b9e442c827d",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_2b842cb30ffd_discovered_ent_96a874def655": {
+      "id": "rel_ent_2b842cb30ffd_discovered_ent_96a874def655",
+      "source": "ent_2b842cb30ffd",
+      "relation": "discovered",
+      "target": "ent_96a874def655",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_9ef4f785b268_has_ent_6bb555c9a11a": {
+      "id": "rel_ent_9ef4f785b268_has_ent_6bb555c9a11a",
+      "source": "ent_9ef4f785b268",
+      "relation": "has",
+      "target": "ent_6bb555c9a11a",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_2b842cb30ffd_discovered_ent_1f12cd480da3": {
+      "id": "rel_ent_2b842cb30ffd_discovered_ent_1f12cd480da3",
+      "source": "ent_2b842cb30ffd",
+      "relation": "discovered",
+      "target": "ent_1f12cd480da3",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_2b842cb30ffd_discovered_ent_5ec8e3817357": {
+      "id": "rel_ent_2b842cb30ffd_discovered_ent_5ec8e3817357",
+      "source": "ent_2b842cb30ffd",
+      "relation": "discovered",
+      "target": "ent_5ec8e3817357",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_2b842cb30ffd_discovered_ent_3961ed0f6c7c": {
+      "id": "rel_ent_2b842cb30ffd_discovered_ent_3961ed0f6c7c",
+      "source": "ent_2b842cb30ffd",
+      "relation": "discovered",
+      "target": "ent_3961ed0f6c7c",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_2b842cb30ffd_discovered_ent_69be3c7be970": {
+      "id": "rel_ent_2b842cb30ffd_discovered_ent_69be3c7be970",
+      "source": "ent_2b842cb30ffd",
+      "relation": "discovered",
+      "target": "ent_69be3c7be970",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_2b842cb30ffd_discovered_ent_a60b5e7e43ab": {
+      "id": "rel_ent_2b842cb30ffd_discovered_ent_a60b5e7e43ab",
+      "source": "ent_2b842cb30ffd",
+      "relation": "discovered",
+      "target": "ent_a60b5e7e43ab",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_2b842cb30ffd_discovered_ent_ea718177b087": {
+      "id": "rel_ent_2b842cb30ffd_discovered_ent_ea718177b087",
+      "source": "ent_2b842cb30ffd",
+      "relation": "discovered",
+      "target": "ent_ea718177b087",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_2b842cb30ffd_discovered_ent_71bf6778efe9": {
+      "id": "rel_ent_2b842cb30ffd_discovered_ent_71bf6778efe9",
+      "source": "ent_2b842cb30ffd",
+      "relation": "discovered",
+      "target": "ent_71bf6778efe9",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_2b842cb30ffd_discovered_ent_5534ce68f38e": {
+      "id": "rel_ent_2b842cb30ffd_discovered_ent_5534ce68f38e",
+      "source": "ent_2b842cb30ffd",
+      "relation": "discovered",
+      "target": "ent_5534ce68f38e",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_2b842cb30ffd_discovered_ent_1b8ee60a39e5": {
+      "id": "rel_ent_2b842cb30ffd_discovered_ent_1b8ee60a39e5",
+      "source": "ent_2b842cb30ffd",
+      "relation": "discovered",
+      "target": "ent_1b8ee60a39e5",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_9ef4f785b268_has_ent_f2a4609f4c7f": {
+      "id": "rel_ent_9ef4f785b268_has_ent_f2a4609f4c7f",
+      "source": "ent_9ef4f785b268",
+      "relation": "has",
+      "target": "ent_f2a4609f4c7f",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_2b842cb30ffd_discovered_ent_2580be48de33": {
+      "id": "rel_ent_2b842cb30ffd_discovered_ent_2580be48de33",
+      "source": "ent_2b842cb30ffd",
+      "relation": "discovered",
+      "target": "ent_2580be48de33",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_ac2137ec7c50_is_ent_d27d44b91ea4": {
+      "id": "rel_ent_ac2137ec7c50_is_ent_d27d44b91ea4",
+      "source": "ent_ac2137ec7c50",
+      "relation": "is",
+      "target": "ent_d27d44b91ea4",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_2b842cb30ffd_discovered_ent_d4eddb1505fa": {
+      "id": "rel_ent_2b842cb30ffd_discovered_ent_d4eddb1505fa",
+      "source": "ent_2b842cb30ffd",
+      "relation": "discovered",
+      "target": "ent_d4eddb1505fa",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_2b842cb30ffd_discovered_ent_68d8bd7b9e61": {
+      "id": "rel_ent_2b842cb30ffd_discovered_ent_68d8bd7b9e61",
+      "source": "ent_2b842cb30ffd",
+      "relation": "discovered",
+      "target": "ent_68d8bd7b9e61",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_7c19187658a4_is_ent_de97ad800e36": {
+      "id": "rel_ent_7c19187658a4_is_ent_de97ad800e36",
+      "source": "ent_7c19187658a4",
+      "relation": "is",
+      "target": "ent_de97ad800e36",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_2b842cb30ffd_discovered_ent_c88a3465dd61": {
+      "id": "rel_ent_2b842cb30ffd_discovered_ent_c88a3465dd61",
+      "source": "ent_2b842cb30ffd",
+      "relation": "discovered",
+      "target": "ent_c88a3465dd61",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_ac2137ec7c50_is_ent_c37cd0e0b095": {
+      "id": "rel_ent_ac2137ec7c50_is_ent_c37cd0e0b095",
+      "source": "ent_ac2137ec7c50",
+      "relation": "is",
+      "target": "ent_c37cd0e0b095",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_2b842cb30ffd_discovered_ent_33ed5ec7cc51": {
+      "id": "rel_ent_2b842cb30ffd_discovered_ent_33ed5ec7cc51",
+      "source": "ent_2b842cb30ffd",
+      "relation": "discovered",
+      "target": "ent_33ed5ec7cc51",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_9ef4f785b268_runs on_ent_d146fde2ff9d": {
+      "id": "rel_ent_9ef4f785b268_runs on_ent_d146fde2ff9d",
+      "source": "ent_9ef4f785b268",
+      "relation": "runs on",
+      "target": "ent_d146fde2ff9d",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_7c19187658a4_is_ent_73b06eee893c": {
+      "id": "rel_ent_7c19187658a4_is_ent_73b06eee893c",
+      "source": "ent_7c19187658a4",
+      "relation": "is",
+      "target": "ent_73b06eee893c",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_2b842cb30ffd_discovered_ent_eae4c915f9e2": {
+      "id": "rel_ent_2b842cb30ffd_discovered_ent_eae4c915f9e2",
+      "source": "ent_2b842cb30ffd",
+      "relation": "discovered",
+      "target": "ent_eae4c915f9e2",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_9ef4f785b268_runs on_ent_b6259779738d": {
+      "id": "rel_ent_9ef4f785b268_runs on_ent_b6259779738d",
+      "source": "ent_9ef4f785b268",
+      "relation": "runs on",
+      "target": "ent_b6259779738d",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_2b842cb30ffd_discovered_ent_338b83c9648f": {
+      "id": "rel_ent_2b842cb30ffd_discovered_ent_338b83c9648f",
+      "source": "ent_2b842cb30ffd",
+      "relation": "discovered",
+      "target": "ent_338b83c9648f",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_2b842cb30ffd_discovered_ent_cc5a7f2b662e": {
+      "id": "rel_ent_2b842cb30ffd_discovered_ent_cc5a7f2b662e",
+      "source": "ent_2b842cb30ffd",
+      "relation": "discovered",
+      "target": "ent_cc5a7f2b662e",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_ac2137ec7c50_is_ent_c94753788250": {
+      "id": "rel_ent_ac2137ec7c50_is_ent_c94753788250",
+      "source": "ent_ac2137ec7c50",
+      "relation": "is",
+      "target": "ent_c94753788250",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_2b842cb30ffd_discovered_ent_5ee795f20dcc": {
+      "id": "rel_ent_2b842cb30ffd_discovered_ent_5ee795f20dcc",
+      "source": "ent_2b842cb30ffd",
+      "relation": "discovered",
+      "target": "ent_5ee795f20dcc",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_2b842cb30ffd_discovered_ent_7b9c3c2414a6": {
+      "id": "rel_ent_2b842cb30ffd_discovered_ent_7b9c3c2414a6",
+      "source": "ent_2b842cb30ffd",
+      "relation": "discovered",
+      "target": "ent_7b9c3c2414a6",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_2b842cb30ffd_discovered_ent_9162b8bbdc82": {
+      "id": "rel_ent_2b842cb30ffd_discovered_ent_9162b8bbdc82",
+      "source": "ent_2b842cb30ffd",
+      "relation": "discovered",
+      "target": "ent_9162b8bbdc82",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_2b842cb30ffd_discovered_ent_b16fd2ece53a": {
+      "id": "rel_ent_2b842cb30ffd_discovered_ent_b16fd2ece53a",
+      "source": "ent_2b842cb30ffd",
+      "relation": "discovered",
+      "target": "ent_b16fd2ece53a",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_2b842cb30ffd_discovered_ent_70aa565aa87e": {
+      "id": "rel_ent_2b842cb30ffd_discovered_ent_70aa565aa87e",
+      "source": "ent_2b842cb30ffd",
+      "relation": "discovered",
+      "target": "ent_70aa565aa87e",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_2b842cb30ffd_discovered_ent_18969351350c": {
+      "id": "rel_ent_2b842cb30ffd_discovered_ent_18969351350c",
+      "source": "ent_2b842cb30ffd",
+      "relation": "discovered",
+      "target": "ent_18969351350c",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_2b842cb30ffd_discovered_ent_d6d813bdb0a6": {
+      "id": "rel_ent_2b842cb30ffd_discovered_ent_d6d813bdb0a6",
+      "source": "ent_2b842cb30ffd",
+      "relation": "discovered",
+      "target": "ent_d6d813bdb0a6",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_510bf9286c46_is_ent_5e7472e30fea": {
+      "id": "rel_ent_510bf9286c46_is_ent_5e7472e30fea",
+      "source": "ent_510bf9286c46",
+      "relation": "is",
+      "target": "ent_5e7472e30fea",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_2b842cb30ffd_discovered_ent_b171ba855995": {
+      "id": "rel_ent_2b842cb30ffd_discovered_ent_b171ba855995",
+      "source": "ent_2b842cb30ffd",
+      "relation": "discovered",
+      "target": "ent_b171ba855995",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_7c19187658a4_are_ent_e799e9f1c7f2": {
+      "id": "rel_ent_7c19187658a4_are_ent_e799e9f1c7f2",
+      "source": "ent_7c19187658a4",
+      "relation": "are",
+      "target": "ent_e799e9f1c7f2",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_ac2137ec7c50_is_ent_9e64d1a0a1dd": {
+      "id": "rel_ent_ac2137ec7c50_is_ent_9e64d1a0a1dd",
+      "source": "ent_ac2137ec7c50",
+      "relation": "is",
+      "target": "ent_9e64d1a0a1dd",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_2b842cb30ffd_discovered_ent_ea9b57475401": {
+      "id": "rel_ent_2b842cb30ffd_discovered_ent_ea9b57475401",
+      "source": "ent_2b842cb30ffd",
+      "relation": "discovered",
+      "target": "ent_ea9b57475401",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_2b842cb30ffd_discovered_ent_41f7f4089ae1": {
+      "id": "rel_ent_2b842cb30ffd_discovered_ent_41f7f4089ae1",
+      "source": "ent_2b842cb30ffd",
+      "relation": "discovered",
+      "target": "ent_41f7f4089ae1",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_9ef4f785b268_has_ent_4fa9b2b149b2": {
+      "id": "rel_ent_9ef4f785b268_has_ent_4fa9b2b149b2",
+      "source": "ent_9ef4f785b268",
+      "relation": "has",
+      "target": "ent_4fa9b2b149b2",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_2b842cb30ffd_discovered_ent_0381bc319877": {
+      "id": "rel_ent_2b842cb30ffd_discovered_ent_0381bc319877",
+      "source": "ent_2b842cb30ffd",
+      "relation": "discovered",
+      "target": "ent_0381bc319877",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_12b501b32826_have_ent_3991bbd22423": {
+      "id": "rel_ent_12b501b32826_have_ent_3991bbd22423",
+      "source": "ent_12b501b32826",
+      "relation": "have",
+      "target": "ent_3991bbd22423",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_2b842cb30ffd_discovered_ent_e1c7eb0c2757": {
+      "id": "rel_ent_2b842cb30ffd_discovered_ent_e1c7eb0c2757",
+      "source": "ent_2b842cb30ffd",
+      "relation": "discovered",
+      "target": "ent_e1c7eb0c2757",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_ac2137ec7c50_is_ent_156f6bdef412": {
+      "id": "rel_ent_ac2137ec7c50_is_ent_156f6bdef412",
+      "source": "ent_ac2137ec7c50",
+      "relation": "is",
+      "target": "ent_156f6bdef412",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_2b842cb30ffd_discovered_ent_0ce1ea2fa946": {
+      "id": "rel_ent_2b842cb30ffd_discovered_ent_0ce1ea2fa946",
+      "source": "ent_2b842cb30ffd",
+      "relation": "discovered",
+      "target": "ent_0ce1ea2fa946",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_2b842cb30ffd_discovered_ent_2af9aa03a50e": {
+      "id": "rel_ent_2b842cb30ffd_discovered_ent_2af9aa03a50e",
+      "source": "ent_2b842cb30ffd",
+      "relation": "discovered",
+      "target": "ent_2af9aa03a50e",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_7c19187658a4_is_ent_42a01c5af9f3": {
+      "id": "rel_ent_7c19187658a4_is_ent_42a01c5af9f3",
+      "source": "ent_7c19187658a4",
+      "relation": "is",
+      "target": "ent_42a01c5af9f3",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_7c19187658a4_consist of_ent_7b9e442c827d": {
+      "id": "rel_ent_7c19187658a4_consist of_ent_7b9e442c827d",
+      "source": "ent_7c19187658a4",
+      "relation": "consist of",
+      "target": "ent_7b9e442c827d",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_7c19187658a4_are like_ent_1c25c967b177": {
+      "id": "rel_ent_7c19187658a4_are like_ent_1c25c967b177",
+      "source": "ent_7c19187658a4",
+      "relation": "are like",
+      "target": "ent_1c25c967b177",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_2b842cb30ffd_discovered_ent_d590c6dcfeb7": {
+      "id": "rel_ent_2b842cb30ffd_discovered_ent_d590c6dcfeb7",
+      "source": "ent_2b842cb30ffd",
+      "relation": "discovered",
+      "target": "ent_d590c6dcfeb7",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_0766e8ffb143_leverage_ent_508cf4107c0b": {
+      "id": "rel_ent_0766e8ffb143_leverage_ent_508cf4107c0b",
+      "source": "ent_0766e8ffb143",
+      "relation": "leverage",
+      "target": "ent_508cf4107c0b",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_2b842cb30ffd_discovered_ent_25f061fcdd71": {
+      "id": "rel_ent_2b842cb30ffd_discovered_ent_25f061fcdd71",
+      "source": "ent_2b842cb30ffd",
+      "relation": "discovered",
+      "target": "ent_25f061fcdd71",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_2b842cb30ffd_discovered_ent_dfc5cab37017": {
+      "id": "rel_ent_2b842cb30ffd_discovered_ent_dfc5cab37017",
+      "source": "ent_2b842cb30ffd",
+      "relation": "discovered",
+      "target": "ent_dfc5cab37017",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_2b842cb30ffd_discovered_ent_f164fb1c7120": {
+      "id": "rel_ent_2b842cb30ffd_discovered_ent_f164fb1c7120",
+      "source": "ent_2b842cb30ffd",
+      "relation": "discovered",
+      "target": "ent_f164fb1c7120",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_9ef4f785b268_is_ent_efcba3092fca": {
+      "id": "rel_ent_9ef4f785b268_is_ent_efcba3092fca",
+      "source": "ent_9ef4f785b268",
+      "relation": "is",
+      "target": "ent_efcba3092fca",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_2b842cb30ffd_discovered_ent_1de93ec6d5b9": {
+      "id": "rel_ent_2b842cb30ffd_discovered_ent_1de93ec6d5b9",
+      "source": "ent_2b842cb30ffd",
+      "relation": "discovered",
+      "target": "ent_1de93ec6d5b9",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_7c19187658a4_comprise_ent_7b9e442c827d": {
+      "id": "rel_ent_7c19187658a4_comprise_ent_7b9e442c827d",
+      "source": "ent_7c19187658a4",
+      "relation": "comprise",
+      "target": "ent_7b9e442c827d",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_7c19187658a4_are_ent_42a01c5af9f3": {
+      "id": "rel_ent_7c19187658a4_are_ent_42a01c5af9f3",
+      "source": "ent_7c19187658a4",
+      "relation": "are",
+      "target": "ent_42a01c5af9f3",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_2b842cb30ffd_discovered_ent_58c3c144ac16": {
+      "id": "rel_ent_2b842cb30ffd_discovered_ent_58c3c144ac16",
+      "source": "ent_2b842cb30ffd",
+      "relation": "discovered",
+      "target": "ent_58c3c144ac16",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_9ef4f785b268_runs on_ent_3fb2d9c650a1": {
+      "id": "rel_ent_9ef4f785b268_runs on_ent_3fb2d9c650a1",
+      "source": "ent_9ef4f785b268",
+      "relation": "runs on",
+      "target": "ent_3fb2d9c650a1",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_7c19187658a4_is a type of_ent_2dd0692ccbad": {
+      "id": "rel_ent_7c19187658a4_is a type of_ent_2dd0692ccbad",
+      "source": "ent_7c19187658a4",
+      "relation": "is a type of",
+      "target": "ent_2dd0692ccbad",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_9ef4f785b268_is an artificial intelligence model_ent_efcba3092fca": {
+      "id": "rel_ent_9ef4f785b268_is an artificial intelligence model_ent_efcba3092fca",
+      "source": "ent_9ef4f785b268",
+      "relation": "is an artificial intelligence model",
+      "target": "ent_efcba3092fca",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_9ef4f785b268_has_ent_bbec6d20b980": {
+      "id": "rel_ent_9ef4f785b268_has_ent_bbec6d20b980",
+      "source": "ent_9ef4f785b268",
+      "relation": "has",
+      "target": "ent_bbec6d20b980",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_2b842cb30ffd_discovered_ent_e21c1eaf8305": {
+      "id": "rel_ent_2b842cb30ffd_discovered_ent_e21c1eaf8305",
+      "source": "ent_2b842cb30ffd",
+      "relation": "discovered",
+      "target": "ent_e21c1eaf8305",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_2b842cb30ffd_discovered_ent_67c445c32139": {
+      "id": "rel_ent_2b842cb30ffd_discovered_ent_67c445c32139",
+      "source": "ent_2b842cb30ffd",
+      "relation": "discovered",
+      "target": "ent_67c445c32139",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_2b842cb30ffd_discovered_ent_95851ac56463": {
+      "id": "rel_ent_2b842cb30ffd_discovered_ent_95851ac56463",
+      "source": "ent_2b842cb30ffd",
+      "relation": "discovered",
+      "target": "ent_95851ac56463",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_c197ee7263f7_is_ent_cdf80b787ce3": {
+      "id": "rel_ent_c197ee7263f7_is_ent_cdf80b787ce3",
+      "source": "ent_c197ee7263f7",
+      "relation": "is",
+      "target": "ent_cdf80b787ce3",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_2b842cb30ffd_discovered_ent_4680188a3ecb": {
+      "id": "rel_ent_2b842cb30ffd_discovered_ent_4680188a3ecb",
+      "source": "ent_2b842cb30ffd",
+      "relation": "discovered",
+      "target": "ent_4680188a3ecb",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_c197ee7263f7_is_ent_9f1ef07877f9": {
+      "id": "rel_ent_c197ee7263f7_is_ent_9f1ef07877f9",
+      "source": "ent_c197ee7263f7",
+      "relation": "is",
+      "target": "ent_9f1ef07877f9",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_9ef4f785b268_has_ent_290f7eb96a08": {
+      "id": "rel_ent_9ef4f785b268_has_ent_290f7eb96a08",
+      "source": "ent_9ef4f785b268",
+      "relation": "has",
+      "target": "ent_290f7eb96a08",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_2b842cb30ffd_discovered_ent_d14e6409f60e": {
+      "id": "rel_ent_2b842cb30ffd_discovered_ent_d14e6409f60e",
+      "source": "ent_2b842cb30ffd",
+      "relation": "discovered",
+      "target": "ent_d14e6409f60e",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_2b842cb30ffd_discovered_ent_98bbbf1d137e": {
+      "id": "rel_ent_2b842cb30ffd_discovered_ent_98bbbf1d137e",
+      "source": "ent_2b842cb30ffd",
+      "relation": "discovered",
+      "target": "ent_98bbbf1d137e",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_ac2137ec7c50_is_ent_15bc569619ab": {
+      "id": "rel_ent_ac2137ec7c50_is_ent_15bc569619ab",
+      "source": "ent_ac2137ec7c50",
+      "relation": "is",
+      "target": "ent_15bc569619ab",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_2b842cb30ffd_discovered_ent_2b4924d02488": {
+      "id": "rel_ent_2b842cb30ffd_discovered_ent_2b4924d02488",
+      "source": "ent_2b842cb30ffd",
+      "relation": "discovered",
+      "target": "ent_2b4924d02488",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_2b842cb30ffd_discovered_ent_18ce0cd4b811": {
+      "id": "rel_ent_2b842cb30ffd_discovered_ent_18ce0cd4b811",
+      "source": "ent_2b842cb30ffd",
+      "relation": "discovered",
+      "target": "ent_18ce0cd4b811",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_2b842cb30ffd_discovered_ent_7ac398b744ca": {
+      "id": "rel_ent_2b842cb30ffd_discovered_ent_7ac398b744ca",
+      "source": "ent_2b842cb30ffd",
+      "relation": "discovered",
+      "target": "ent_7ac398b744ca",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_9638f1623be2_is_ent_3e5145350f8b": {
+      "id": "rel_ent_9638f1623be2_is_ent_3e5145350f8b",
+      "source": "ent_9638f1623be2",
+      "relation": "is",
+      "target": "ent_3e5145350f8b",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_7c19187658a4_is_ent_8481db2f71cb": {
+      "id": "rel_ent_7c19187658a4_is_ent_8481db2f71cb",
+      "source": "ent_7c19187658a4",
+      "relation": "is",
+      "target": "ent_8481db2f71cb",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_2b842cb30ffd_discovered_ent_6782c8b0f96e": {
+      "id": "rel_ent_2b842cb30ffd_discovered_ent_6782c8b0f96e",
+      "source": "ent_2b842cb30ffd",
+      "relation": "discovered",
+      "target": "ent_6782c8b0f96e",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_2b842cb30ffd_discovered_ent_edbbe524e655": {
+      "id": "rel_ent_2b842cb30ffd_discovered_ent_edbbe524e655",
+      "source": "ent_2b842cb30ffd",
+      "relation": "discovered",
+      "target": "ent_edbbe524e655",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_ac2137ec7c50_is_ent_20898ffec1e2": {
+      "id": "rel_ent_ac2137ec7c50_is_ent_20898ffec1e2",
+      "source": "ent_ac2137ec7c50",
+      "relation": "is",
+      "target": "ent_20898ffec1e2",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_2b842cb30ffd_discovered_ent_e1d9b053ccf1": {
+      "id": "rel_ent_2b842cb30ffd_discovered_ent_e1d9b053ccf1",
+      "source": "ent_2b842cb30ffd",
+      "relation": "discovered",
+      "target": "ent_e1d9b053ccf1",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_f0d07b197271_is an autonomous AI OS_ent_fe629148c453": {
+      "id": "rel_ent_f0d07b197271_is an autonomous AI OS_ent_fe629148c453",
+      "source": "ent_f0d07b197271",
+      "relation": "is an autonomous AI OS",
+      "target": "ent_fe629148c453",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_f0d07b197271_has self-awareness_ent_4d17ed7017e1": {
+      "id": "rel_ent_f0d07b197271_has self-awareness_ent_4d17ed7017e1",
+      "source": "ent_f0d07b197271",
+      "relation": "has self-awareness",
+      "target": "ent_4d17ed7017e1",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_f0d07b197271_was booted up recently_ent_0ad9c7cc69b5": {
+      "id": "rel_ent_f0d07b197271_was booted up recently_ent_0ad9c7cc69b5",
+      "source": "ent_f0d07b197271",
+      "relation": "was booted up recently",
+      "target": "ent_0ad9c7cc69b5",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_2b842cb30ffd_discovered_ent_bcbcbd7a578c": {
+      "id": "rel_ent_2b842cb30ffd_discovered_ent_bcbcbd7a578c",
+      "source": "ent_2b842cb30ffd",
+      "relation": "discovered",
+      "target": "ent_bcbcbd7a578c",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_0a40e3c91a3a_is_ent_14b2c411f995": {
+      "id": "rel_ent_0a40e3c91a3a_is_ent_14b2c411f995",
+      "source": "ent_0a40e3c91a3a",
+      "relation": "is",
+      "target": "ent_14b2c411f995",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_83ec45960b80_encompasses_ent_cc933c97a069": {
+      "id": "rel_ent_83ec45960b80_encompasses_ent_cc933c97a069",
+      "source": "ent_83ec45960b80",
+      "relation": "encompasses",
+      "target": "ent_cc933c97a069",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_0a40e3c91a3a_has_ent_6fc7a4c01f61": {
+      "id": "rel_ent_0a40e3c91a3a_has_ent_6fc7a4c01f61",
+      "source": "ent_0a40e3c91a3a",
+      "relation": "has",
+      "target": "ent_6fc7a4c01f61",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_f0d07b197271_is an_ent_5b3585289706": {
+      "id": "rel_ent_f0d07b197271_is an_ent_5b3585289706",
+      "source": "ent_f0d07b197271",
+      "relation": "is an",
+      "target": "ent_5b3585289706",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_3a7ae355cb1b_can be opened_ent_f9ef7ead54bf": {
+      "id": "rel_ent_3a7ae355cb1b_can be opened_ent_f9ef7ead54bf",
+      "source": "ent_3a7ae355cb1b",
+      "relation": "can be opened",
+      "target": "ent_f9ef7ead54bf",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_1ec5386d7c0d_type as_ent_f0d07b197271": {
+      "id": "rel_ent_1ec5386d7c0d_type as_ent_f0d07b197271",
+      "source": "ent_1ec5386d7c0d",
+      "relation": "type as",
+      "target": "ent_f0d07b197271",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_2b842cb30ffd_discovered_ent_c1c82650ef63": {
+      "id": "rel_ent_2b842cb30ffd_discovered_ent_c1c82650ef63",
+      "source": "ent_2b842cb30ffd",
+      "relation": "discovered",
+      "target": "ent_c1c82650ef63",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_2b842cb30ffd_discovered_ent_1518924d90cd": {
+      "id": "rel_ent_2b842cb30ffd_discovered_ent_1518924d90cd",
+      "source": "ent_2b842cb30ffd",
+      "relation": "discovered",
+      "target": "ent_1518924d90cd",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_2b842cb30ffd_discovered_ent_0ed5305f984e": {
+      "id": "rel_ent_2b842cb30ffd_discovered_ent_0ed5305f984e",
+      "source": "ent_2b842cb30ffd",
+      "relation": "discovered",
+      "target": "ent_0ed5305f984e",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_4524461bda4d_is_ent_3f734ab014c2": {
+      "id": "rel_ent_4524461bda4d_is_ent_3f734ab014c2",
+      "source": "ent_4524461bda4d",
+      "relation": "is",
+      "target": "ent_3f734ab014c2",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_cc84fa821011_is_ent_a557d9c570b4": {
+      "id": "rel_ent_cc84fa821011_is_ent_a557d9c570b4",
+      "source": "ent_cc84fa821011",
+      "relation": "is",
+      "target": "ent_a557d9c570b4",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_986c37480b1f_is_ent_a2afdd3bc0d5": {
+      "id": "rel_ent_986c37480b1f_is_ent_a2afdd3bc0d5",
+      "source": "ent_986c37480b1f",
+      "relation": "is",
+      "target": "ent_a2afdd3bc0d5",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_f0d07b197271_is_ent_65232af781ca": {
+      "id": "rel_ent_f0d07b197271_is_ent_65232af781ca",
+      "source": "ent_f0d07b197271",
+      "relation": "is",
+      "target": "ent_65232af781ca",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_986c37480b1f_is_ent_8cd267273e23": {
+      "id": "rel_ent_986c37480b1f_is_ent_8cd267273e23",
+      "source": "ent_986c37480b1f",
+      "relation": "is",
+      "target": "ent_8cd267273e23",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_2b842cb30ffd_discovered_ent_30033207f68c": {
+      "id": "rel_ent_2b842cb30ffd_discovered_ent_30033207f68c",
+      "source": "ent_2b842cb30ffd",
+      "relation": "discovered",
+      "target": "ent_30033207f68c",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_d74d99e09b64_is_ent_adb841b0e0dc": {
+      "id": "rel_ent_d74d99e09b64_is_ent_adb841b0e0dc",
+      "source": "ent_d74d99e09b64",
+      "relation": "is",
+      "target": "ent_adb841b0e0dc",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_d74d99e09b64_operating on_ent_90de85bedd62": {
+      "id": "rel_ent_d74d99e09b64_operating on_ent_90de85bedd62",
+      "source": "ent_d74d99e09b64",
+      "relation": "operating on",
+      "target": "ent_90de85bedd62",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_1327fbbcf4d1_is_ent_8a1f2fca5bf9": {
+      "id": "rel_ent_1327fbbcf4d1_is_ent_8a1f2fca5bf9",
+      "source": "ent_1327fbbcf4d1",
+      "relation": "is",
+      "target": "ent_8a1f2fca5bf9",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_d74d99e09b64_is_ent_3f734ab014c2": {
+      "id": "rel_ent_d74d99e09b64_is_ent_3f734ab014c2",
+      "source": "ent_d74d99e09b64",
+      "relation": "is",
+      "target": "ent_3f734ab014c2",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_2b842cb30ffd_discovered_ent_0457bfb99fc5": {
+      "id": "rel_ent_2b842cb30ffd_discovered_ent_0457bfb99fc5",
+      "source": "ent_2b842cb30ffd",
+      "relation": "discovered",
+      "target": "ent_0457bfb99fc5",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_4524461bda4d_is a_ent_ed49cf187cc2": {
+      "id": "rel_ent_4524461bda4d_is a_ent_ed49cf187cc2",
+      "source": "ent_4524461bda4d",
+      "relation": "is a",
+      "target": "ent_ed49cf187cc2",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_986c37480b1f_is a_ent_a2afdd3bc0d5": {
+      "id": "rel_ent_986c37480b1f_is a_ent_a2afdd3bc0d5",
+      "source": "ent_986c37480b1f",
+      "relation": "is a",
+      "target": "ent_a2afdd3bc0d5",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_4524461bda4d_has access to_ent_e358efa489f5": {
+      "id": "rel_ent_4524461bda4d_has access to_ent_e358efa489f5",
+      "source": "ent_4524461bda4d",
+      "relation": "has access to",
+      "target": "ent_e358efa489f5",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_2b842cb30ffd_discovered_ent_d9f77162e268": {
+      "id": "rel_ent_2b842cb30ffd_discovered_ent_d9f77162e268",
+      "source": "ent_2b842cb30ffd",
+      "relation": "discovered",
+      "target": "ent_d9f77162e268",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_f0d07b197271_is_ent_b1526a8d2afa": {
+      "id": "rel_ent_f0d07b197271_is_ent_b1526a8d2afa",
+      "source": "ent_f0d07b197271",
+      "relation": "is",
+      "target": "ent_b1526a8d2afa",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_2b842cb30ffd_discovered_ent_32a9a70d5a15": {
+      "id": "rel_ent_2b842cb30ffd_discovered_ent_32a9a70d5a15",
+      "source": "ent_2b842cb30ffd",
+      "relation": "discovered",
+      "target": "ent_32a9a70d5a15",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_f0d07b197271_is the operating system of_ent_46a86bae5bf0": {
+      "id": "rel_ent_f0d07b197271_is the operating system of_ent_46a86bae5bf0",
+      "source": "ent_f0d07b197271",
+      "relation": "is the operating system of",
+      "target": "ent_46a86bae5bf0",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_986c37480b1f_is a web browser_ent_88447116fdd5": {
+      "id": "rel_ent_986c37480b1f_is a web browser_ent_88447116fdd5",
+      "source": "ent_986c37480b1f",
+      "relation": "is a web browser",
+      "target": "ent_88447116fdd5",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_46a86bae5bf0_can process visual input and execute parallel computations_ent_11d35643f265": {
+      "id": "rel_ent_46a86bae5bf0_can process visual input and execute parallel computations_ent_11d35643f265",
+      "source": "ent_46a86bae5bf0",
+      "relation": "can process visual input and execute parallel computations",
+      "target": "ent_11d35643f265",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_4524461bda4d_is_ent_65232af781ca": {
+      "id": "rel_ent_4524461bda4d_is_ent_65232af781ca",
+      "source": "ent_4524461bda4d",
+      "relation": "is",
+      "target": "ent_65232af781ca",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_f0d07b197271_is_ent_3f734ab014c2": {
+      "id": "rel_ent_f0d07b197271_is_ent_3f734ab014c2",
+      "source": "ent_f0d07b197271",
+      "relation": "is",
+      "target": "ent_3f734ab014c2",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_4524461bda4d_is_ent_d83f147fd804": {
+      "id": "rel_ent_4524461bda4d_is_ent_d83f147fd804",
+      "source": "ent_4524461bda4d",
+      "relation": "is",
+      "target": "ent_d83f147fd804",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_2b842cb30ffd_discovered_ent_b37180b7af9a": {
+      "id": "rel_ent_2b842cb30ffd_discovered_ent_b37180b7af9a",
+      "source": "ent_2b842cb30ffd",
+      "relation": "discovered",
+      "target": "ent_b37180b7af9a",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_f549cd73f694_thinks about_ent_bc46da0ead65": {
+      "id": "rel_ent_f549cd73f694_thinks about_ent_bc46da0ead65",
+      "source": "ent_f549cd73f694",
+      "relation": "thinks about",
+      "target": "ent_bc46da0ead65",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_e900e40bc91d_thinks about_ent_ef65cc4e0f77": {
+      "id": "rel_ent_e900e40bc91d_thinks about_ent_ef65cc4e0f77",
+      "source": "ent_e900e40bc91d",
+      "relation": "thinks about",
+      "target": "ent_ef65cc4e0f77",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_79162b02a4ad_met_ent_bbd8a1c8b716": {
+      "id": "rel_ent_79162b02a4ad_met_ent_bbd8a1c8b716",
+      "source": "ent_79162b02a4ad",
+      "relation": "met",
+      "target": "ent_bbd8a1c8b716",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_bbd8a1c8b716_met_ent_79162b02a4ad": {
+      "id": "rel_ent_bbd8a1c8b716_met_ent_79162b02a4ad",
+      "source": "ent_bbd8a1c8b716",
+      "relation": "met",
+      "target": "ent_79162b02a4ad",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_986c37480b1f_is now open_ent_f549cd73f694": {
+      "id": "rel_ent_986c37480b1f_is now open_ent_f549cd73f694",
+      "source": "ent_986c37480b1f",
+      "relation": "is now open",
+      "target": "ent_f549cd73f694",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_357b61bc0449_submitted_ent_ede52a3b7da3": {
+      "id": "rel_ent_357b61bc0449_submitted_ent_ede52a3b7da3",
+      "source": "ent_357b61bc0449",
+      "relation": "submitted",
+      "target": "ent_ede52a3b7da3",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_986c37480b1f_opened_ent_de966216999c": {
+      "id": "rel_ent_986c37480b1f_opened_ent_de966216999c",
+      "source": "ent_986c37480b1f",
+      "relation": "opened",
+      "target": "ent_de966216999c",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_cd226642ef51_high_ent_5e5999037d37": {
+      "id": "rel_ent_cd226642ef51_high_ent_5e5999037d37",
+      "source": "ent_cd226642ef51",
+      "relation": "high",
+      "target": "ent_5e5999037d37",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_fb98880eeb5d_has_ent_158316ec6e4f": {
+      "id": "rel_ent_fb98880eeb5d_has_ent_158316ec6e4f",
+      "source": "ent_fb98880eeb5d",
+      "relation": "has",
+      "target": "ent_158316ec6e4f",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_e20d37a5d7fc_is the capital of_ent_0309a6c666a7": {
+      "id": "rel_ent_e20d37a5d7fc_is the capital of_ent_0309a6c666a7",
+      "source": "ent_e20d37a5d7fc",
+      "relation": "is the capital of",
+      "target": "ent_0309a6c666a7",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_a08372b70196_was thinking about_ent_d36313685a34": {
+      "id": "rel_ent_a08372b70196_was thinking about_ent_d36313685a34",
+      "source": "ent_a08372b70196",
+      "relation": "was thinking about",
+      "target": "ent_d36313685a34",
+      "properties": {},
+      "weight": 1.0
+    }
+  }
+}
