@@ -2,30 +2,30 @@
   "open_program": [
     {
       "tool": "system_control",
-      "params_summary": "action={\"action\": \"start_program\", \"target\": \"c",
+      "params_summary": "",
       "success": true,
-      "fail_count": 29,
-      "success_count": 10,
-      "last_error": "Unknown action: {\"action\": \"start_program\", \"target\": \"chrome 'https://youtube.com' -start-fullscreen -windowstyle normal -process chrome -windowstyle normal -windowstyle normal -windowstyle normal -w",
-      "last_used": 1771837711.197631
+      "fail_count": 30,
+      "success_count": 18,
+      "last_error": "SystemControlTool.execute() missing 1 required positional argument: 'action'",
+      "last_used": 1771842635.264822
     },
     {
       "tool": "shell",
-      "params_summary": "command={\"command\": \"Start-Process chrome 'https",
+      "params_summary": "",
       "success": true,
-      "fail_count": 57,
+      "fail_count": 59,
       "success_count": 4,
-      "last_error": "At line:1 char:11\n+ {\"command\": \"Start-Process chrome 'https://youtube.com' -ArgumentList ...\n+           ~\nUnexpected token ':' in expression or statement.\nAt line:1 char:13\n+ {\"command\": \"Start-Proc",
-      "last_used": 1771837723.187761
+      "last_error": "ShellTool.execute() missing 1 required positional argument: 'command'",
+      "last_used": 1771842643.1176193
     },
     {
       "tool": "web_fetch",
-      "params_summary": "extract_text=False; url=https://youtube.com",
+      "params_summary": "",
       "success": true,
-      "fail_count": 0,
-      "success_count": 1,
-      "last_error": "",
-      "last_used": 1771830618.0619853
+      "fail_count": 1,
+      "success_count": 2,
+      "last_error": "WebFetchTool.execute() missing 1 required positional argument: 'url'",
+      "last_used": 1771842629.4251177
     }
   ],
   "kill_process": [
@@ -474,30 +474,30 @@
   "general": [
     {
       "tool": "shell",
-      "params_summary": "command=Start-Process chrome 'youtube.com' -NoNe",
+      "params_summary": "command=Start-Process ",
       "success": true,
-      "fail_count": 9,
+      "fail_count": 11,
       "success_count": 2,
-      "last_error": "Start-Process : Parameter set cannot be resolved using the specified named parameters.\nAt line:1 char:1\n+ Start-Process chrome 'youtube.com' -NoNewWindow -PassUri -ArgumentLis ...\n+ ~~~~~~~~~~~~~~~~~~",
-      "last_used": 1771831418.5340729
+      "last_error": "Start-Process : Cannot process command because of one or more missing mandatory parameters: FilePath.\nAt line:1 char:1\n+ Start-Process\n+ ~~~~~~~~~~~~~\n    + CategoryInfo          : InvalidArgument: (:",
+      "last_used": 1771843737.8165164
     },
     {
       "tool": "system_control",
-      "params_summary": "action=start_program; params={'startParams': [\"-noNewWindow -PassUri ; target=chrome 'youtube.com' -noNewWindow -PassU",
+      "params_summary": "action=start_program; target=rsi launcher",
       "success": true,
-      "fail_count": 3,
+      "fail_count": 5,
       "success_count": 1,
-      "last_error": "Failed to start 'chrome 'youtube.com' -noNewWindow -PassUri -ArgumentList 'https://youtube.com' -windowStyle Normal -verb Open': Start-Process : This command cannot be run due to the error: The system",
-      "last_used": 1771831423.73931
+      "last_error": "Failed to start 'rsi': Start-Process : This command cannot be run due to the error: The system cannot find the file specified.\nAt line:1 char:1\n+ Start-Process -FilePath \"rsi\" -ArgumentList \"launcher\"",
+      "last_used": 1771846158.1081016
     },
     {
       "tool": "web_search",
-      "params_summary": "max_results=5; query=YouTube 2026-02-23 01:23 AM",
+      "params_summary": "max_results=3",
       "success": true,
-      "fail_count": 0,
-      "success_count": 1,
-      "last_error": "",
-      "last_used": 1771831413.9961069
+      "fail_count": 1,
+      "success_count": 4,
+      "last_error": "WebSearchTool.execute() missing 1 required positional argument: 'query'",
+      "last_used": 1771846165.4047008
     }
   ]
 }

@@ -213,14 +213,31 @@ class ShellTool(BaseTool):
         # Trim absurdly long flag lists that break quote parsing
         command = self._trim_bloated_flags(command)
 
-        # Only block truly destructive system-level commands
+        # Only block truly destructive system-level commands.
+        # Uses word-boundary prefix matching to avoid both false-positives
+        # (blocking "format-table" because it contains "format") and
+        # false-negatives (obfuscated commands).
         cmd_lower = command.lower().strip()
+        # Also check with common obfuscation removed
+        cmd_deobf = cmd_lower.replace("^", "").replace("`", "")
         for blocked in self.HARD_BLOCKED:
-            if blocked in cmd_lower:
-                return ToolResult(
-                    False, None,
-                    f"Blocked: '{blocked}' is a destructive system command",
-                )
+            for candidate in (cmd_lower, cmd_deobf):
+                # Check if the blocked command appears at the start or after a
+                # pipe/semicolon/ampersand (i.e. as a command, not an argument)
+                if candidate.startswith(blocked) or \
+                   any(candidate.startswith(pre + blocked)
+                       for pre in ("; ", "& ", "| ", ";", "&", "|")):
+                    return ToolResult(
+                        False, None,
+                        f"Blocked: '{blocked}' is a destructive system command",
+                    )
+                # Also check after pipe/semicolon anywhere in the command
+                import re as _re
+                if _re.search(r'(?:^|[;&|]\s*)' + _re.escape(blocked), candidate):
+                    return ToolResult(
+                        False, None,
+                        f"Blocked: '{blocked}' is a destructive system command",
+                    )
 
         # Block bare interactive commands that would hang
         # e.g. "powershell" alone, but allow "powershell -Command ..."

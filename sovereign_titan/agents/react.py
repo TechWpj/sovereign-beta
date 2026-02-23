@@ -414,8 +414,29 @@ RULES:
                     tried_tools.append(tool_name)
                 tools_used.append({"tool": tool_name, "input": tool_input})
 
-                # Execute
-                result = self.tools.execute(tool_name, **tool_input)
+                # Execute — catch TypeError for missing required arguments
+                try:
+                    result = self.tools.execute(tool_name, **tool_input)
+                except TypeError as te:
+                    # Model forgot a required parameter — feed error back as
+                    # OBSERVATION so it can retry with correct params.
+                    te_str = str(te)
+                    self.logger.warning(
+                        "TypeError executing %s: %s", tool_name, te_str,
+                    )
+                    self._record_outcome(
+                        action_type, tool_name, tool_input, False, te_str,
+                    )
+                    clean_response = self._strip_hallucinated_observation(response)
+                    messages.append(clean_response)
+                    messages.append(
+                        f"OBSERVATION: ACTION FAILED — You forgot a required parameter. "
+                        f"Python error: {te_str}. "
+                        f"Rewrite your ACTION_INPUT JSON to include all required "
+                        f"parameters for '{tool_name}'."
+                    )
+                    reasoning_trace[-1]['observation'] = f"TypeError: {te_str}"
+                    continue
 
                 # Record outcome
                 self._record_outcome(
@@ -603,7 +624,32 @@ RULES:
 
                 yield {"type": "tool_call", "tool": tool_name, "input": tool_input}
 
-                result = self.tools.execute(tool_name, **tool_input)
+                # Execute — catch TypeError for missing required arguments
+                try:
+                    result = self.tools.execute(tool_name, **tool_input)
+                except TypeError as te:
+                    te_str = str(te)
+                    self.logger.warning(
+                        "TypeError executing %s: %s", tool_name, te_str,
+                    )
+                    yield {
+                        "type": "tool_result",
+                        "tool": tool_name,
+                        "output": f"TypeError: {te_str}",
+                        "success": False,
+                    }
+                    self._record_outcome(
+                        action_type, tool_name, tool_input, False, te_str,
+                    )
+                    clean_response = self._strip_hallucinated_observation(response)
+                    messages.append(clean_response)
+                    messages.append(
+                        f"OBSERVATION: ACTION FAILED — You forgot a required parameter. "
+                        f"Python error: {te_str}. "
+                        f"Rewrite your ACTION_INPUT JSON to include all required "
+                        f"parameters for '{tool_name}'."
+                    )
+                    continue
 
                 yield {
                     "type": "tool_result",

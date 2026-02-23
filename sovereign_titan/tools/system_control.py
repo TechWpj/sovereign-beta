@@ -139,10 +139,14 @@ class SystemControlTool(BaseTool):
         """Escape a string for safe use inside PowerShell double-quoted strings.
 
         Neutralises backtick (`) command substitution, dollar-sign ($)
-        variable expansion, and double-quote (") string termination.
+        variable expansion, double-quote (") string termination,
+        and semicolons (;) that could chain additional commands.
         """
         # Escape backticks first, then dollars, then double-quotes.
-        return value.replace("`", "``").replace("$", "`$").replace('"', '`"')
+        value = value.replace("`", "``").replace("$", "`$").replace('"', '`"')
+        # Semicolons can chain commands in PowerShell — escape them
+        value = value.replace(";", "`;")
+        return value
 
     def _ps(self, command: str, timeout: int = 15) -> subprocess.CompletedProcess:
         return subprocess.run(
@@ -290,16 +294,35 @@ class SystemControlTool(BaseTool):
     _URL_RE = re.compile(r'https?://\S+', re.IGNORECASE)
 
     def _resolve_program(self, name: str) -> str:
-        """Resolve a short program name to its full path if needed."""
+        """Resolve a short program name to its full path if needed.
+
+        Resolution order:
+        1. KNOWN_APPS config (instant, no I/O)
+        2. Browser path table (known install locations)
+        3. Already a full path? return as-is
+        4. _find_program() (walks Program Files, slower)
+        """
+        from sovereign_titan.config import KNOWN_APPS
+
         name_lower = name.lower().strip('"\'').removesuffix(".exe")
+
+        # 1. Check KNOWN_APPS aliases first (fastest — no disk I/O)
+        known_path = KNOWN_APPS.get(name_lower)
+        if known_path and os.path.isfile(known_path):
+            self.logger.info("Resolved '%s' via KNOWN_APPS to '%s'", name, known_path)
+            return known_path
+
+        # 2. Browser path table
         candidates = self._BROWSER_PATHS.get(name_lower, [])
         for path in candidates:
             if os.path.isfile(path):
                 return path
-        # If it already looks like a full path, return as-is
+
+        # 3. If it already looks like a full path, return as-is
         if os.path.isfile(name) or "\\" in name or "/" in name:
             return name
-        # Search Program Files for the .exe
+
+        # 4. Search Program Files for the .exe
         found = self._find_program(name_lower)
         if found:
             self.logger.info("Resolved '%s' to '%s'", name, found)
@@ -358,9 +381,27 @@ class SystemControlTool(BaseTool):
         text = re.sub(r"\s+-Verb\s+'?[^'\s]*'?", '', text, flags=re.IGNORECASE)
         return text
 
+    # Characters/patterns that should never appear in a program target
+    # (indicates command injection attempt)
+    _INJECTION_PATTERNS = re.compile(
+        r'[;&|]{2}|'           # ;; && || (command chaining)
+        r'\$\([^)]*\)|'        # $(command substitution)
+        r'`[^`]+`|'            # `backtick execution`
+        r'>\s*/dev/|'          # redirect to /dev/
+        r'>\s*[A-Z]:\\',       # redirect to Windows drive
+        re.IGNORECASE,
+    )
+
     def _start_program(self, target: str, extra: Dict) -> ToolResult:
         if not target:
             return ToolResult(False, None, "No program path provided")
+
+        # Reject targets with obvious command injection patterns
+        if self._INJECTION_PATTERNS.search(target):
+            return ToolResult(
+                False, None,
+                f"BLOCKED: target contains suspicious command injection patterns: {target[:100]}"
+            )
 
         # Unwrap JSON-in-JSON: target might be '{"command":"chrome", ...}'
         stripped = target.strip()

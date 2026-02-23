@@ -25,6 +25,7 @@ import platform
 import random
 import re
 import subprocess
+import threading
 import time
 from collections import deque
 from datetime import datetime
@@ -222,6 +223,7 @@ class InnerMonologue:
         self._pause_until: float = 0.0
 
         self._broadcast_callbacks: List[Callable] = []
+        self._broadcast_lock = threading.Lock()  # Protect callback list mutation
 
         # Cached identity strings (built once at start)
         self._hardware_summary = ""
@@ -255,14 +257,18 @@ class InnerMonologue:
         # --- ACT dedup tracking ---
         self._recent_act_descriptions: Deque[str] = deque(maxlen=10)
 
-        # --- Dynamic weight adjustment ---
-        self._mode_outcomes: Dict[ConsciousnessMode, List[bool]] = {m: [] for m in ConsciousnessMode}
+        # --- Dynamic weight adjustment (bounded to prevent memory leak) ---
+        self._mode_outcomes: Dict[ConsciousnessMode, Deque[bool]] = {
+            m: deque(maxlen=50) for m in ConsciousnessMode
+        }
         self._cycle_count: int = 0
         self._adjustment_interval: int = 10
         self._mode_weights_path: str = settings.TITAN_MODE_WEIGHTS_PERSIST_PATH
 
-        # --- Efficiency tracking (Phase 7) ---
-        self._mode_efficiency: Dict[ConsciousnessMode, List[float]] = {m: [] for m in ConsciousnessMode}
+        # --- Efficiency tracking (Phase 7, bounded) ---
+        self._mode_efficiency: Dict[ConsciousnessMode, Deque[float]] = {
+            m: deque(maxlen=20) for m in ConsciousnessMode
+        }
         self._mode_prompt_level: Dict[ConsciousnessMode, int] = {m: 0 for m in ConsciousnessMode}
 
         self._load_mode_weights()
@@ -561,7 +567,8 @@ class InnerMonologue:
 
     def register_broadcast(self, callback: Callable) -> None:
         """Register a callback invoked with each new thought dict."""
-        self._broadcast_callbacks.append(callback)
+        with self._broadcast_lock:
+            self._broadcast_callbacks.append(callback)
 
     # ------------------------------------------------------------------
     # Internal loop — multi-mode consciousness
@@ -791,8 +798,10 @@ class InnerMonologue:
             except Exception as exc:
                 logger.debug("ConsciousnessEngine workspace error: %s", exc)
 
-        # Broadcast to SSE listeners etc.
-        for cb in self._broadcast_callbacks:
+        # Broadcast to SSE listeners etc. (snapshot under lock to prevent race)
+        with self._broadcast_lock:
+            callbacks = list(self._broadcast_callbacks)
+        for cb in callbacks:
             try:
                 cb(thought)
             except Exception as exc:
@@ -1694,11 +1703,7 @@ class InnerMonologue:
 
     def _record_mode_outcome(self, mode: ConsciousnessMode, success: bool) -> None:
         """Append outcome, trigger weight adjustment every N cycles."""
-        outcomes = self._mode_outcomes[mode]
-        outcomes.append(success)
-        # Keep only last 20 outcomes per mode
-        if len(outcomes) > 20:
-            self._mode_outcomes[mode] = outcomes[-20:]
+        self._mode_outcomes[mode].append(success)  # deque(maxlen=50) auto-trims
 
         self._cycle_count += 1
         if self._cycle_count % self._adjustment_interval == 0:
@@ -1706,10 +1711,7 @@ class InnerMonologue:
 
     def _record_efficiency(self, mode: ConsciousnessMode, efficiency: float) -> None:
         """Record a prompt efficiency score for a mode."""
-        eff_list = self._mode_efficiency[mode]
-        eff_list.append(efficiency)
-        if len(eff_list) > 20:
-            self._mode_efficiency[mode] = eff_list[-20:]
+        self._mode_efficiency[mode].append(efficiency)  # deque(maxlen=20) auto-trims
 
     def _get_prompt_level(self, mode: ConsciousnessMode) -> int:
         """0=full prompts, 1=condensed, 2=minimal. Based on rolling efficiency."""
@@ -1765,17 +1767,34 @@ class InnerMonologue:
                      {m.value: f"{w:.3f}" for m, w in self._mode_weights.items()})
 
     def _save_mode_weights(self) -> None:
-        """Persist mode weights, efficiency data, and prompt levels to JSON."""
+        """Persist mode weights, efficiency data, and prompt levels to JSON.
+
+        Uses atomic write (write to temp, then rename) to prevent corruption.
+        """
         try:
+            import tempfile
             from pathlib import Path
             data = {
                 "weights": {m.value: w for m, w in self._mode_weights.items()},
-                "efficiency": {m.value: eff[-20:] for m, eff in self._mode_efficiency.items()},
+                "efficiency": {m.value: list(eff) for m, eff in self._mode_efficiency.items()},
                 "prompt_levels": {m.value: lvl for m, lvl in self._mode_prompt_level.items()},
             }
-            Path(self._mode_weights_path).write_text(
-                json.dumps(data, indent=2), encoding="utf-8",
+            target = Path(self._mode_weights_path)
+            # Atomic write: write to temp file in same dir, then rename
+            fd, tmp_path = tempfile.mkstemp(
+                dir=str(target.parent), suffix=".tmp", prefix=".mode_weights_",
             )
+            try:
+                import os as _os
+                with _os.fdopen(fd, "w", encoding="utf-8") as f:
+                    json.dump(data, f, indent=2)
+                _os.replace(tmp_path, str(target))
+            except Exception:
+                try:
+                    _os.unlink(tmp_path)
+                except OSError:
+                    pass
+                raise
         except Exception as exc:
             logger.debug("Failed to save mode weights: %s", exc)
 
@@ -1791,11 +1810,11 @@ class InnerMonologue:
             # Support both old format (flat weights) and new format (nested)
             if "weights" in data:
                 weights_data = data["weights"]
-                # Restore efficiency
+                # Restore efficiency (into bounded deques)
                 eff_data = data.get("efficiency", {})
                 for mode in ConsciousnessMode:
                     if mode.value in eff_data:
-                        self._mode_efficiency[mode] = list(eff_data[mode.value])
+                        self._mode_efficiency[mode] = deque(eff_data[mode.value], maxlen=20)
                 # Restore prompt levels
                 pl_data = data.get("prompt_levels", {})
                 for mode in ConsciousnessMode:

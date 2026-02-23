@@ -887,10 +887,11 @@ class TitanAPIServer:
                 except asyncio.CancelledError:
                     pass
                 finally:
-                    # Unregister callbacks (use try/except to avoid race conditions)
+                    # Unregister callbacks (use lock to prevent race conditions)
                     if self.inner_monologue:
                         try:
-                            self.inner_monologue._broadcast_callbacks.remove(on_thought)
+                            with self.inner_monologue._broadcast_lock:
+                                self.inner_monologue._broadcast_callbacks.remove(on_thought)
                         except (ValueError, AttributeError):
                             pass
                     if self.bg_manager:

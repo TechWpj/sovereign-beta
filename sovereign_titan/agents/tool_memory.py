@@ -165,14 +165,28 @@ class ToolOutcomeMemory:
                            self._path, exc)
 
     def _save(self):
-        """Persist outcomes to disk."""
+        """Persist outcomes to disk using atomic write (temp + rename)."""
         try:
+            import tempfile
             raw = {}
             for action_type, records in self._outcomes.items():
                 raw[action_type] = [r.to_dict() for r in records]
-            os.makedirs(os.path.dirname(self._path) or ".", exist_ok=True)
-            with open(self._path, "w", encoding="utf-8") as f:
-                json.dump(raw, f, indent=2)
+            target_dir = os.path.dirname(self._path) or "."
+            os.makedirs(target_dir, exist_ok=True)
+            # Atomic write: write to temp file, then rename
+            fd, tmp_path = tempfile.mkstemp(
+                dir=target_dir, suffix=".tmp", prefix=".tool_outcomes_",
+            )
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as f:
+                    json.dump(raw, f, indent=2)
+                os.replace(tmp_path, self._path)
+            except Exception:
+                try:
+                    os.unlink(tmp_path)
+                except OSError:
+                    pass
+                raise
         except Exception as exc:
             logger.warning("Failed to save tool outcomes to %s: %s",
                            self._path, exc)

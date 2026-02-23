@@ -127,3 +127,35 @@ CONFIG = {
         "memory_limit_gb": None
     }
 }
+
+# ---------------------------------------------------------------------------
+# KNOWN_APPS — static alias-to-path mapping for frequently used programs.
+#
+# Small models shouldn't waste context tokens guessing Windows file paths.
+# This dict lets SystemControlTool resolve "rsi launcher" → full .exe path
+# without any LLM calls or file-system scanning.
+#
+# Keys are lowercase aliases; values are absolute Windows paths.
+# The AI can update this map by running a Program Files scan.
+# ---------------------------------------------------------------------------
+KNOWN_APPS: dict[str, str] = {
+    "rsi launcher": r"C:\Program Files\Roberts Space Industries\RSI Launcher\RSI Launcher.exe",
+    "chrome": r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+    "discord": r"C:\Users\treyd\AppData\Local\Discord\Update.exe",
+    "steam": r"C:\Program Files (x86)\Steam\steam.exe",
+    "spotify": r"C:\Users\treyd\AppData\Roaming\Spotify\Spotify.exe",
+    "vlc": r"C:\Program Files\VideoLAN\VLC\vlc.exe",
+    "obs": r"C:\Program Files\obs-studio\bin\64bit\obs64.exe",
+    "notepad++": r"C:\Program Files\Notepad++\notepad++.exe",
+    "vscode": r"C:\Users\treyd\AppData\Local\Programs\Microsoft VS Code\Code.exe",
+    "code": r"C:\Users\treyd\AppData\Local\Programs\Microsoft VS Code\Code.exe",
+    "firefox": r"C:\Program Files\Mozilla Firefox\firefox.exe",
+    "brave": r"C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe",
+    "edge": r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+    "msedge": r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+    "blender": r"C:\Program Files\Blender Foundation\Blender\blender.exe",
+    "gimp": r"C:\Program Files\GIMP 2\bin\gimp-2.10.exe",
+    "audacity": r"C:\Program Files\Audacity\audacity.exe",
+    "7zip": r"C:\Program Files\7-Zip\7z.exe",
+    "winrar": r"C:\Program Files\WinRAR\WinRAR.exe",
+}

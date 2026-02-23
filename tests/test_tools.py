@@ -45,35 +45,36 @@ class TestShellTool:
         assert "hello" in result.output
 
     def test_blocked_command(self):
+        """HARD_BLOCKED destructive commands are rejected."""
         shell = ShellTool()
-        result = shell.execute(command="python -c 'print(1)'")
+        result = shell.execute(command="format c:")
         assert not result.success
-        assert "not allowed" in result.error
+        assert "Blocked" in (result.error or "")
 
-    def test_blocks_semicolon(self):
+    def test_blocked_command_interactive(self):
+        """Bare interactive commands (no args) are rejected."""
+        shell = ShellTool()
+        result = shell.execute(command="python")
+        assert not result.success
+        assert "interactive" in (result.error or "").lower()
+
+    def test_blocks_semicolon_chain(self):
+        """Destructive command after semicolon is detected and blocked."""
         shell = ShellTool()
         result = shell.execute(command="echo hello; rm -rf /")
         assert not result.success
-        assert "metacharacter" in result.error.lower()
+        assert "Blocked" in (result.error or "")
 
-    def test_blocks_pipe(self):
+    def test_blocks_destructive_via_pipe(self):
+        """Destructive command after pipe is detected and blocked."""
         shell = ShellTool()
-        result = shell.execute(command="echo hello | cat")
+        result = shell.execute(command="echo hello | format c:")
         assert not result.success
 
-    def test_blocks_backtick(self):
+    def test_blocks_obfuscated(self):
+        """Commands with caret/backtick obfuscation are still blocked."""
         shell = ShellTool()
-        result = shell.execute(command="echo `whoami`")
-        assert not result.success
-
-    def test_blocks_dollar(self):
-        shell = ShellTool()
-        result = shell.execute(command="echo $HOME")
-        assert not result.success
-
-    def test_blocks_redirect(self):
-        shell = ShellTool()
-        result = shell.execute(command="echo bad > /etc/passwd")
+        result = shell.execute(command="for^mat c:")
         assert not result.success
 
     def test_empty_command(self):

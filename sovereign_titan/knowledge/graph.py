@@ -335,17 +335,32 @@ Be specific about relationship types (founded, works_at, located_in, part_of, et
         return {"success": False, "error": "Extraction failed"}
 
     def _save(self):
-        """Save graph to file."""
+        """Save graph to file using atomic write (temp + rename)."""
         if not self.persist_path:
             return
+
+        import tempfile
 
         data = {
             "entities": {eid: e.to_dict() for eid, e in self.entities.items()},
             "relations": {rid: r.to_dict() for rid, r in self.relations.items()}
         }
 
-        with open(self.persist_path, 'w') as f:
-            json.dump(data, f, indent=2)
+        # Atomic write: write to temp file, then rename
+        target_dir = os.path.dirname(self.persist_path) or "."
+        fd, tmp_path = tempfile.mkstemp(
+            dir=target_dir, suffix=".tmp", prefix=".kg_",
+        )
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(data, f, indent=2)
+            os.replace(tmp_path, self.persist_path)
+        except Exception:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+            raise
 
     def _load(self):
         """Load graph from file."""
