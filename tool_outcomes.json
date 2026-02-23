@@ -4,19 +4,19 @@
       "tool": "system_control",
       "params_summary": "action={\"action\": \"start_program\", \"target\": \"c",
       "success": true,
-      "fail_count": 23,
+      "fail_count": 29,
       "success_count": 10,
-      "last_error": "Unknown action: {\"action\": \"start_program\", \"target\": \"chrome 'https://youtube.com' -new-window -k -incognito -disable-first-run -disable-default-apps -disable-extensions -disable-plugins -disable-bac",
-      "last_used": 1771835770.299693
+      "last_error": "Unknown action: {\"action\": \"start_program\", \"target\": \"chrome 'https://youtube.com' -start-fullscreen -windowstyle normal -process chrome -windowstyle normal -windowstyle normal -windowstyle normal -w",
+      "last_used": 1771837711.197631
     },
     {
       "tool": "shell",
-      "params_summary": "command={\"command\": \"chrome 'https://youtube.com",
+      "params_summary": "command={\"command\": \"Start-Process chrome 'https",
       "success": true,
-      "fail_count": 50,
+      "fail_count": 57,
       "success_count": 4,
-      "last_error": "At line:1 char:11\n+ {\"command\": \"chrome 'https://youtube.com' -new-window -k -incognito - ...\n+           ~\nUnexpected token ':' in expression or statement.\nAt line:1 char:13\n+ {\"command\": \"chrome 'ht",
-      "last_used": 1771835755.9660306
+      "last_error": "At line:1 char:11\n+ {\"command\": \"Start-Process chrome 'https://youtube.com' -ArgumentList ...\n+           ~\nUnexpected token ':' in expression or statement.\nAt line:1 char:13\n+ {\"command\": \"Start-Proc",
+      "last_used": 1771837723.187761
     },
     {
       "tool": "web_fetch",

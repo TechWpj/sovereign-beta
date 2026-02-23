@@ -156,6 +156,9 @@ class ShellTool(BaseTool):
     def _unwrap_json_command(command: str) -> str:
         """If the model nested JSON inside the command string, extract the
         actual command.  E.g. '{"command": "start chrome"}' → 'start chrome'
+
+        Falls back to regex extraction when the inner JSON is truncated
+        (happens when -WindowStyle spam makes the string too long).
         """
         stripped = command.strip()
         if not stripped.startswith("{"):
@@ -170,22 +173,32 @@ class ShellTool(BaseTool):
                     inner.get("program", command)))
                 )
         except (ValueError, TypeError):
-            pass
+            # JSON truncated — extract value with regex
+            import re
+            for key in ("command", "target", "program"):
+                m = re.search(rf'"{key}"\s*:\s*"((?:[^"\\]|\\.)+)', stripped)
+                if m:
+                    extracted = m.group(1)
+                    extracted = extracted.replace('\\"', '"').replace('\\\\', '\\')
+                    return extracted.strip()
         return command
 
     @staticmethod
     def _trim_bloated_flags(command: str, max_len: int = 2000) -> str:
-        """Strip excessively long --disable-features lists and cap total
-        command length.  The model sometimes dumps hundreds of Chrome flags.
+        """Strip excessively long flag lists and repeated PowerShell params.
+
+        The model spams -WindowStyle 'normal' hundreds of times and sometimes
+        dumps hundreds of Chrome flags.  Both cause truncation and parser errors.
         """
-        # Remove massive --disable-features=... blocks
         import re
-        command = re.sub(
-            r'\s+--disable-features=[^\s]*', '', command,
-        )
-        command = re.sub(
-            r'\s+--enable-features=[^\s]*', '', command,
-        )
+        # Chrome flags
+        command = re.sub(r'\s+--disable-features=[^\s]*', '', command)
+        command = re.sub(r'\s+--enable-features=[^\s]*', '', command)
+        # PowerShell flag spam
+        command = re.sub(r"\s+-WindowStyle\s+'?[^'\s]*'?", '', command, flags=re.IGNORECASE)
+        command = re.sub(r"\s+-ProcessName\s+'?[^'\s]*'?", '', command, flags=re.IGNORECASE)
+        command = re.sub(r"\s+-NoNewCommand\b", '', command, flags=re.IGNORECASE)
+        command = re.sub(r"\s+-Verb\s+'?[^'\s]*'?", '', command, flags=re.IGNORECASE)
         if len(command) > max_len:
             command = command[:max_len]
         return command

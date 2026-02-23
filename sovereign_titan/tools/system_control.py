@@ -171,7 +171,17 @@ class SystemControlTool(BaseTool):
                     target = target or str(inner.get("target", "")).strip()
                     params = params or str(inner.get("params", "")).strip()
             except (json.JSONDecodeError, TypeError):
-                pass
+                # JSON truncated (flag spam made it too long) — regex extraction
+                action_m = re.search(r'"action"\s*:\s*"([^"]+)"', action)
+                if action_m:
+                    target_m = re.search(
+                        r'"target"\s*:\s*"((?:[^"\\]|\\.)+)', action,
+                    )
+                    if target_m and not target:
+                        extracted = target_m.group(1)
+                        extracted = extracted.replace('\\"', '"').replace('\\\\', '\\')
+                        target = extracted.strip()
+                    action = action_m.group(1).strip()
 
         action = action.lower().strip()
         extra = self._parse_params(params)
@@ -290,12 +300,19 @@ class SystemControlTool(BaseTool):
 
     @staticmethod
     def _strip_bloated_flags(text: str) -> str:
-        """Remove excessively long --disable-features / --enable-features
-        lists that the model sometimes dumps.  These break PowerShell quote
-        parsing by exceeding the argument-string length limit.
+        """Remove excessively long flag lists and repeated PowerShell params.
+
+        The model spams -WindowStyle 'normal' hundreds of times and sometimes
+        dumps hundreds of Chrome flags.  Both cause truncation and parser errors.
         """
+        # Chrome flags
         text = re.sub(r'\s+--disable-features=[^\s]*', '', text)
         text = re.sub(r'\s+--enable-features=[^\s]*', '', text)
+        # PowerShell flag spam
+        text = re.sub(r"\s+-WindowStyle\s+'?[^'\s]*'?", '', text, flags=re.IGNORECASE)
+        text = re.sub(r"\s+-ProcessName\s+'?[^'\s]*'?", '', text, flags=re.IGNORECASE)
+        text = re.sub(r"\s+-NoNewCommand\b", '', text, flags=re.IGNORECASE)
+        text = re.sub(r"\s+-Verb\s+'?[^'\s]*'?", '', text, flags=re.IGNORECASE)
         return text
 
     def _start_program(self, target: str, extra: Dict) -> ToolResult:
@@ -315,7 +332,12 @@ class SystemControlTool(BaseTool):
                         extra = dict(extra)
                         extra["arguments"] = inner["arguments"]
             except (json.JSONDecodeError, TypeError):
-                pass
+                # JSON truncated — extract with regex
+                for key in ("target", "command", "program"):
+                    m = re.search(rf'"{key}"\s*:\s*"((?:[^"\\]|\\.)+)', stripped)
+                    if m:
+                        target = m.group(1).replace('\\"', '"').replace('\\\\', '\\').strip()
+                        break
 
         # Strip wrapping quotes from the whole target
         target = target.strip().strip('"\'')

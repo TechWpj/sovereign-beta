@@ -859,7 +859,20 @@ RULES:
                         action = tool_input["action"]
                         target = tool_input["target"]
                 except (json.JSONDecodeError, TypeError):
-                    pass
+                    # JSON truncated (too long from flag spam) — regex extraction
+                    action_m = re.search(r'"action"\s*:\s*"([^"]+)"', action)
+                    if action_m:
+                        tool_input = dict(tool_input)
+                        tool_input["action"] = action_m.group(1).strip()
+                        target_m = re.search(
+                            r'"target"\s*:\s*"((?:[^"\\]|\\.)+)', action,
+                        )
+                        if target_m:
+                            extracted = target_m.group(1)
+                            extracted = extracted.replace('\\"', '"').replace('\\\\', '\\')
+                            tool_input["target"] = extracted.strip()
+                        action = tool_input["action"]
+                        target = tool_input.get("target", target)
 
             # Double-JSON: target is a stringified JSON dict
             if isinstance(target, str) and target.strip().startswith("{"):
@@ -881,10 +894,27 @@ RULES:
 
             # Strip PowerShell flags that got pasted into the target
             # e.g. "chrome 'https://youtube.com' -NoNewWindow -PassThru | Select-Process"
+            # Also strips -WindowStyle 'normal' spam (with or without quotes)
             if isinstance(target, str):
                 cleaned = re.sub(
-                    r'\s+-(NoNewWindow|PassThru|Wait|WindowStyle\s+\w+)\b',
-                    '', target,
+                    r"\s+-(?:NoNewWindow|PassThru|Wait)\b",
+                    '', target, flags=re.IGNORECASE,
+                )
+                cleaned = re.sub(
+                    r"\s+-WindowStyle\s+'?[^'\s]*'?",
+                    '', cleaned, flags=re.IGNORECASE,
+                )
+                cleaned = re.sub(
+                    r"\s+-ProcessName\s+'?[^'\s]*'?",
+                    '', cleaned, flags=re.IGNORECASE,
+                )
+                cleaned = re.sub(
+                    r"\s+-NoNewCommand\b",
+                    '', cleaned, flags=re.IGNORECASE,
+                )
+                cleaned = re.sub(
+                    r"\s+-Verb\s+'?[^'\s]*'?",
+                    '', cleaned, flags=re.IGNORECASE,
                 )
                 # Remove piped commands (| Select-Process, etc.)
                 cleaned = re.split(r'\s*\|\s*', cleaned)[0].strip()
@@ -909,7 +939,16 @@ RULES:
                     tool_input = dict(tool_input)
                     tool_input["command"] = cmd
             except (json.JSONDecodeError, TypeError):
-                pass
+                # JSON truncated (flag spam made it too long) — regex extraction
+                for key in ("command", "target", "program"):
+                    m = re.search(rf'"{key}"\s*:\s*"((?:[^"\\]|\\.)+)', cmd)
+                    if m:
+                        extracted = m.group(1)
+                        extracted = extracted.replace('\\"', '"').replace('\\\\', '\\')
+                        cmd = extracted.strip()
+                        tool_input = dict(tool_input)
+                        tool_input["command"] = cmd
+                        break
 
         # Fix: bare URL in command → open in Chrome
         if ReActAgent._URL_RE.match(cmd.strip()):

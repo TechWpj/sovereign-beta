@@ -1157,8 +1157,8 @@
       "name": "Chrome",
       "type": "tool",
       "properties": {},
-      "created_at": 1771836227.5082266,
-      "updated_at": 1771836227.5082266
+      "created_at": 1771838686.3974245,
+      "updated_at": 1771838686.3974245
     },
     "ent_a2afdd3bc0d5": {
       "id": "ent_a2afdd3bc0d5",
@@ -1371,18 +1371,18 @@
     "ent_9b1363da9503": {
       "id": "ent_9b1363da9503",
       "name": "Assistant",
-      "type": "fact",
+      "type": "curiosity",
       "properties": {},
-      "created_at": 1771830068.274693,
-      "updated_at": 1771830068.274693
+      "created_at": 1771837788.7164805,
+      "updated_at": 1771837788.7164805
     },
     "ent_357b61bc0449": {
       "id": "ent_357b61bc0449",
       "name": "summarize_conversations",
-      "type": "tool",
+      "type": "act",
       "properties": {},
-      "created_at": 1771822478.115173,
-      "updated_at": 1771822478.115173
+      "created_at": 1771837788.7164805,
+      "updated_at": 1771837788.7164805
     },
     "ent_ede52a3b7da3": {
       "id": "ent_ede52a3b7da3",
@@ -1475,10 +1475,10 @@
     "ent_8dd1bae8da2e": {
       "id": "ent_8dd1bae8da2e",
       "name": "YouTube",
-      "type": "concept",
+      "type": "tool",
       "properties": {},
-      "created_at": 1771836227.5082266,
-      "updated_at": 1771836227.5082266
+      "created_at": 1771838686.3974245,
+      "updated_at": 1771838686.3974245
     },
     "ent_970cfba66b83": {
       "id": "ent_970cfba66b83",
@@ -2707,18 +2707,18 @@
     "ent_19577ce813d6": {
       "id": "ent_19577ce813d6",
       "name": "Cradle by Sub Urban",
-      "type": "concept",
+      "type": "person",
       "properties": {},
-      "created_at": 1771835873.0561526,
-      "updated_at": 1771835873.0561526
+      "created_at": 1771838686.3964133,
+      "updated_at": 1771838686.3964133
     },
     "ent_097d38f1a4fc": {
       "id": "ent_097d38f1a4fc",
       "name": "on YouTube",
-      "type": "concept",
+      "type": "person",
       "properties": {},
-      "created_at": 1771835873.0561526,
-      "updated_at": 1771835873.0561526
+      "created_at": 1771838686.3964133,
+      "updated_at": 1771838686.3964133
     },
     "ent_cc79c6013598": {
       "id": "ent_cc79c6013598",
@@ -2821,24 +2821,24 @@
       "name": "through provided link",
       "type": "platform",
       "properties": {},
-      "created_at": 1771834552.012881,
-      "updated_at": 1771834552.012881
+      "created_at": 1771838267.6670475,
+      "updated_at": 1771838267.6670475
     },
     "ent_68db400e6b78": {
       "id": "ent_68db400e6b78",
       "name": "Sub Urban",
       "type": "concept",
       "properties": {},
-      "created_at": 1771835184.2075784,
-      "updated_at": 1771835184.2075784
+      "created_at": 1771836550.7193477,
+      "updated_at": 1771836550.7193477
     },
     "ent_c7cb0d8a216f": {
       "id": "ent_c7cb0d8a216f",
       "name": "whose music is on YouTube",
-      "type": "person",
+      "type": "concept",
       "properties": {},
-      "created_at": 1771834868.4510567,
-      "updated_at": 1771834868.4510567
+      "created_at": 1771836550.7193477,
+      "updated_at": 1771836550.7193477
     },
     "ent_c92a6632141d": {
       "id": "ent_c92a6632141d",
@@ -2863,6 +2863,46 @@
       "properties": {},
       "created_at": 1771835184.209114,
       "updated_at": 1771835184.209114
+    },
+    "ent_4198e1003829": {
+      "id": "ent_4198e1003829",
+      "name": "https://m.youtube.com/watch?v=KBtk5FUeJ679",
+      "type": "concept",
+      "properties": {},
+      "created_at": 1771836868.6024387,
+      "updated_at": 1771836868.6024387
+    },
+    "ent_187a24951762": {
+      "id": "ent_187a24951762",
+      "name": "Apple Music",
+      "type": "preference",
+      "properties": {},
+      "created_at": 1771836868.6024387,
+      "updated_at": 1771836868.6024387
+    },
+    "ent_d9e580674422": {
+      "id": "ent_d9e580674422",
+      "name": "YouTube website",
+      "type": "tool",
+      "properties": {},
+      "created_at": 1771837250.935404,
+      "updated_at": 1771837250.935404
+    },
+    "ent_041d09ae4875": {
+      "id": "ent_041d09ae4875",
+      "name": "watch on YouTube",
+      "type": "curiosity",
+      "properties": {},
+      "created_at": 1771837788.7164805,
+      "updated_at": 1771837788.7164805
+    },
+    "ent_91624098e87f": {
+      "id": "ent_91624098e87f",
+      "name": "https://m.youtube.com/watch?v=KBtk5FUeJbk",
+      "type": "concept",
+      "properties": {},
+      "created_at": 1771838686.3974245,
+      "updated_at": 1771838686.3974245
     }
   },
   "relations": {
@@ -5695,6 +5735,62 @@
       "source": "ent_ee11cbb19052",
       "relation": "has_used_tool",
       "target": "ent_986c37480b1f",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_19577ce813d6_is now playing on_ent_8dd1bae8da2e": {
+      "id": "rel_ent_19577ce813d6_is now playing on_ent_8dd1bae8da2e",
+      "source": "ent_19577ce813d6",
+      "relation": "is now playing on",
+      "target": "ent_8dd1bae8da2e",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_8dd1bae8da2e_can be watched at_ent_4198e1003829": {
+      "id": "rel_ent_8dd1bae8da2e_can be watched at_ent_4198e1003829",
+      "source": "ent_8dd1bae8da2e",
+      "relation": "can be watched at",
+      "target": "ent_4198e1003829",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_187a24951762_is mentioned as a platform_ent_19577ce813d6": {
+      "id": "rel_ent_187a24951762_is mentioned as a platform_ent_19577ce813d6",
+      "source": "ent_187a24951762",
+      "relation": "is mentioned as a platform",
+      "target": "ent_19577ce813d6",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_986c37480b1f_is launched to navigate_ent_d9e580674422": {
+      "id": "rel_ent_986c37480b1f_is launched to navigate_ent_d9e580674422",
+      "source": "ent_986c37480b1f",
+      "relation": "is launched to navigate",
+      "target": "ent_d9e580674422",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_f549cd73f694_referred_to_ent_19577ce813d6": {
+      "id": "rel_ent_f549cd73f694_referred_to_ent_19577ce813d6",
+      "source": "ent_f549cd73f694",
+      "relation": "referred_to",
+      "target": "ent_19577ce813d6",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_f549cd73f694_suggested_action_ent_041d09ae4875": {
+      "id": "rel_ent_f549cd73f694_suggested_action_ent_041d09ae4875",
+      "source": "ent_f549cd73f694",
+      "relation": "suggested_action",
+      "target": "ent_041d09ae4875",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_8dd1bae8da2e_can be watched_ent_91624098e87f": {
+      "id": "rel_ent_8dd1bae8da2e_can be watched_ent_91624098e87f",
+      "source": "ent_8dd1bae8da2e",
+      "relation": "can be watched",
+      "target": "ent_91624098e87f",
       "properties": {},
       "weight": 1.0
     }
