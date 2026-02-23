@@ -360,6 +360,16 @@ RULES:
                 if not isinstance(tool_input, dict):
                     tool_input = self._infer_input(tool_name, str(tool_input))
 
+                # If model sent empty params, infer from the task
+                if not tool_input or not any(tool_input.values()):
+                    inferred = self._infer_empty_input(tool_name, task)
+                    if inferred:
+                        self.logger.warning(
+                            "Empty ACTION_INPUT for %s; inferred: %s",
+                            tool_name, inferred,
+                        )
+                        tool_input = inferred
+
                 tool_name, tool_input = self._auto_correct_tool(
                     tool_name, tool_input, task=task,
                 )
@@ -539,6 +549,16 @@ RULES:
                 tool_input = parsed.get("action_input") or {}
                 if not isinstance(tool_input, dict):
                     tool_input = self._infer_input(tool_name, str(tool_input))
+
+                # If model sent empty params, infer from the task
+                if not tool_input or not any(tool_input.values()):
+                    inferred = self._infer_empty_input(tool_name, task)
+                    if inferred:
+                        self.logger.warning(
+                            "Empty ACTION_INPUT for %s; inferred: %s",
+                            tool_name, inferred,
+                        )
+                        tool_input = inferred
 
                 tool_name, tool_input = self._auto_correct_tool(
                     tool_name, tool_input, task=task,
@@ -1103,6 +1123,39 @@ RULES:
                     )
                     return {pname: bare_value}
         return {"input": bare_value}
+
+    @staticmethod
+    def _infer_empty_input(tool_name: str, task: str) -> Optional[Dict[str, Any]]:
+        """When the model sends completely empty ACTION_INPUT, infer params
+        from the user's task.
+
+        This catches the common case where the model writes:
+            ACTION: system_control
+            ACTION_INPUT: {}
+        with no actual parameters.
+        """
+        if not task:
+            return None
+        task_lower = task.lower().strip()
+
+        # Extract the "object" from task: "open X", "launch X", "start X", "run X"
+        m = re.search(
+            r'\b(?:open|launch|start|run|play)\s+(?:the\s+)?(?:program\s+)?(?:app\s+)?(.+?)(?:\s+in\s+chrome|\s+in\s+browser|\s*$)',
+            task_lower,
+        )
+        target_name = m.group(1).strip().rstrip('.') if m else ""
+
+        if tool_name in ("system_control", "shell"):
+            if target_name:
+                return {
+                    "action": "start_program",
+                    "target": target_name,
+                }
+
+        if tool_name == "web_search":
+            return {"query": task}
+
+        return None
 
     # ------------------------------------------------------------------
     # Async

@@ -296,7 +296,50 @@ class SystemControlTool(BaseTool):
         for path in candidates:
             if os.path.isfile(path):
                 return path
+        # If it already looks like a full path, return as-is
+        if os.path.isfile(name) or "\\" in name or "/" in name:
+            return name
+        # Search Program Files for the .exe
+        found = self._find_program(name_lower)
+        if found:
+            self.logger.info("Resolved '%s' to '%s'", name, found)
+            return found
         return name  # return original if we can't resolve
+
+    def _find_program(self, name: str) -> Optional[str]:
+        """Search common install locations for a program .exe."""
+        name = name.lower().strip().removesuffix(".exe")
+        # Normalize spaces to search for folder names too
+        # e.g. "rsi launcher" matches folder "RSI Launcher"
+        search_dirs = [
+            os.path.expandvars(r"%ProgramFiles%"),
+            os.path.expandvars(r"%ProgramFiles(x86)%"),
+            os.path.expandvars(r"%LocalAppData%"),
+        ]
+        for base in search_dirs:
+            if not os.path.isdir(base):
+                continue
+            try:
+                # Walk 3 levels deep looking for matching .exe
+                for root, dirs, files in os.walk(base):
+                    depth = root.replace(base, "").count(os.sep)
+                    if depth > 3:
+                        dirs.clear()  # Don't go deeper
+                        continue
+                    for f in files:
+                        if f.lower().endswith(".exe"):
+                            f_bare = f.lower().removesuffix(".exe")
+                            # Match: exact name, or name with spaces → matches folder name
+                            if f_bare == name or f_bare == name.replace(" ", ""):
+                                return os.path.join(root, f)
+                            # Fuzzy: all words from name appear in the path
+                            full_path_lower = os.path.join(root, f).lower()
+                            words = name.split()
+                            if len(words) > 1 and all(w in full_path_lower for w in words):
+                                return os.path.join(root, f)
+            except PermissionError:
+                continue
+        return None
 
     @staticmethod
     def _strip_bloated_flags(text: str) -> str:
