@@ -853,9 +853,14 @@ RULES:
 
     _URL_RE = re.compile(r'^https?://', re.IGNORECASE)
 
-    # Pattern: PowerShell Start-Process
+    # Pattern: PowerShell Start-Process — handles quoted and unquoted names
+    # Quoted: Start-Process "rsi launcher" → group(1)="rsi launcher"
+    # Unquoted: Start-Process chrome https://... → group(2)="chrome", group(3)="https://..."
+    _START_PROCESS_QUOTED_RE = re.compile(
+        r'^start-process\s+["\']([^"\']+)["\']\s*(.*)', re.IGNORECASE
+    )
     _START_PROCESS_RE = re.compile(
-        r"^start-process\s+['\"]?(\S+)['\"]?\s*(.*)", re.IGNORECASE
+        r"^start-process\s+(\S+)\s*(.*)", re.IGNORECASE
     )
 
     # Well-known site names → URLs for auto-injection when model forgets the URL
@@ -1045,18 +1050,44 @@ RULES:
             }
 
         # Pattern: PowerShell Start-Process → system_control
+        # Try quoted form first: Start-Process "rsi launcher"
+        sp_match = ReActAgent._START_PROCESS_QUOTED_RE.match(cmd.strip())
+        if sp_match:
+            program = sp_match.group(1).strip()
+            rest = sp_match.group(2)
+            url_in_args = re.search(r"https?://\S+", rest)
+            if url_in_args:
+                target = f"{program} {url_in_args.group(0).rstrip(chr(39) + chr(34) + ')')}"
+            else:
+                target = program
+            return "system_control", {"action": "start_program", "target": target}
+        # Unquoted form: Start-Process chrome https://...
         sp_match = ReActAgent._START_PROCESS_RE.match(cmd.strip())
         if sp_match:
             program = sp_match.group(1).strip("'\"")
-            rest = sp_match.group(2)
-            # Extract URL from remaining args if present
+            rest = sp_match.group(2).strip()
             url_in_args = re.search(r"https?://\S+", rest)
             if url_in_args:
                 clean_url = url_in_args.group(0).rstrip("'\")")
                 target = f"{program} {clean_url}"
+            elif rest and not rest.startswith("-"):
+                # Rest doesn't look like flags — it's part of the name
+                # e.g. "Start-Process rsi launcher"
+                target = f"{program} {rest}".strip()
             else:
                 target = program
             return "system_control", {"action": "start_program", "target": target}
+
+        # Pattern: bare "Start-Process" with no program → infer from task
+        if cmd.strip().lower() in ("start-process", "start-process "):
+            m = re.search(
+                r'\b(?:open|launch|start|run|play)\s+(?:the\s+)?(?:program\s+)?(?:app\s+)?(.+?)(?:\s+in\s+chrome|\s+in\s+browser|\s*$)',
+                task.lower(),
+            )
+            if m:
+                target = m.group(1).strip().rstrip('.')
+                return "system_control", {"action": "start_program", "target": target}
+            return "system_control", {"action": "start_program", "target": task}
 
         # Pattern: PowerShell Invoke-Item / & "path"
         if cmd.lower().startswith(("invoke-item ", "ii ")):
@@ -1145,12 +1176,18 @@ RULES:
         )
         target_name = m.group(1).strip().rstrip('.') if m else ""
 
-        if tool_name in ("system_control", "shell"):
+        if tool_name == "system_control":
             if target_name:
                 return {
                     "action": "start_program",
                     "target": target_name,
                 }
+
+        if tool_name == "shell":
+            if target_name:
+                # Return as a shell command — _auto_correct_tool will
+                # redirect "Start-Process X" to system_control anyway
+                return {"command": f"Start-Process {target_name}"}
 
         if tool_name == "web_search":
             return {"query": task}
