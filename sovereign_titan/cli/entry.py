@@ -149,6 +149,16 @@ def create_enhanced_titan(config: Optional[Dict] = None):
         titan.orchestrator = AgentOrchestrator(model, titan.tool_registry)
         titan.autonomous_runner = AutonomousRunner(model, titan.tool_registry, titan.orchestrator)
 
+    else:
+        # Neither fleet nor cognitive core available — set attributes to None
+        # so downstream code can safely check rather than AttributeError
+        titan.react_agent = None
+        titan.deep_analysis = None
+        titan.rag_pipeline = None
+        titan.orchestrator = None
+        titan.autonomous_runner = None
+        INTERNAL_LOG.warn("Entry", "No model available — agents not initialized")
+
     # Document ingestion
     titan.ingestion = DocumentIngestionPipeline(titan.vector_store)
 

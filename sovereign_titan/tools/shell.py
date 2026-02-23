@@ -144,16 +144,61 @@ class ShellTool(BaseTool):
         if prog_base in self.GUI_PROGRAMS or prog in self.GUI_PROGRAMS:
             if len(parts) > 1:
                 args = parts[1]
-                return f'Start-Process -FilePath "{parts[0]}" -ArgumentList {args}'
+                # Quote ArgumentList properly so spaces don't break it
+                return f'Start-Process -FilePath "{parts[0]}" -ArgumentList "{args}"'
             else:
                 return f'Start-Process -FilePath "{parts[0]}"'
 
         # Also detect Start-Process already used — leave as-is
         return command
 
+    @staticmethod
+    def _unwrap_json_command(command: str) -> str:
+        """If the model nested JSON inside the command string, extract the
+        actual command.  E.g. '{"command": "start chrome"}' → 'start chrome'
+        """
+        stripped = command.strip()
+        if not stripped.startswith("{"):
+            return command
+        try:
+            import json
+            inner = json.loads(stripped)
+            if isinstance(inner, dict):
+                return str(
+                    inner.get("command",
+                    inner.get("target",
+                    inner.get("program", command)))
+                )
+        except (ValueError, TypeError):
+            pass
+        return command
+
+    @staticmethod
+    def _trim_bloated_flags(command: str, max_len: int = 2000) -> str:
+        """Strip excessively long --disable-features lists and cap total
+        command length.  The model sometimes dumps hundreds of Chrome flags.
+        """
+        # Remove massive --disable-features=... blocks
+        import re
+        command = re.sub(
+            r'\s+--disable-features=[^\s]*', '', command,
+        )
+        command = re.sub(
+            r'\s+--enable-features=[^\s]*', '', command,
+        )
+        if len(command) > max_len:
+            command = command[:max_len]
+        return command
+
     def execute(self, command: str, timeout: int = 60) -> ToolResult:
         if not command or not command.strip():
             return ToolResult(False, None, "Empty command")
+
+        # Unwrap JSON-in-JSON nesting (model wraps command in extra JSON layer)
+        command = self._unwrap_json_command(command)
+
+        # Trim absurdly long flag lists that break quote parsing
+        command = self._trim_bloated_flags(command)
 
         # Only block truly destructive system-level commands
         cmd_lower = command.lower().strip()

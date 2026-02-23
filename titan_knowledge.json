@@ -1157,8 +1157,8 @@
       "name": "Chrome",
       "type": "tool",
       "properties": {},
-      "created_at": 1771833863.4176373,
-      "updated_at": 1771833863.4176373
+      "created_at": 1771836227.5082266,
+      "updated_at": 1771836227.5082266
     },
     "ent_a2afdd3bc0d5": {
       "id": "ent_a2afdd3bc0d5",
@@ -1323,10 +1323,10 @@
     "ent_f549cd73f694": {
       "id": "ent_f549cd73f694",
       "name": "assistant",
-      "type": "fact",
+      "type": "concept",
       "properties": {},
-      "created_at": 1771832337.3601735,
-      "updated_at": 1771832337.3601735
+      "created_at": 1771836227.5082266,
+      "updated_at": 1771836227.5082266
     },
     "ent_bc46da0ead65": {
       "id": "ent_bc46da0ead65",
@@ -1459,10 +1459,10 @@
     "ent_a08372b70196": {
       "id": "ent_a08372b70196",
       "name": "Alex",
-      "type": "activity",
+      "type": "person",
       "properties": {},
-      "created_at": 1771830816.4511695,
-      "updated_at": 1771830816.4511695
+      "created_at": 1771834237.2219212,
+      "updated_at": 1771834237.2219212
     },
     "ent_d36313685a34": {
       "id": "ent_d36313685a34",
@@ -1475,10 +1475,10 @@
     "ent_8dd1bae8da2e": {
       "id": "ent_8dd1bae8da2e",
       "name": "YouTube",
-      "type": "tool",
+      "type": "concept",
       "properties": {},
-      "created_at": 1771833863.4176373,
-      "updated_at": 1771833863.4176373
+      "created_at": 1771836227.5082266,
+      "updated_at": 1771836227.5082266
     },
     "ent_970cfba66b83": {
       "id": "ent_970cfba66b83",
@@ -1947,10 +1947,10 @@
     "ent_ee11cbb19052": {
       "id": "ent_ee11cbb19052",
       "name": "user",
-      "type": "action",
+      "type": "tool",
       "properties": {},
-      "created_at": 1771832337.3601735,
-      "updated_at": 1771832337.3601735
+      "created_at": 1771836227.5082266,
+      "updated_at": 1771836227.5082266
     },
     "ent_285cdcf5c1d5": {
       "id": "ent_285cdcf5c1d5",
@@ -2709,16 +2709,16 @@
       "name": "Cradle by Sub Urban",
       "type": "concept",
       "properties": {},
-      "created_at": 1771833863.4161086,
-      "updated_at": 1771833863.4161086
+      "created_at": 1771835873.0561526,
+      "updated_at": 1771835873.0561526
     },
     "ent_097d38f1a4fc": {
       "id": "ent_097d38f1a4fc",
       "name": "on YouTube",
       "type": "concept",
       "properties": {},
-      "created_at": 1771833507.1105046,
-      "updated_at": 1771833507.1105046
+      "created_at": 1771835873.0561526,
+      "updated_at": 1771835873.0561526
     },
     "ent_cc79c6013598": {
       "id": "ent_cc79c6013598",
@@ -2807,6 +2807,62 @@
       "properties": {},
       "created_at": 1771833507.1105046,
       "updated_at": 1771833507.1105046
+    },
+    "ent_0fc4f7b82a46": {
+      "id": "ent_0fc4f7b82a46",
+      "name": "Chrome navigation",
+      "type": "concept",
+      "properties": {},
+      "created_at": 1771834237.2219212,
+      "updated_at": 1771834237.2219212
+    },
+    "ent_071a2e1ae654": {
+      "id": "ent_071a2e1ae654",
+      "name": "through provided link",
+      "type": "platform",
+      "properties": {},
+      "created_at": 1771834552.012881,
+      "updated_at": 1771834552.012881
+    },
+    "ent_68db400e6b78": {
+      "id": "ent_68db400e6b78",
+      "name": "Sub Urban",
+      "type": "concept",
+      "properties": {},
+      "created_at": 1771835184.2075784,
+      "updated_at": 1771835184.2075784
+    },
+    "ent_c7cb0d8a216f": {
+      "id": "ent_c7cb0d8a216f",
+      "name": "whose music is on YouTube",
+      "type": "person",
+      "properties": {},
+      "created_at": 1771834868.4510567,
+      "updated_at": 1771834868.4510567
+    },
+    "ent_c92a6632141d": {
+      "id": "ent_c92a6632141d",
+      "name": "for streaming music videos",
+      "type": "tool",
+      "properties": {},
+      "created_at": 1771834868.4510567,
+      "updated_at": 1771834868.4510567
+    },
+    "ent_574ff4699083": {
+      "id": "ent_574ff4699083",
+      "name": "band",
+      "type": "concept",
+      "properties": {},
+      "created_at": 1771835184.2075784,
+      "updated_at": 1771835184.2075784
+    },
+    "ent_0de4adb550e6": {
+      "id": "ent_0de4adb550e6",
+      "name": "used for navigation",
+      "type": "tool",
+      "properties": {},
+      "created_at": 1771835184.209114,
+      "updated_at": 1771835184.209114
     }
   },
   "relations": {
@@ -5551,6 +5607,94 @@
       "source": "ent_986c37480b1f",
       "relation": "can be launched to navigate to",
       "target": "ent_8dd1bae8da2e",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_a08372b70196_is playing_ent_19577ce813d6": {
+      "id": "rel_ent_a08372b70196_is playing_ent_19577ce813d6",
+      "source": "ent_a08372b70196",
+      "relation": "is playing",
+      "target": "ent_19577ce813d6",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_19577ce813d6_available on_ent_8dd1bae8da2e": {
+      "id": "rel_ent_19577ce813d6_available on_ent_8dd1bae8da2e",
+      "source": "ent_19577ce813d6",
+      "relation": "available on",
+      "target": "ent_8dd1bae8da2e",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_8dd1bae8da2e_accessible via_ent_0fc4f7b82a46": {
+      "id": "rel_ent_8dd1bae8da2e_accessible via_ent_0fc4f7b82a46",
+      "source": "ent_8dd1bae8da2e",
+      "relation": "accessible via",
+      "target": "ent_0fc4f7b82a46",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_8dd1bae8da2e_can be watched_ent_071a2e1ae654": {
+      "id": "rel_ent_8dd1bae8da2e_can be watched_ent_071a2e1ae654",
+      "source": "ent_8dd1bae8da2e",
+      "relation": "can be watched",
+      "target": "ent_071a2e1ae654",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_986c37480b1f_is launched and navigated to_ent_8dd1bae8da2e": {
+      "id": "rel_ent_986c37480b1f_is launched and navigated to_ent_8dd1bae8da2e",
+      "source": "ent_986c37480b1f",
+      "relation": "is launched and navigated to",
+      "target": "ent_8dd1bae8da2e",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_68db400e6b78_is an artist_ent_c7cb0d8a216f": {
+      "id": "rel_ent_68db400e6b78_is an artist_ent_c7cb0d8a216f",
+      "source": "ent_68db400e6b78",
+      "relation": "is an artist",
+      "target": "ent_c7cb0d8a216f",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_8dd1bae8da2e_is a platform_ent_c92a6632141d": {
+      "id": "rel_ent_8dd1bae8da2e_is a platform_ent_c92a6632141d",
+      "source": "ent_8dd1bae8da2e",
+      "relation": "is a platform",
+      "target": "ent_c92a6632141d",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_68db400e6b78_artist_ent_574ff4699083": {
+      "id": "rel_ent_68db400e6b78_artist_ent_574ff4699083",
+      "source": "ent_68db400e6b78",
+      "relation": "artist",
+      "target": "ent_574ff4699083",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_986c37480b1f_browser_ent_0de4adb550e6": {
+      "id": "rel_ent_986c37480b1f_browser_ent_0de4adb550e6",
+      "source": "ent_986c37480b1f",
+      "relation": "browser",
+      "target": "ent_0de4adb550e6",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_f549cd73f694_has_interacted_with_ent_8dd1bae8da2e": {
+      "id": "rel_ent_f549cd73f694_has_interacted_with_ent_8dd1bae8da2e",
+      "source": "ent_f549cd73f694",
+      "relation": "has_interacted_with",
+      "target": "ent_8dd1bae8da2e",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_ee11cbb19052_has_used_tool_ent_986c37480b1f": {
+      "id": "rel_ent_ee11cbb19052_has_used_tool_ent_986c37480b1f",
+      "source": "ent_ee11cbb19052",
+      "relation": "has_used_tool",
+      "target": "ent_986c37480b1f",
       "properties": {},
       "weight": 1.0
     }

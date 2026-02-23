@@ -119,9 +119,15 @@ class WebFetchTool(BaseTool):
         "extract_text": {"type": "boolean", "description": "Extract only text content (default True)", "required": False}
     }
 
+    _ALLOWED_SCHEMES = ("http://", "https://")
+
     def execute(self, url: str, extract_text: bool = True) -> ToolResult:
         if not HTTPX_AVAILABLE:
             return ToolResult(False, None, "httpx not available. Install: pip install httpx")
+
+        # Reject non-HTTP schemes (file://, javascript:, data:, ftp:// etc.)
+        if not any(url.lower().startswith(s) for s in self._ALLOWED_SCHEMES):
+            return ToolResult(False, None, f"Only HTTP/HTTPS URLs are allowed. Got: {url[:60]}")
 
         try:
             headers = {"User-Agent": "Mozilla/5.0 (compatible; SovereignTitan/1.0)"}

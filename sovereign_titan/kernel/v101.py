@@ -110,12 +110,13 @@ class SovereignTitanV101Unified:
     def process(self, query: str, context: Optional[Dict] = None) -> Dict[str, Any]:
         """Process query through cognitive core."""
         if not self.cognitive_core:
-            return {"response": "Cognitive core not available.", "error": True}
+            return {"success": False, "response": "Cognitive core not available."}
 
         try:
             return self.cognitive_core.process_input(query, context)
         except Exception as e:
-            return {"response": f"Error: {e}", "error": True}
+            self.logger.error("process() failed: %s", e)
+            return {"success": False, "response": f"Error: {e}"}
 
     def get_metabolic_state(self) -> Dict[str, Any]:
         if self.cognitive_core and hasattr(self.cognitive_core, 'metabolism'):

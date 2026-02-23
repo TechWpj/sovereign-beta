@@ -170,15 +170,21 @@ class SovereignTitan:
             INTERNAL_LOG.warn("SovereignTitan", "Threat detected", threat_result)
 
             input_hash = compute_hash(user_input)[:20]
-            if self.immune.is_quarantined(input_hash):
-                return {
-                    "success": False,
-                    "response": self.persona.format_response(
-                        "This input pattern has been quarantined for security reasons."
-                    ),
-                    "threat": threat_result,
-                    "elapsed": time.time() - start_time
-                }
+            # Quarantine newly detected threats so they are blocked on repeat
+            if not self.immune.is_quarantined(input_hash):
+                try:
+                    self.immune.quarantine(input_hash)
+                except Exception:
+                    pass
+
+            return {
+                "success": False,
+                "response": self.persona.format_response(
+                    "This input pattern has been flagged for security reasons."
+                ),
+                "threat": threat_result,
+                "elapsed": time.time() - start_time
+            }
 
         # STAGE 2: Metabolic Gate
         complexity = self.persona._estimate_complexity(user_input)

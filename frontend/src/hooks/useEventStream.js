@@ -140,6 +140,8 @@ export function useEventStream() {
       es.onerror = () => {
         es.close();
         esRef.current = null;
+        // Clear any pending reconnect to avoid stacking multiple timers
+        if (reconnectTimer.current) clearTimeout(reconnectTimer.current);
         // Reconnect after 5 seconds
         reconnectTimer.current = setTimeout(connect, 5000);
       };

@@ -306,9 +306,10 @@ class AudioControlTool(BaseTool):
 
         # Fallback: use PowerShell
         try:
+            safe_path = path.replace("`", "``").replace("$", "`$").replace('"', '`"')
             subprocess.run(
                 ["powershell", "-NoProfile", "-Command",
-                 f'(New-Object System.Media.SoundPlayer "{path}").PlaySync()'],
+                 f'(New-Object System.Media.SoundPlayer "{safe_path}").PlaySync()'],
                 capture_output=True, timeout=60,
             )
             return ToolResult(True, f"Played: {path}")

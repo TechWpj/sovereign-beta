@@ -73,7 +73,10 @@ ANSWER: [your response to the user — plain language, no tool syntax]
 
 RULES:
 - Always start with THOUGHT
-- One ACTION per turn. ACTION_INPUT must be valid JSON with double quotes.
+- One ACTION per turn. ACTION_INPUT must be a FLAT JSON object with double quotes — no nesting.
+- Keep ACTION_INPUT values simple: "target": "chrome" NOT "target": "{{\\"command\\": \\"chrome\\"}}"
+- For start_program: "target" is just the program name, "params" holds extra arguments as JSON
+  Example: {{"action": "start_program", "target": "chrome https://youtube.com"}}
 - Escape backslashes in Windows paths: use \\\\ not \\
 - Do NOT write OBSERVATION — the system provides that after tool execution
 - For conversational questions, opinions, or questions about YOUR OWN capabilities — use ANSWER directly
@@ -81,6 +84,7 @@ RULES:
 - NEVER fabricate URLs or data — use web_search to look things up
 - ANSWER must be plain natural language — never include THOUGHT/ACTION/ACTION_INPUT in your answer
 - If a tool fails, try a DIFFERENT tool or different parameters — do NOT repeat the same call
+- Do NOT add excessive browser flags (--disable-features, etc.) — just pass the URL
 """
 
     def __init__(self, model_nexus: ModelNexus, tool_registry: ToolRegistry,
@@ -129,7 +133,8 @@ RULES:
             return ""
         try:
             return self.inner_monologue.get_cognitive_context(query)
-        except Exception:
+        except Exception as exc:
+            self.logger.warning("Cognitive context retrieval failed: %s", exc)
             return ""
 
     def _build_system_prompt(self, override: Optional[str] = None,
@@ -850,6 +855,27 @@ RULES:
                         tool_input["target"] = inner.get("target", target)
                         if "params" in inner:
                             tool_input["params"] = inner["params"]
+                        # Re-read after fix
+                        action = tool_input["action"]
+                        target = tool_input["target"]
+                except (json.JSONDecodeError, TypeError):
+                    pass
+
+            # Double-JSON: target is a stringified JSON dict
+            if isinstance(target, str) and target.strip().startswith("{"):
+                try:
+                    inner = json.loads(target)
+                    if isinstance(inner, dict):
+                        tool_input = dict(tool_input)
+                        # Pull out whatever makes sense
+                        tool_input["target"] = inner.get("target",
+                                                  inner.get("command",
+                                                  inner.get("program", target)))
+                        if not action and "action" in inner:
+                            tool_input["action"] = inner["action"]
+                        if "arguments" in inner and "params" not in tool_input:
+                            tool_input["params"] = json.dumps({"arguments": inner["arguments"]})
+                        target = tool_input["target"]
                 except (json.JSONDecodeError, TypeError):
                     pass
 

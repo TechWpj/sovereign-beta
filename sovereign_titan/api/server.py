@@ -430,8 +430,8 @@ class TitanAPIServer:
                 if self.inner_monologue:
                     try:
                         cognitive_ctx = self.inner_monologue.get_cognitive_context(last_user_msg)
-                    except Exception:
-                        pass
+                    except Exception as exc:
+                        self.logger.debug("Cognitive context failed: %s", exc)
 
                 conv_ctx = ""
                 if self.conversation_memory:
@@ -439,8 +439,8 @@ class TitanAPIServer:
                         conv_ctx = self.conversation_memory.get_context_for_query(
                             last_user_msg, n_recent=3, n_relevant=2,
                         )
-                    except Exception:
-                        pass
+                    except Exception as exc:
+                        self.logger.debug("Conversation context failed: %s", exc)
 
                 use_deep = request.model == "sovereign-titan-deep"
                 use_agent = request.tools is not None or request.model == "sovereign-titan-agent"
@@ -1161,11 +1161,18 @@ class TitanAPIServer:
                     if self.inner_monologue:
                         try:
                             ws_cognitive_ctx = self.inner_monologue.get_cognitive_context(message)
-                        except Exception:
-                            pass
+                        except Exception as exc:
+                            self.logger.debug("WS cognitive context failed: %s", exc)
 
                     response = ""
-                    if self.titan.cognitive_core:
+                    if self.react_agent:
+                        try:
+                            agent_ctx = ws_cognitive_ctx or None
+                            result = self.react_agent.run(message, context=agent_ctx)
+                            response = result.get("answer", "")
+                        except Exception as proc_err:
+                            response = f"Processing error: {proc_err}"
+                    elif self.titan.cognitive_core:
                         try:
                             result = self.titan.process(message)
                             response = result.get("response", "")

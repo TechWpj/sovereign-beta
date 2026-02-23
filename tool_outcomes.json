@@ -2,12 +2,30 @@
   "open_program": [
     {
       "tool": "system_control",
-      "params_summary": "action=start_program; target=<program>",
+      "params_summary": "action={\"action\": \"start_program\", \"target\": \"c",
+      "success": true,
+      "fail_count": 23,
+      "success_count": 10,
+      "last_error": "Unknown action: {\"action\": \"start_program\", \"target\": \"chrome 'https://youtube.com' -new-window -k -incognito -disable-first-run -disable-default-apps -disable-extensions -disable-plugins -disable-bac",
+      "last_used": 1771835770.299693
+    },
+    {
+      "tool": "shell",
+      "params_summary": "command={\"command\": \"chrome 'https://youtube.com",
+      "success": true,
+      "fail_count": 50,
+      "success_count": 4,
+      "last_error": "At line:1 char:11\n+ {\"command\": \"chrome 'https://youtube.com' -new-window -k -incognito - ...\n+           ~\nUnexpected token ':' in expression or statement.\nAt line:1 char:13\n+ {\"command\": \"chrome 'ht",
+      "last_used": 1771835755.9660306
+    },
+    {
+      "tool": "web_fetch",
+      "params_summary": "extract_text=False; url=https://youtube.com",
       "success": true,
       "fail_count": 0,
-      "success_count": 10,
+      "success_count": 1,
       "last_error": "",
-      "last_used": 1771831478.585
+      "last_used": 1771830618.0619853
     }
   ],
   "kill_process": [
@@ -19,17 +37,26 @@
       "success_count": 10,
       "last_error": "",
       "last_used": 1771804201.530485
+    },
+    {
+      "tool": "shell",
+      "params_summary": "command=taskkill /IM <process>",
+      "success": false,
+      "fail_count": 3,
+      "success_count": 0,
+      "last_error": "use system_control with action=kill_process instead of shell",
+      "last_used": 1771804201.530485
     }
   ],
   "web_search": [
     {
       "tool": "web_search",
-      "params_summary": "query=<search terms>",
+      "params_summary": "max_results=5; query=sonic cradles by sub urban",
       "success": true,
       "fail_count": 0,
       "success_count": 16,
       "last_error": "",
-      "last_used": 1771830568.897
+      "last_used": 1771830568.8974278
     },
     {
       "tool": "memory_search",
@@ -39,6 +66,15 @@
       "success_count": 3,
       "last_error": "",
       "last_used": 1771804201.530485
+    },
+    {
+      "tool": "shell",
+      "params_summary": "command=Start-Process chrome 'https://youtube.co",
+      "success": false,
+      "fail_count": 4,
+      "success_count": 0,
+      "last_error": "Shell error: [WinError 5] Access is denied",
+      "last_used": 1771830566.8408954
     }
   ],
   "open_url": [
@@ -59,17 +95,26 @@
       "success_count": 5,
       "last_error": "",
       "last_used": 1771804201.530485
+    },
+    {
+      "tool": "shell",
+      "params_summary": "command=start <URL>",
+      "success": false,
+      "fail_count": 3,
+      "success_count": 0,
+      "last_error": "use system_control(start_program, 'chrome <URL>') to open URLs",
+      "last_used": 1771804201.530485
     }
   ],
   "play_media": [
     {
       "tool": "web_search",
-      "params_summary": "query=<song/video> youtube",
+      "params_summary": "max_results=5; query=cradle by sub urban youtube",
       "success": true,
       "fail_count": 0,
       "success_count": 9,
       "last_error": "",
-      "last_used": 1771830533.722
+      "last_used": 1771830533.7227943
     },
     {
       "tool": "system_control",
@@ -87,6 +132,15 @@
       "fail_count": 0,
       "success_count": 3,
       "last_error": "",
+      "last_used": 1771804201.530485
+    },
+    {
+      "tool": "shell",
+      "params_summary": "command=start <media>",
+      "success": false,
+      "fail_count": 2,
+      "success_count": 0,
+      "last_error": "use web_search to find media URL then system_control to open it, or audio_control to play local files",
       "last_used": 1771804201.530485
     }
   ],
@@ -108,6 +162,15 @@
       "success_count": 5,
       "last_error": "",
       "last_used": 1771804201.530485
+    },
+    {
+      "tool": "shell",
+      "params_summary": "command=python -c",
+      "success": false,
+      "fail_count": 2,
+      "success_count": 0,
+      "last_error": "use calculator tool for math expressions",
+      "last_used": 1771804201.530485
     }
   ],
   "file_read": [
@@ -118,6 +181,15 @@
       "fail_count": 0,
       "success_count": 10,
       "last_error": "",
+      "last_used": 1771804201.530485
+    },
+    {
+      "tool": "shell",
+      "params_summary": "command=cat <file>",
+      "success": false,
+      "fail_count": 2,
+      "success_count": 0,
+      "last_error": "use file_read tool instead of shell for reading files",
       "last_used": 1771804201.530485
     }
   ],
@@ -130,6 +202,15 @@
       "success_count": 10,
       "last_error": "",
       "last_used": 1771804201.530485
+    },
+    {
+      "tool": "shell",
+      "params_summary": "command=echo > <file>",
+      "success": false,
+      "fail_count": 2,
+      "success_count": 0,
+      "last_error": "use file_write tool instead of shell for writing files",
+      "last_used": 1771804201.530485
     }
   ],
   "file_delete": [
@@ -140,6 +221,15 @@
       "fail_count": 0,
       "success_count": 5,
       "last_error": "",
+      "last_used": 1771804201.530485
+    },
+    {
+      "tool": "shell",
+      "params_summary": "command=del <file>",
+      "success": false,
+      "fail_count": 2,
+      "success_count": 0,
+      "last_error": "use file_delete tool instead of shell for deleting files and folders",
       "last_used": 1771804201.530485
     }
   ],
@@ -190,6 +280,15 @@
       "success_count": 10,
       "last_error": "",
       "last_used": 1771804201.530485
+    },
+    {
+      "tool": "shell",
+      "params_summary": "command=systeminfo",
+      "success": false,
+      "fail_count": 2,
+      "success_count": 0,
+      "last_error": "use system_map tool for hardware and system information queries",
+      "last_used": 1771804201.530485
     }
   ],
   "run_code": [
@@ -200,6 +299,15 @@
       "fail_count": 0,
       "success_count": 10,
       "last_error": "",
+      "last_used": 1771804201.530485
+    },
+    {
+      "tool": "shell",
+      "params_summary": "command=python -c <code>",
+      "success": false,
+      "fail_count": 2,
+      "success_count": 0,
+      "last_error": "use code_execute for running Python code \u2014 it has proper sandboxing",
       "last_used": 1771804201.530485
     }
   ],
@@ -212,6 +320,15 @@
       "success_count": 5,
       "last_error": "",
       "last_used": 1771804201.530485
+    },
+    {
+      "tool": "shell",
+      "params_summary": "command=screenshot",
+      "success": false,
+      "fail_count": 2,
+      "success_count": 0,
+      "last_error": "use screen_capture tool for taking screenshots",
+      "last_used": 1771804201.530485
     }
   ],
   "audio_control": [
@@ -222,6 +339,15 @@
       "fail_count": 0,
       "success_count": 10,
       "last_error": "",
+      "last_used": 1771804201.530485
+    },
+    {
+      "tool": "shell",
+      "params_summary": "command=nircmd",
+      "success": false,
+      "fail_count": 2,
+      "success_count": 0,
+      "last_error": "use audio_control tool for volume, mute, speak, listen operations",
       "last_used": 1771804201.530485
     }
   ],
@@ -234,6 +360,15 @@
       "success_count": 5,
       "last_error": "",
       "last_used": 1771804201.530485
+    },
+    {
+      "tool": "shell",
+      "params_summary": "command=net start <service>",
+      "success": false,
+      "fail_count": 2,
+      "success_count": 0,
+      "last_error": "use system_control with action=start_service/stop_service/restart_service",
+      "last_used": 1771804201.530485
     }
   ],
   "install_software": [
@@ -244,6 +379,15 @@
       "fail_count": 0,
       "success_count": 5,
       "last_error": "",
+      "last_used": 1771804201.530485
+    },
+    {
+      "tool": "shell",
+      "params_summary": "command=winget install",
+      "success": false,
+      "fail_count": 2,
+      "success_count": 0,
+      "last_error": "use software_control tool for installing and managing software packages",
       "last_used": 1771804201.530485
     }
   ],
@@ -256,6 +400,15 @@
       "success_count": 5,
       "last_error": "",
       "last_used": 1771804201.530485
+    },
+    {
+      "tool": "shell",
+      "params_summary": "command=docker ps",
+      "success": false,
+      "fail_count": 2,
+      "success_count": 0,
+      "last_error": "use container_control tool for Docker and WSL operations",
+      "last_used": 1771804201.530485
     }
   ],
   "network_control": [
@@ -266,6 +419,15 @@
       "fail_count": 0,
       "success_count": 5,
       "last_error": "",
+      "last_used": 1771804201.530485
+    },
+    {
+      "tool": "shell",
+      "params_summary": "command=netsh",
+      "success": false,
+      "fail_count": 2,
+      "success_count": 0,
+      "last_error": "use system_control for WiFi, Bluetooth, adapter, and firewall operations",
       "last_used": 1771804201.530485
     }
   ],
@@ -278,6 +440,15 @@
       "success_count": 3,
       "last_error": "",
       "last_used": 1771804201.530485
+    },
+    {
+      "tool": "shell",
+      "params_summary": "command=shutdown /s",
+      "success": false,
+      "fail_count": 2,
+      "success_count": 0,
+      "last_error": "use system_control for power operations (shutdown, restart, sleep, lock)",
+      "last_used": 1771804201.530485
     }
   ],
   "web_fetch": [
@@ -289,6 +460,44 @@
       "success_count": 8,
       "last_error": "",
       "last_used": 1771804201.530485
+    },
+    {
+      "tool": "shell",
+      "params_summary": "command=curl <URL>",
+      "success": false,
+      "fail_count": 2,
+      "success_count": 0,
+      "last_error": "use web_fetch tool to retrieve and extract webpage content",
+      "last_used": 1771804201.530485
+    }
+  ],
+  "general": [
+    {
+      "tool": "shell",
+      "params_summary": "command=Start-Process chrome 'youtube.com' -NoNe",
+      "success": true,
+      "fail_count": 9,
+      "success_count": 2,
+      "last_error": "Start-Process : Parameter set cannot be resolved using the specified named parameters.\nAt line:1 char:1\n+ Start-Process chrome 'youtube.com' -NoNewWindow -PassUri -ArgumentLis ...\n+ ~~~~~~~~~~~~~~~~~~",
+      "last_used": 1771831418.5340729
+    },
+    {
+      "tool": "system_control",
+      "params_summary": "action=start_program; params={'startParams': [\"-noNewWindow -PassUri ; target=chrome 'youtube.com' -noNewWindow -PassU",
+      "success": true,
+      "fail_count": 3,
+      "success_count": 1,
+      "last_error": "Failed to start 'chrome 'youtube.com' -noNewWindow -PassUri -ArgumentList 'https://youtube.com' -windowStyle Normal -verb Open': Start-Process : This command cannot be run due to the error: The system",
+      "last_used": 1771831423.73931
+    },
+    {
+      "tool": "web_search",
+      "params_summary": "max_results=5; query=YouTube 2026-02-23 01:23 AM",
+      "success": true,
+      "fail_count": 0,
+      "success_count": 1,
+      "last_error": "",
+      "last_used": 1771831413.9961069
     }
   ]
 }

@@ -97,20 +97,20 @@ class ConversationMemory:
 
         No LLM call — truncates oldest turns into a compact summary string,
         stores it in the conversations collection, then removes the summarized
-        turns from the in-memory deque.
+        turns from the in-memory deque.  Turns are only removed after
+        successful vector storage to prevent data loss.
         """
         with self._lock:
             if len(self.history) < self.summarize_threshold:
                 return
 
-            # Take the oldest half of history
+            # Take the oldest half of history — peek first, don't remove yet
             n_to_summarize = len(self.history) // 2
             if n_to_summarize < 2:
                 return
 
-            turns_to_summarize = []
-            for _ in range(n_to_summarize):
-                turns_to_summarize.append(self.history.popleft())
+            # Snapshot the turns we want to summarize (oldest n items)
+            turns_to_summarize = list(self.history)[:n_to_summarize]
 
         # Build a compact summary: each turn truncated to 100 chars
         parts = []
@@ -123,7 +123,7 @@ class ConversationMemory:
         if len(summary) > 500:
             summary = summary[:497] + "..."
 
-        # Store in vector memory for later retrieval
+        # Store in vector memory — only remove from deque on success
         try:
             self.vector_store.add(
                 text=summary,
@@ -135,11 +135,18 @@ class ConversationMemory:
                 },
                 collection="conversations",
             )
-            self.logger.info(
-                "Summarized %d conversation turns into vector memory", n_to_summarize,
-            )
         except Exception as exc:
-            self.logger.debug("Failed to store conversation summary: %s", exc)
+            self.logger.warning("Failed to store conversation summary: %s", exc)
+            return  # Keep the turns — don't discard them
+
+        # Success — now remove the summarized turns from the deque
+        with self._lock:
+            for _ in range(min(n_to_summarize, len(self.history))):
+                self.history.popleft()
+
+        self.logger.info(
+            "Summarized %d conversation turns into vector memory", n_to_summarize,
+        )
 
     def search_history(self, query: str, n_results: int = 5) -> List[Dict]:
         """Search conversation history."""

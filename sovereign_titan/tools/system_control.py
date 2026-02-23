@@ -134,6 +134,16 @@ class SystemControlTool(BaseTool):
         super().__init__()
         self.logger = logging.getLogger("SystemControl")
 
+    @staticmethod
+    def _escape_ps(value: str) -> str:
+        """Escape a string for safe use inside PowerShell double-quoted strings.
+
+        Neutralises backtick (`) command substitution, dollar-sign ($)
+        variable expansion, and double-quote (") string termination.
+        """
+        # Escape backticks first, then dollars, then double-quotes.
+        return value.replace("`", "``").replace("$", "`$").replace('"', '`"')
+
     def _ps(self, command: str, timeout: int = 15) -> subprocess.CompletedProcess:
         return subprocess.run(
             ["powershell", "-NoProfile", "-NonInteractive", "-Command", command],
@@ -241,7 +251,7 @@ class SystemControlTool(BaseTool):
             pass
 
         # By name
-        r = self._ps(f'Stop-Process -Name "{target}" -Force -ErrorAction Stop')
+        r = self._ps(f'Stop-Process -Name "{self._escape_ps(target)}" -Force -ErrorAction Stop')
         if r.returncode == 0 or "Cannot find" not in r.stderr:
             return ToolResult(True, f"Killed process: {target}")
         return ToolResult(False, None, f"Failed to kill '{target}': {r.stderr[:200]}")
@@ -278,12 +288,40 @@ class SystemControlTool(BaseTool):
                 return path
         return name  # return original if we can't resolve
 
+    @staticmethod
+    def _strip_bloated_flags(text: str) -> str:
+        """Remove excessively long --disable-features / --enable-features
+        lists that the model sometimes dumps.  These break PowerShell quote
+        parsing by exceeding the argument-string length limit.
+        """
+        text = re.sub(r'\s+--disable-features=[^\s]*', '', text)
+        text = re.sub(r'\s+--enable-features=[^\s]*', '', text)
+        return text
+
     def _start_program(self, target: str, extra: Dict) -> ToolResult:
         if not target:
             return ToolResult(False, None, "No program path provided")
 
+        # Unwrap JSON-in-JSON: target might be '{"command":"chrome", ...}'
+        stripped = target.strip()
+        if stripped.startswith("{"):
+            try:
+                inner = json.loads(stripped)
+                if isinstance(inner, dict):
+                    target = str(inner.get("target",
+                                 inner.get("command",
+                                 inner.get("program", target))))
+                    if "arguments" in inner and not extra.get("arguments"):
+                        extra = dict(extra)
+                        extra["arguments"] = inner["arguments"]
+            except (json.JSONDecodeError, TypeError):
+                pass
+
         # Strip wrapping quotes from the whole target
         target = target.strip().strip('"\'')
+
+        # Strip bloated flag lists before anything else
+        target = self._strip_bloated_flags(target)
 
         # Extract the base program name for safety checks
         target_base = target.split()[0]  # first token (program name)
@@ -319,15 +357,21 @@ class SystemControlTool(BaseTool):
         else:
             program = target
 
+        # Strip bloated flags from args too
+        args = self._strip_bloated_flags(args)
+
+        # Cap argument length to prevent PowerShell "missing terminator" errors
+        if len(args) > 2000:
+            self.logger.warning("Truncating oversized arguments (%d chars)", len(args))
+            args = args[:2000]
+
         # Resolve short browser names to full paths (chrome → C:\...\chrome.exe)
         program = self._resolve_program(program)
 
         # Build the PowerShell command
-        cmd = f'Start-Process -FilePath "{program}"'
+        cmd = f'Start-Process -FilePath "{self._escape_ps(program)}"'
         if args:
-            # Escape inner double-quotes in the argument
-            escaped_args = args.replace('"', '`"')
-            cmd += f' -ArgumentList "{escaped_args}"'
+            cmd += f' -ArgumentList "{self._escape_ps(args)}"'
 
         self.logger.debug("start_program cmd: %s", cmd)
         r = self._ps(cmd)
@@ -338,7 +382,7 @@ class SystemControlTool(BaseTool):
     # -- Services --
 
     def _start_service(self, target: str, extra: Dict) -> ToolResult:
-        r = self._ps(f'Start-Service -Name "{target}" -ErrorAction Stop')
+        r = self._ps(f'Start-Service -Name "{self._escape_ps(target)}" -ErrorAction Stop')
         if r.returncode == 0:
             return ToolResult(True, f"Service '{target}' started")
         return ToolResult(False, None, f"Failed to start service '{target}': {r.stderr[:200]}")
@@ -350,7 +394,7 @@ class SystemControlTool(BaseTool):
                 f"BLOCKED: '{target}' is a critical Windows service. "
                 f"Stopping it could cause system instability or security issues."
             )
-        r = self._ps(f'Stop-Service -Name "{target}" -Force -ErrorAction Stop')
+        r = self._ps(f'Stop-Service -Name "{self._escape_ps(target)}" -Force -ErrorAction Stop')
         if r.returncode == 0:
             return ToolResult(True, f"Service '{target}' stopped")
         return ToolResult(False, None, f"Failed to stop service '{target}': {r.stderr[:200]}")
@@ -362,7 +406,7 @@ class SystemControlTool(BaseTool):
                 f"BLOCKED: '{target}' is a critical Windows service. "
                 f"Restarting it could cause system instability."
             )
-        r = self._ps(f'Restart-Service -Name "{target}" -Force -ErrorAction Stop')
+        r = self._ps(f'Restart-Service -Name "{self._escape_ps(target)}" -Force -ErrorAction Stop')
         if r.returncode == 0:
             return ToolResult(True, f"Service '{target}' restarted")
         return ToolResult(False, None, f"Failed to restart service '{target}': {r.stderr[:200]}")
@@ -426,7 +470,7 @@ class SystemControlTool(BaseTool):
         password = extra.get("password", "")
 
         # Check if profile already exists
-        r = self._ps(f'netsh wlan show profile name="{target}"')
+        r = self._ps(f'netsh wlan show profile name="{self._escape_ps(target)}"')
         if r.returncode != 0 and password:
             # Create a profile with the password
             xml = (
@@ -447,7 +491,7 @@ class SystemControlTool(BaseTool):
             self._ps(f'netsh wlan add profile filename="{tmp}"')
             os.unlink(tmp)
 
-        r = self._ps(f'netsh wlan connect name="{target}"')
+        r = self._ps(f'netsh wlan connect name="{self._escape_ps(target)}"')
         if r.returncode == 0:
             return ToolResult(True, f"Connecting to WiFi: {target}")
         return ToolResult(False, None, f"WiFi connect failed: {r.stderr[:200]} {r.stdout[:200]}")
@@ -457,13 +501,13 @@ class SystemControlTool(BaseTool):
         return ToolResult(True, "WiFi disconnected")
 
     def _enable_adapter(self, target: str, extra: Dict) -> ToolResult:
-        r = self._ps(f'Enable-NetAdapter -Name "{target}" -Confirm:$false')
+        r = self._ps(f'Enable-NetAdapter -Name "{self._escape_ps(target)}" -Confirm:$false')
         if r.returncode == 0:
             return ToolResult(True, f"Adapter '{target}' enabled")
         return ToolResult(False, None, f"Failed: {r.stderr[:200]}")
 
     def _disable_adapter(self, target: str, extra: Dict) -> ToolResult:
-        r = self._ps(f'Disable-NetAdapter -Name "{target}" -Confirm:$false')
+        r = self._ps(f'Disable-NetAdapter -Name "{self._escape_ps(target)}" -Confirm:$false')
         if r.returncode == 0:
             return ToolResult(True, f"Adapter '{target}' disabled")
         return ToolResult(False, None, f"Failed: {r.stderr[:200]}")
@@ -475,9 +519,10 @@ class SystemControlTool(BaseTool):
             return ToolResult(False, None, "No Bluetooth device name provided")
 
         # Use PowerShell to invoke Bluetooth connection via DeviceCenter
+        safe_target = self._escape_ps(target)
         cmd = (
             f'$device = Get-PnpDevice -Class Bluetooth | '
-            f'Where-Object {{ $_.FriendlyName -match "{target}" }} | Select-Object -First 1; '
+            f'Where-Object {{ $_.FriendlyName -match "{safe_target}" }} | Select-Object -First 1; '
             f'if ($device) {{ Enable-PnpDevice -InstanceId $device.InstanceId -Confirm:$false; "Connected" }} '
             f'else {{ "Device not found" }}'
         )
@@ -488,9 +533,10 @@ class SystemControlTool(BaseTool):
         return ToolResult(False, None, f"Bluetooth connect failed: {output} {r.stderr[:200]}")
 
     def _disconnect_bluetooth(self, target: str, extra: Dict) -> ToolResult:
+        safe_target = self._escape_ps(target)
         cmd = (
             f'$device = Get-PnpDevice -Class Bluetooth | '
-            f'Where-Object {{ $_.FriendlyName -match "{target}" }} | Select-Object -First 1; '
+            f'Where-Object {{ $_.FriendlyName -match "{safe_target}" }} | Select-Object -First 1; '
             f'if ($device) {{ Disable-PnpDevice -InstanceId $device.InstanceId -Confirm:$false; "Disconnected" }} '
             f'else {{ "Device not found" }}'
         )
@@ -507,10 +553,11 @@ class SystemControlTool(BaseTool):
             return ToolResult(False, None, "No file path provided")
 
         printer = extra.get("printer", "")
+        safe_target = self._escape_ps(target)
         if printer:
-            cmd = f'Start-Process -FilePath "{target}" -Verb PrintTo -ArgumentList "{printer}"'
+            cmd = f'Start-Process -FilePath "{safe_target}" -Verb PrintTo -ArgumentList "{self._escape_ps(printer)}"'
         else:
-            cmd = f'Start-Process -FilePath "{target}" -Verb Print'
+            cmd = f'Start-Process -FilePath "{safe_target}" -Verb Print'
 
         r = self._ps(cmd)
         if r.returncode == 0:
@@ -518,6 +565,11 @@ class SystemControlTool(BaseTool):
         return ToolResult(False, None, f"Print failed: {r.stderr[:200]}")
 
     # -- Firewall --
+
+    # Allowed values for firewall parameters — reject anything else
+    _VALID_FW_DIRECTIONS = {"Inbound", "Outbound"}
+    _VALID_FW_ACTIONS = {"Allow", "Block"}
+    _VALID_FW_PROTOCOLS = {"TCP", "UDP", "ICMPv4", "ICMPv6", "Any"}
 
     def _add_firewall_rule(self, target: str, extra: Dict) -> ToolResult:
         if not target:
@@ -529,14 +581,24 @@ class SystemControlTool(BaseTool):
         protocol = extra.get("protocol", "TCP")
         program = extra.get("program", "")
 
+        # Validate enum parameters to prevent injection via unquoted values
+        if direction not in self._VALID_FW_DIRECTIONS:
+            return ToolResult(False, None, f"Invalid direction: {direction}. Use: {self._VALID_FW_DIRECTIONS}")
+        if fw_action not in self._VALID_FW_ACTIONS:
+            return ToolResult(False, None, f"Invalid action: {fw_action}. Use: {self._VALID_FW_ACTIONS}")
+        if protocol not in self._VALID_FW_PROTOCOLS:
+            return ToolResult(False, None, f"Invalid protocol: {protocol}. Use: {self._VALID_FW_PROTOCOLS}")
+        if port and not re.match(r'^[\d,\-]+$', str(port)):
+            return ToolResult(False, None, f"Invalid port: {port}. Use digits, commas, or ranges (e.g. 80,443 or 8000-9000)")
+
         cmd = (
-            f'New-NetFirewallRule -DisplayName "{target}" '
+            f'New-NetFirewallRule -DisplayName "{self._escape_ps(target)}" '
             f'-Direction {direction} -Action {fw_action}'
         )
         if port:
             cmd += f' -LocalPort {port} -Protocol {protocol}'
         if program:
-            cmd += f' -Program "{program}"'
+            cmd += f' -Program "{self._escape_ps(program)}"'
 
         r = self._ps(cmd)
         if r.returncode == 0 or r.stdout:
@@ -544,7 +606,7 @@ class SystemControlTool(BaseTool):
         return ToolResult(False, None, f"Failed to add rule: {r.stderr[:200]}")
 
     def _remove_firewall_rule(self, target: str, extra: Dict) -> ToolResult:
-        r = self._ps(f'Remove-NetFirewallRule -DisplayName "{target}" -ErrorAction Stop')
+        r = self._ps(f'Remove-NetFirewallRule -DisplayName "{self._escape_ps(target)}" -ErrorAction Stop')
         if r.returncode == 0:
             return ToolResult(True, f"Firewall rule '{target}' removed")
         return ToolResult(False, None, f"Failed to remove rule: {r.stderr[:200]}")
