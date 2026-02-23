@@ -122,7 +122,10 @@ def create_enhanced_titan(config: Optional[Dict] = None):
             tool_memory=titan.tool_memory,
         )
         titan.react_agent.coding_model = coding_model
-        titan.deep_analysis = DeepAnalysisPipeline(reasoning_model, titan.tool_registry, titan.vector_store)
+        titan.deep_analysis = DeepAnalysisPipeline(
+            reasoning_model, titan.tool_registry, titan.vector_store,
+            tool_memory=titan.tool_memory,
+        )
         titan.rag_pipeline = RAGPipeline(reasoning_model, titan.vector_store)
         titan.orchestrator = AgentOrchestrator(reasoning_model, titan.tool_registry)
         titan.autonomous_runner = AutonomousRunner(reasoning_model, titan.tool_registry, titan.orchestrator)
@@ -138,7 +141,10 @@ def create_enhanced_titan(config: Optional[Dict] = None):
             model, titan.tool_registry, max_iterations=15,
             tool_memory=titan.tool_memory,
         )
-        titan.deep_analysis = DeepAnalysisPipeline(model, titan.tool_registry, titan.vector_store)
+        titan.deep_analysis = DeepAnalysisPipeline(
+            model, titan.tool_registry, titan.vector_store,
+            tool_memory=titan.tool_memory,
+        )
         titan.rag_pipeline = RAGPipeline(model, titan.vector_store)
         titan.orchestrator = AgentOrchestrator(model, titan.tool_registry)
         titan.autonomous_runner = AutonomousRunner(model, titan.tool_registry, titan.orchestrator)

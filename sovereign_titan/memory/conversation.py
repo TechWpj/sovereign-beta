@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import random
+import threading
 import time
 from collections import deque
 from typing import Any, Deque, Dict, List, Optional
@@ -21,6 +22,7 @@ class ConversationMemory:
         self.max_history = max_history
         self.summarize_threshold = summarize_threshold
         self.logger = logging.getLogger("ConversationMemory")
+        self._lock = threading.Lock()
 
         # In-memory recent history
         self.history: Deque[Dict[str, Any]] = deque(maxlen=max_history)
@@ -37,7 +39,8 @@ class ConversationMemory:
             "metadata": metadata or {}
         }
 
-        self.history.append(turn)
+        with self._lock:
+            self.history.append(turn)
 
         # Store in vector memory
         self.vector_store.add(
@@ -96,17 +99,18 @@ class ConversationMemory:
         stores it in the conversations collection, then removes the summarized
         turns from the in-memory deque.
         """
-        if len(self.history) < self.summarize_threshold:
-            return
+        with self._lock:
+            if len(self.history) < self.summarize_threshold:
+                return
 
-        # Take the oldest half of history
-        n_to_summarize = len(self.history) // 2
-        if n_to_summarize < 2:
-            return
+            # Take the oldest half of history
+            n_to_summarize = len(self.history) // 2
+            if n_to_summarize < 2:
+                return
 
-        turns_to_summarize = []
-        for _ in range(n_to_summarize):
-            turns_to_summarize.append(self.history.popleft())
+            turns_to_summarize = []
+            for _ in range(n_to_summarize):
+                turns_to_summarize.append(self.history.popleft())
 
         # Build a compact summary: each turn truncated to 100 chars
         parts = []

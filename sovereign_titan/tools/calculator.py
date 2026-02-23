@@ -14,8 +14,25 @@ class CalculatorTool(BaseTool):
         "expression": {"type": "string", "description": "Mathematical expression to evaluate", "required": True}
     }
 
+    # Patterns that indicate dangerous expressions
+    _BLOCKED_PATTERNS = (
+        '__', 'import', 'eval', 'exec', 'compile', 'open',
+        'getattr', 'setattr', 'delattr', 'globals', 'locals',
+        'vars', 'dir', 'type', 'class', 'lambda',
+    )
+
     def execute(self, expression: str) -> ToolResult:
         import math
+
+        # Block dangerous patterns before eval
+        expr_lower = expression.lower().replace(' ', '')
+        for pattern in self._BLOCKED_PATTERNS:
+            if pattern in expr_lower:
+                return ToolResult(False, None, f"Expression contains blocked pattern: '{pattern}'")
+
+        # Block excessively long expressions (potential DoS)
+        if len(expression) > 500:
+            return ToolResult(False, None, "Expression too long (max 500 characters)")
 
         # Allowed names for evaluation
         allowed_names = {
@@ -33,10 +50,11 @@ class CalculatorTool(BaseTool):
         }
 
         try:
-            # Sanitize expression
-            expression = expression.replace('^', '**')
+            # Sanitize expression — only replace ^ when not part of hex literal
+            if '0x' not in expression.lower():
+                expression = expression.replace('^', '**')
 
-            # Evaluate safely
+            # Evaluate safely with restricted builtins
             result = eval(expression, {"__builtins__": {}}, allowed_names)
 
             return ToolResult(True, result, metadata={"expression": expression})

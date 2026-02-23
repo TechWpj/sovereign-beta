@@ -54,6 +54,8 @@ class KnowledgeGraph:
         self._type_index[entity_type].add(entity_id)
 
         self.logger.debug(f"Added entity: {name} ({entity_type})")
+        if self.persist_path:
+            self._save()
         return entity
 
     def get_entity(self, entity_id: str) -> Optional[KnowledgeEntity]:
@@ -375,8 +377,8 @@ Be specific about relationship types (founded, works_at, located_in, part_of, et
 
     def get_stats(self) -> Dict[str, Any]:
         return {
-            "entities": len(self.entities),
-            "relations": len(self.relations),
+            "entity_count": len(self.entities),
+            "relation_count": len(self.relations),
             "entity_types": dict(collections.Counter(e.entity_type for e in self.entities.values())),
             "relation_types": dict(collections.Counter(r.relation_type for r in self.relations.values()))
         }

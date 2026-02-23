@@ -105,35 +105,56 @@ def enhanced_interactive_shell(titan: SovereignTitanV101Unified) -> None:
                 continue
 
             if user_input.lower().startswith('memory add '):
-                text = user_input[11:]
-                doc_id = titan.vector_store.add(text)
-                print(f"Added to memory: {doc_id}")
+                text = user_input[11:].strip()
+                if not text:
+                    print("Usage: memory add <text>")
+                    continue
+                try:
+                    doc_id = titan.vector_store.add(text)
+                    print(f"Added to memory: {doc_id}")
+                except Exception as e:
+                    print(f"Memory error: {e}")
                 continue
 
             if user_input.lower().startswith('memory search '):
-                query = user_input[14:]
-                results = titan.vector_store.search(query)
-                print(f"\nFound {len(results)} results:")
-                for r in results:
-                    print(f"  [{r['score']:.2f}] {r['text'][:100]}...")
-                print()
+                query = user_input[14:].strip()
+                if not query:
+                    print("Usage: memory search <query>")
+                    continue
+                try:
+                    results = titan.vector_store.search(query)
+                    print(f"\nFound {len(results)} results:")
+                    for r in results:
+                        print(f"  [{r['score']:.2f}] {r.get('text', '')[:100]}...")
+                    print()
+                except Exception as e:
+                    print(f"Search error: {e}")
                 continue
 
             if user_input.lower().startswith('agent '):
-                task = user_input[6:]
+                task = user_input[6:].strip()
+                if not task:
+                    print("Usage: agent <task description>")
+                    continue
+                if not titan.react_agent:
+                    print("ReAct agent not available.")
+                    continue
                 print("\n[ReAct Agent Processing...]\n")
-                result = titan.react_agent.run(task)
+                try:
+                    result = titan.react_agent.run(task)
 
-                print("Reasoning trace:")
-                for step in result['reasoning_trace']:
-                    if 'thought' in step:
-                        print(f"  THOUGHT: {step['thought'][:100]}...")
-                    if 'action' in step:
-                        print(f"  ACTION: {step['action']}")
+                    print("Reasoning trace:")
+                    for step in result.get('reasoning_trace', []):
+                        if 'thought' in step:
+                            print(f"  THOUGHT: {step['thought'][:100]}...")
+                        if 'action' in step:
+                            print(f"  ACTION: {step['action']}")
 
-                print(f"\nAnswer: {result['answer']}")
-                print(f"Tools used: {[t['tool'] for t in result['tools_used']]}")
-                print()
+                    print(f"\nAnswer: {result.get('answer', 'No answer')}")
+                    print(f"Tools used: {[t['tool'] for t in result.get('tools_used', [])]}")
+                    print()
+                except Exception as e:
+                    print(f"\nAgent error: {e}\n")
                 continue
 
             # Regular processing

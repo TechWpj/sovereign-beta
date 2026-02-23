@@ -40,13 +40,21 @@ class CodeExecutionTool(BaseTool):
                     for alias in node.names:
                         root = alias.name.split('.')[0]
                         if root in ("os", "sys", "subprocess", "shutil", "socket",
-                                    "ctypes", "signal", "importlib"):
+                                    "ctypes", "signal", "importlib", "pickle",
+                                    "marshal", "threading", "multiprocessing",
+                                    "concurrent", "asyncio", "http", "urllib",
+                                    "requests", "pathlib", "tempfile", "glob",
+                                    "io", "builtins"):
                             return ToolResult(False, None, f"Import of '{alias.name}' not allowed")
                 elif isinstance(node, ast.ImportFrom):
                     if node.module:
                         root = node.module.split('.')[0]
                         if root in ("os", "sys", "subprocess", "shutil", "socket",
-                                    "ctypes", "signal", "importlib"):
+                                    "ctypes", "signal", "importlib", "pickle",
+                                    "marshal", "threading", "multiprocessing",
+                                    "concurrent", "asyncio", "http", "urllib",
+                                    "requests", "pathlib", "tempfile", "glob",
+                                    "io", "builtins"):
                             return ToolResult(False, None, f"Import from '{node.module}' not allowed")
                 elif isinstance(node, ast.Call):
                     if isinstance(node.func, ast.Name):

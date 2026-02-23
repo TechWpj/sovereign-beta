@@ -233,9 +233,22 @@ class VectorMemoryStore:
             # Calculate similarities
             scored = []
             for doc in docs:
-                # Apply metadata filter
+                # Apply metadata filter (supports basic operators like $ne)
                 if filter_metadata:
-                    match = all(doc['metadata'].get(k) == v for k, v in filter_metadata.items())
+                    match = True
+                    for k, v in filter_metadata.items():
+                        doc_val = doc['metadata'].get(k)
+                        if isinstance(v, dict):
+                            # Handle operator syntax (e.g. {"$ne": value})
+                            if "$ne" in v and doc_val == v["$ne"]:
+                                match = False
+                                break
+                            elif "$eq" in v and doc_val != v["$eq"]:
+                                match = False
+                                break
+                        elif doc_val != v:
+                            match = False
+                            break
                     if not match:
                         continue
 

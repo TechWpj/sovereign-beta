@@ -120,10 +120,11 @@ class SelfImprovementEngine:
         if len(learnable_feedback) < min_count:
             return
 
-        # Analyze patterns
+        # Analyze patterns (track exactly which items are sent for analysis)
+        batch = learnable_feedback[:10]
         feedback_text = "\n\n".join([
             f"Query: {f.query}\nResponse: {f.response[:300]}\nIssue: {f.feedback_text}"
-            for f in learnable_feedback[:10]
+            for f in batch
         ])
 
         prompt = f"""Analyze these poor responses and identify patterns:
@@ -159,8 +160,8 @@ Output JSON:
                     self.patterns[pattern.id] = pattern
                     self._stats["patterns_learned"] += 1
 
-                # Mark feedback as processed
-                for f in learnable_feedback[:10]:
+                # Mark the analyzed batch as processed
+                for f in batch:
                     f.processed = True
 
         except Exception as e:

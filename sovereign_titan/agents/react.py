@@ -340,7 +340,9 @@ RULES:
             elif parsed['type'] == 'action':
                 format_failures = 0
                 tool_name = parsed['action']
-                tool_input = parsed['action_input']
+                tool_input = parsed.get('action_input') or {}
+                if not isinstance(tool_input, dict):
+                    tool_input = self._infer_input(tool_name, str(tool_input))
 
                 tool_name, tool_input = self._auto_correct_tool(
                     tool_name, tool_input,
@@ -393,7 +395,7 @@ RULES:
                 self._record_outcome(
                     action_type, tool_name, tool_input,
                     result.success,
-                    str(result.error) if not result.success else "",
+                    str(result.error or "Unknown error") if not result.success else "",
                 )
 
                 # Track consecutive failures of the same tool
@@ -512,13 +514,15 @@ RULES:
                 yield {"type": "thought", "content": parsed["thought"]}
 
             if parsed["type"] == "answer":
-                yield {"type": "answer", "content": parsed["content"]}
+                yield {"type": "answer", "content": self._sanitize_answer(parsed["content"])}
                 return
 
             elif parsed["type"] == "action":
                 format_failures = 0
                 tool_name = parsed["action"]
-                tool_input = parsed["action_input"]
+                tool_input = parsed.get("action_input") or {}
+                if not isinstance(tool_input, dict):
+                    tool_input = self._infer_input(tool_name, str(tool_input))
 
                 tool_name, tool_input = self._auto_correct_tool(
                     tool_name, tool_input,
@@ -576,7 +580,7 @@ RULES:
                 self._record_outcome(
                     action_type, tool_name, tool_input,
                     result.success,
-                    str(result.error) if not result.success else "",
+                    str(result.error or "Unknown error") if not result.success else "",
                 )
 
                 # Track consecutive failures
@@ -613,7 +617,7 @@ RULES:
                         "Model not following ReAct format after %d attempts; "
                         "treating raw response as direct answer.", format_failures,
                     )
-                    yield {"type": "answer", "content": response.strip()}
+                    yield {"type": "answer", "content": self._sanitize_answer(response)}
                     return
 
                 messages.append(response)
@@ -665,16 +669,14 @@ RULES:
             result['type'] = 'action'
             result['action'] = action_match.group(1).strip()
 
-            # Extract ACTION_INPUT — try JSON first, then bare value fallback
-            input_match = re.search(
-                r'ACTION_INPUT:\s*(\{.+?\})\s*(?:$|OBSERVATION|THOUGHT|ACTION|ANSWER)',
-                response, _I,
-            )
-            if not input_match:
-                input_match = re.search(r'ACTION_INPUT:\s*(\{.+\})', response, _I)
-            if input_match:
-                raw_json = input_match.group(1)
-                result['action_input'] = self._parse_json_lenient(raw_json)
+            # Extract ACTION_INPUT — use brace-counting for robust JSON extraction
+            ai_marker = re.search(r'ACTION_INPUT:\s*', response, re.IGNORECASE)
+            json_extracted = None
+            if ai_marker:
+                rest = response[ai_marker.end():]
+                json_extracted = self._extract_json_object(rest)
+            if json_extracted is not None:
+                result['action_input'] = self._parse_json_lenient(json_extracted)
             else:
                 bare_match = re.search(
                     r'ACTION_INPUT:\s*(.+?)(?:\n|$)', response, re.IGNORECASE,
@@ -691,6 +693,41 @@ RULES:
                     result['action_input'] = {}
 
         return result
+
+    @staticmethod
+    def _extract_json_object(text: str) -> Optional[str]:
+        """Extract a JSON object from text using brace-counting.
+
+        Handles nested braces, quoted strings containing braces, and
+        escaped quotes. Returns the raw JSON string or None.
+        """
+        start = text.find('{')
+        if start == -1:
+            return None
+        depth = 0
+        in_string = False
+        escape_next = False
+        for i in range(start, len(text)):
+            ch = text[i]
+            if escape_next:
+                escape_next = False
+                continue
+            if ch == '\\':
+                escape_next = True
+                continue
+            if ch == '"' and not escape_next:
+                in_string = not in_string
+                continue
+            if in_string:
+                continue
+            if ch == '{':
+                depth += 1
+            elif ch == '}':
+                depth -= 1
+                if depth == 0:
+                    return text[start:i + 1]
+        # Unbalanced braces — return what we have
+        return text[start:] if depth > 0 else None
 
     @staticmethod
     def _parse_json_lenient(raw: str) -> Dict[str, Any]:
@@ -728,10 +765,24 @@ RULES:
         except json.JSONDecodeError:
             pass
 
-        # Step 3: Try extracting key-value pairs manually
+        # Step 3: Try extracting key-value pairs manually (strings, numbers, booleans)
         pairs = {}
-        for m in re.finditer(r'["\']?(\w+)["\']?\s*:\s*["\']([^"\']*)["\']', raw):
-            pairs[m.group(1)] = m.group(2)
+        for m in re.finditer(
+            r'["\']?(\w+)["\']?\s*:\s*'
+            r'(?:["\']([^"\']*)["\']'           # quoted string value
+            r'|(\d+(?:\.\d+)?)'                 # numeric value
+            r'|(true|false|null))',              # boolean/null
+            raw, re.IGNORECASE,
+        ):
+            key = m.group(1)
+            if m.group(2) is not None:
+                pairs[key] = m.group(2)
+            elif m.group(3) is not None:
+                val = m.group(3)
+                pairs[key] = float(val) if '.' in val else int(val)
+            elif m.group(4) is not None:
+                lv = m.group(4).lower()
+                pairs[key] = True if lv == 'true' else (False if lv == 'false' else None)
         if pairs:
             return pairs
 
@@ -740,12 +791,18 @@ RULES:
     @staticmethod
     def _sanitize_answer(text: str) -> str:
         """Strip any leaked ReAct markers, <think> tags, and \\boxed{} from
-        text before returning it to the user."""
+        text before returning it to the user.
+
+        Only removes markers that appear alone at the start of a line
+        (i.e. actual ReAct protocol lines), not mentions within content.
+        """
         text = re.sub(r'<think>.*?</think>\s*', '', text, flags=re.DOTALL)
         text = re.sub(r'\\boxed\{([^}]*)\}', r'\1', text)
+        # Only strip lines that are purely ReAct protocol (marker at start of line,
+        # optionally preceded by whitespace, with no other content before the marker)
         text = re.sub(
-            r'^(THOUGHT|ACTION|ACTION_INPUT|OBSERVATION)\s*:.*$',
-            '', text, flags=re.MULTILINE | re.IGNORECASE,
+            r'^\s*(THOUGHT|ACTION|ACTION_INPUT|OBSERVATION)\s*:.*$',
+            '', text, flags=re.MULTILINE,
         )
         text = re.sub(r'\n{3,}', '\n\n', text)
         return text.strip()

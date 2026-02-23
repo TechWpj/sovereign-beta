@@ -93,7 +93,7 @@ if FASTAPI_AVAILABLE:
 
 
 # Endpoints that never require authentication
-_PUBLIC_PATHS = frozenset({"/", "/health", "/docs", "/openapi.json", "/redoc", "/favicon.svg", "/v1/events"})
+_PUBLIC_PATHS = frozenset({"/", "/health", "/docs", "/openapi.json", "/redoc", "/favicon.svg"})
 _PUBLIC_PREFIXES = ("/assets/",)
 
 
@@ -479,10 +479,16 @@ class TitanAPIServer:
                     if not self._authorize_action(ActionCategory.EXECUTE_TRADE, {"source": "api_deep"}):
                         raise HTTPException(status_code=403, detail="Action denied by security policy")
 
+                    deep_system = system_prompt or ""
+                    if cognitive_ctx:
+                        deep_system = (deep_system + "\n" + cognitive_ctx).strip()
+                    if conv_ctx:
+                        deep_system = (deep_system + "\n" + conv_ctx).strip()
+
                     completion_id = f"chatcmpl-{uuid.uuid4().hex[:8]}"
                     return StreamingResponse(
                         self._stream_deep_analysis_response(
-                            last_user_msg, system_prompt, completion_id, request.model,
+                            last_user_msg, deep_system or None, completion_id, request.model,
                         ),
                         media_type="text/event-stream",
                     )
@@ -548,8 +554,8 @@ class TitanAPIServer:
                             metadata={"type": "conversation_snippet", "timestamp": time.time()},
                             collection="default",
                         )
-                    except Exception:
-                        pass
+                    except Exception as exc:
+                        self.logger.debug("Failed to store conversation snippet: %s", exc)
 
                 # Auto-track interaction for self-improvement
                 self_improve = getattr(self.titan, 'self_improve', None)
@@ -680,7 +686,10 @@ class TitanAPIServer:
             """Convert text to speech audio. Accepts JSON {"text": "..."}.
             Returns audio file (mp3 or wav).
             """
-            body = await request.json()
+            try:
+                body = await request.json()
+            except Exception:
+                raise HTTPException(status_code=400, detail="Invalid JSON body")
             text = body.get("text", "")
             if not text:
                 raise HTTPException(status_code=400, detail="No text provided")
@@ -878,14 +887,21 @@ class TitanAPIServer:
                 except asyncio.CancelledError:
                     pass
                 finally:
-                    # Unregister callbacks
-                    if self.inner_monologue and on_thought in self.inner_monologue._broadcast_callbacks:
-                        self.inner_monologue._broadcast_callbacks.remove(on_thought)
+                    # Unregister callbacks (use try/except to avoid race conditions)
+                    if self.inner_monologue:
+                        try:
+                            self.inner_monologue._broadcast_callbacks.remove(on_thought)
+                        except (ValueError, AttributeError):
+                            pass
                     if self.bg_manager:
-                        if on_task_progress in self.bg_manager._progress_callbacks:
+                        try:
                             self.bg_manager._progress_callbacks.remove(on_task_progress)
-                        if on_task_complete in self.bg_manager._completion_callbacks:
+                        except (ValueError, AttributeError):
+                            pass
+                        try:
                             self.bg_manager._completion_callbacks.remove(on_task_complete)
+                        except (ValueError, AttributeError):
+                            pass
 
             return StreamingResponse(generate(), media_type="text/event-stream")
 
@@ -894,7 +910,10 @@ class TitanAPIServer:
             """Submit a background task."""
             if not self.bg_manager:
                 raise HTTPException(status_code=503, detail="Background task manager not available")
-            body = await request.json()
+            try:
+                body = await request.json()
+            except Exception:
+                raise HTTPException(status_code=400, detail="Invalid JSON body")
             description = body.get("description", "")
             if not description:
                 raise HTTPException(status_code=400, detail="No task description provided")
@@ -960,7 +979,10 @@ class TitanAPIServer:
             kg = getattr(self.titan, 'knowledge_graph', None)
             if not kg:
                 raise HTTPException(status_code=503, detail="Knowledge graph not available")
-            body = await request.json()
+            try:
+                body = await request.json()
+            except Exception:
+                raise HTTPException(status_code=400, detail="Invalid JSON body")
             query_text = body.get("query", "")
             if not query_text:
                 raise HTTPException(status_code=400, detail="No query provided")
@@ -1116,14 +1138,48 @@ class TitanAPIServer:
 
             try:
                 while True:
-                    data = await websocket.receive_json()
-                    message = data.get("message", "")
+                    try:
+                        data = await websocket.receive_json()
+                    except Exception:
+                        await websocket.send_json({"type": "error", "content": "Invalid JSON"})
+                        continue
 
+                    message = data.get("message", "").strip()
+                    if not message:
+                        await websocket.send_json({"type": "error", "content": "Empty message"})
+                        continue
+
+                    # Log to conversation memory
+                    if self.conversation_memory:
+                        try:
+                            self.conversation_memory.add_turn("user", message)
+                        except Exception:
+                            pass
+
+                    # Build context
+                    ws_cognitive_ctx = ""
+                    if self.inner_monologue:
+                        try:
+                            ws_cognitive_ctx = self.inner_monologue.get_cognitive_context(message)
+                        except Exception:
+                            pass
+
+                    response = ""
                     if self.titan.cognitive_core:
-                        result = self.titan.process(message)
-                        response = result.get("response", "")
+                        try:
+                            result = self.titan.process(message)
+                            response = result.get("response", "")
+                        except Exception as proc_err:
+                            response = f"Processing error: {proc_err}"
                     else:
                         response = "Cognitive core not available"
+
+                    # Log response to conversation memory
+                    if self.conversation_memory and response:
+                        try:
+                            self.conversation_memory.add_turn("assistant", response)
+                        except Exception:
+                            pass
 
                     await websocket.send_json({
                         "type": "response",
@@ -1134,7 +1190,10 @@ class TitanAPIServer:
                 self.logger.info("WebSocket disconnected")
             except Exception as e:
                 self.logger.error(f"WebSocket error: {e}")
-                await websocket.close()
+                try:
+                    await websocket.close()
+                except Exception:
+                    pass
 
     async def _stream_agent_response(
         self, task: str, system_prompt: Optional[str],

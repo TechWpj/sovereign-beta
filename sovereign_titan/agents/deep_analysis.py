@@ -111,9 +111,9 @@ class DeepAnalysisPipeline:
             max_tokens=1024,
         )
 
-        return self._parse_plan(response)
+        return self._parse_plan(response, task)
 
-    def _parse_plan(self, response: str) -> List[Dict[str, str]]:
+    def _parse_plan(self, response: str, task: str = "") -> List[Dict[str, str]]:
         """Parse the LLM's phase plan from JSON."""
         # Try to extract JSON array from response
         # Strip markdown code fences if present
@@ -196,7 +196,7 @@ class DeepAnalysisPipeline:
                     findings_parts = []
                     for r in prior:
                         pname = r.get("metadata", {}).get("phase_name", "Unknown")
-                        findings_parts.append(f"[{pname}]: {r['text']}")
+                        findings_parts.append(f"[{pname}]: {r.get('text', 'No findings')}")
                     memory_context = "\n\n".join(findings_parts)
             except Exception as exc:
                 self.logger.warning("Failed to retrieve prior findings: %s", exc)
@@ -275,7 +275,7 @@ class DeepAnalysisPipeline:
                     meta = r.get("metadata", {})
                     phase = meta.get("phase", "?")
                     pname = meta.get("phase_name", "Unknown")
-                    parts.append(f"## Phase {phase}: {pname}\n{r['text']}")
+                    parts.append(f"## Phase {phase}: {pname}\n{r.get('text', 'No findings')}")
                 all_findings = "\n\n".join(parts)
         except Exception as exc:
             self.logger.warning("Failed to retrieve findings for synthesis: %s", exc)
