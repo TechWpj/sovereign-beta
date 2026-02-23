@@ -8,6 +8,7 @@ export function useEventStream() {
   const [timeContext, setTimeContext] = useState(null);
   const esRef = useRef(null);
   const reconnectTimer = useRef(null);
+  const seenThoughtIds = useRef(new Set());
 
   useEffect(() => {
     function connect() {
@@ -24,6 +25,15 @@ export function useEventStream() {
       es.addEventListener('consciousness_thought', (e) => {
         try {
           const thought = JSON.parse(e.data);
+          // Dedup: skip if we've already seen this thought (React strict mode can double-mount)
+          const id = thought.timestamp || thought.text;
+          if (seenThoughtIds.current.has(id)) return;
+          seenThoughtIds.current.add(id);
+          // Prune dedup set to prevent unbounded growth in long sessions
+          if (seenThoughtIds.current.size > 200) {
+            const entries = Array.from(seenThoughtIds.current);
+            seenThoughtIds.current = new Set(entries.slice(-100));
+          }
           setThoughts((prev) => [...prev.slice(-49), thought]);
         } catch {}
       });

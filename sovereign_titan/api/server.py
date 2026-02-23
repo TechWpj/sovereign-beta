@@ -162,6 +162,7 @@ class TitanAPIServer:
                 self.tool_registry,
                 tool_memory=tool_memory,
                 self_improvement=self_improve,
+                inner_monologue=self.inner_monologue,
             )
             self.logger.info("ReAct agent initialized")
 

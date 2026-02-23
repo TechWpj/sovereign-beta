@@ -29,7 +29,7 @@ class ToolResult:
 
     def __str__(self) -> str:
         if self.success:
-            return f"Success: {str(self.output)[:500]}"
+            return f"Success: {str(self.output)[:2000]}"
         return f"Error: {self.error}"
 
 

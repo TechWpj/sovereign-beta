@@ -187,9 +187,13 @@ def create_enhanced_titan(config: Optional[Dict] = None):
     # Background Task Manager
     titan.bg_manager = BackgroundTaskManager()
 
-    # Wire time awareness into the ReAct agent
+    # Wire consciousness into agents created before inner_monologue existed
     if hasattr(titan, 'react_agent') and titan.react_agent and titan.inner_monologue:
         titan.react_agent.inner_monologue = titan.inner_monologue
+    if hasattr(titan, 'deep_analysis') and titan.deep_analysis and titan.inner_monologue:
+        titan.deep_analysis.inner_monologue = titan.inner_monologue
+    if hasattr(titan, 'deep_analysis') and titan.deep_analysis and titan.tool_memory:
+        titan.deep_analysis.tool_memory = titan.tool_memory
 
     # API server
     titan.api_server = TitanAPIServer(titan)

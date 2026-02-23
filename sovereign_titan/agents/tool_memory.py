@@ -31,12 +31,14 @@ _ACTION_PATTERNS: List[tuple] = [
     # calculate before web_search so "what is 2+2" routes to calculate
     ("calculate", re.compile(
         r"\b(calculate|compute|math|solve|equation)\b|what\s*is\s*\d", re.I)),
+    # open_url must be before play_media so "open youtube.com" -> open_url not play_media
     ("open_url", re.compile(
-        r"\b(go\s*to|open|visit|navigate)\b.*\b(url|http|www|\.com|\.org|\.net|website)\b", re.I)),
+        r"\b(go\s*to|open|visit|navigate)\b.*\b(url|http|www|\.com|\.org|\.net|website|"
+        r"youtube|reddit|twitter|github|google)\b", re.I)),
     ("play_media", re.compile(
-        r"\b(play|stream)\b.*(song|video|music|youtube|spotify|media)\b", re.I)),
+        r"\b(play|stream)\b.*(song|video|music|spotify|media)\b", re.I)),
     ("web_search", re.compile(
-        r"\b(search|find|look\s*up|google|bing|what\s*is|who\s*is|how\s*to)\b", re.I)),
+        r"\b(search|find|look\s*up|google|bing)\b(?!.*\bfile\b)", re.I)),
     ("file_read", re.compile(
         r"\b(read|show|display|cat|view)\b.*(file|document|log|config|txt|json|csv)\b", re.I)),
     ("file_write", re.compile(
@@ -239,12 +241,22 @@ class ToolOutcomeMemory:
 
     def suggest_alternative(self, action_type: str,
                             failed_tool: str) -> Optional[str]:
-        """Suggest a different tool that has worked for this action type."""
-        working = self.get_working_tools(action_type)
-        for tool in working:
-            if tool != failed_tool:
-                return tool
-        return None
+        """Suggest a different tool that has worked for this action type.
+
+        Returns the tool with the highest success rate (excluding failed_tool).
+        """
+        records = self._outcomes.get(action_type, [])
+        best_tool = None
+        best_rate = -1.0
+        for rec in records:
+            if rec.tool == failed_tool or rec.success_count == 0:
+                continue
+            total = rec.success_count + rec.fail_count
+            rate = rec.success_count / total if total > 0 else 0.0
+            if rate > best_rate:
+                best_rate = rate
+                best_tool = rec.tool
+        return best_tool
 
     def get_untried_tools(self, action_type: str,
                           tried_tools: List[str],
@@ -253,46 +265,68 @@ class ToolOutcomeMemory:
         tried_set = set(tried_tools)
         return [t for t in available_tools if t not in tried_set]
 
+    # Minimum total attempts before a record contributes to hints.
+    # Prevents noisy hints from 1-2 accidental successes/failures.
+    MIN_SAMPLE_SIZE = 3
+
     def get_hint(self, action_type: str) -> str:
-        """Generate a hint string for the model about what works."""
+        """Generate a hint string for the model about what works.
+
+        Only includes records with >= MIN_SAMPLE_SIZE total attempts.
+        Sorts recommendations by success rate (best first) so the model
+        sees the strongest signals at the top.
+        """
         records = self._outcomes.get(action_type, [])
         if not records:
             return ""
 
-        parts = []
+        # Build (rate, text) tuples for sorting
+        scored: List[tuple] = []
         for rec in records:
             total = rec.success_count + rec.fail_count
-            if total == 0:
+            if total < self.MIN_SAMPLE_SIZE:
                 continue
-            if rec.success_count > 0 and rec.fail_count == 0:
-                parts.append(
-                    f"use {rec.tool} — worked {rec.success_count}/{total} times"
-                )
-            elif rec.success_count == 0 and rec.fail_count > 0:
-                parts.append(
-                    f"Do NOT use {rec.tool} — failed {rec.fail_count}/{total} times"
-                )
+            rate = rec.success_count / total if total > 0 else 0.0
+            if rate == 1.0:
+                text = f"use {rec.tool} ({rec.success_count}/{total} success)"
+            elif rate == 0.0:
+                text = f"Do NOT use {rec.tool} (0/{total} success)"
             else:
-                rate = rec.success_count / total
-                parts.append(
-                    f"{rec.tool}: {rate:.0%} success ({rec.success_count}/{total})"
-                )
+                text = f"{rec.tool}: {rate:.0%} success ({rec.success_count}/{total})"
+            scored.append((rate, text))
 
-        if not parts:
+        if not scored:
             return ""
+        # Best tools first, worst last
+        scored.sort(key=lambda x: x[0], reverse=True)
+        parts = [text for _, text in scored]
         return f"For '{action_type}': " + ". ".join(parts) + "."
 
     def get_all_hints(self) -> str:
-        """Generate a full hints block for injection into the system prompt."""
-        hints = []
-        for action_type in sorted(self._outcomes.keys()):
+        """Generate a full hints block for injection into the system prompt.
+
+        Sorts action types so categories with the strongest signals appear first.
+        """
+        hint_items: List[tuple] = []  # (best_rate, hint_text)
+        for action_type, records in self._outcomes.items():
             h = self.get_hint(action_type)
-            if h:
-                hints.append(f"- {h}")
-        if not hints:
+            if not h:
+                continue
+            # Score this category by its best tool's success rate
+            best_rate = 0.0
+            for rec in records:
+                total = rec.success_count + rec.fail_count
+                if total >= self.MIN_SAMPLE_SIZE:
+                    rate = rec.success_count / total
+                    best_rate = max(best_rate, rate)
+            hint_items.append((best_rate, f"- {h}"))
+
+        if not hint_items:
             return ""
+        # Categories with strongest evidence first
+        hint_items.sort(key=lambda x: x[0], reverse=True)
         return (
             "\nLEARNED TOOL PREFERENCES (from past experience):\n"
-            + "\n".join(hints)
+            + "\n".join(text for _, text in hint_items)
             + "\n"
         )

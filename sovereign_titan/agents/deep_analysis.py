@@ -27,10 +27,14 @@ class DeepAnalysisPipeline:
         model_nexus: ModelNexus,
         tool_registry: ToolRegistry,
         vector_store: VectorMemoryStore,
+        tool_memory=None,
+        inner_monologue=None,
     ):
         self.model = model_nexus
         self.tools = tool_registry
         self.vector_store = vector_store
+        self.tool_memory = tool_memory
+        self.inner_monologue = inner_monologue
         self.logger = logging.getLogger("DeepAnalysis")
 
     def run_streaming(
@@ -215,7 +219,11 @@ class DeepAnalysisPipeline:
         )
 
         # Create a fresh agent for this phase
-        agent = ReActAgent(self.model, self.tools, max_iterations=10)
+        agent = ReActAgent(
+            self.model, self.tools, max_iterations=10,
+            tool_memory=self.tool_memory,
+            inner_monologue=self.inner_monologue,
+        )
 
         # Run the agent and yield its events with phase annotation
         findings = ""

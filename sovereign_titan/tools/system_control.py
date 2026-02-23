@@ -93,30 +93,38 @@ class SystemControlTool(BaseTool):
         "action": {
             "type": "string",
             "description": (
-                "Action: 'kill_process', 'start_program', 'start_service', 'stop_service', "
-                "'restart_service', 'set_resolution', 'connect_wifi', 'disconnect_wifi', "
-                "'enable_adapter', 'disable_adapter', 'connect_bluetooth', "
-                "'disconnect_bluetooth', 'print_file', 'add_firewall_rule', "
-                "'remove_firewall_rule', 'lock', 'sleep', 'shutdown', 'restart_computer'"
+                "Action to perform. One of: "
+                "'kill_process' (target=process name or PID), "
+                "'start_program' (target=program name or path, optional arguments in params), "
+                "'start_service'/'stop_service'/'restart_service' (target=service name), "
+                "'set_resolution' (target=WIDTHxHEIGHT like '1920x1080'), "
+                "'connect_wifi' (target=SSID, params={\"password\":\"...\"}), "
+                "'disconnect_wifi' (target=adapter name), "
+                "'enable_adapter'/'disable_adapter' (target=adapter name), "
+                "'connect_bluetooth'/'disconnect_bluetooth' (target=device name), "
+                "'print_file' (target=file path), "
+                "'add_firewall_rule'/'remove_firewall_rule' (target=rule name, params={\"direction\":\"Inbound\",\"action\":\"Allow\",\"port\":\"8080\",\"protocol\":\"TCP\"}), "
+                "'lock'/'sleep'/'shutdown'/'restart_computer' (no target needed)"
             ),
             "required": True,
         },
         "target": {
             "type": "string",
             "description": (
-                "Target of the action: process name or PID, service name, program path, "
-                "WiFi SSID, network adapter name, Bluetooth device name, file path, "
-                "firewall rule name, or resolution like '1920x1080'"
+                "Target of the action. For start_program: the program name (e.g. 'chrome', 'notepad') "
+                "optionally followed by arguments (e.g. 'chrome https://google.com'). "
+                "For kill_process: process name or PID. For services: service name. "
+                "Not needed for power actions (lock, sleep, shutdown, restart_computer)."
             ),
-            "required": True,
+            "required": False,
         },
         "params": {
             "type": "string",
             "description": (
-                "Optional extra parameters as JSON: WiFi password "
-                "('{\"password\":\"...\"}'), firewall direction/action "
-                "('{\"direction\":\"Inbound\",\"action\":\"Allow\",\"port\":\"8080\",\"protocol\":\"TCP\"}'), "
-                "or any additional options"
+                "Optional extra parameters as JSON string. "
+                "For start_program: '{\"arguments\": \"--incognito https://google.com\"}'. "
+                "For connect_wifi: '{\"password\": \"...\"}'. "
+                "For firewall: '{\"direction\":\"Inbound\",\"action\":\"Allow\",\"port\":\"8080\",\"protocol\":\"TCP\"}'"
             ),
             "required": False,
         },
