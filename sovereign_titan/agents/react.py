@@ -54,6 +54,7 @@ TOOL SELECTION — ALWAYS pick the MOST SPECIFIC tool:
 - Docker / WSL                       → container_control
 - ONLY use "shell" if no other tool fits. Never use shell to open programs.
 {tool_history_hints}
+{cognitive_context}
 MULTI-STEP TASKS: Some tasks need multiple tool calls. For example:
 - "Play song X on YouTube" → Step 1: web_search for "X YouTube" → Step 2: open the URL from results
 - "What's the weather?" → Step 1: web_search for "weather [city]" → Step 2: ANSWER with the result
@@ -83,7 +84,7 @@ RULES:
 """
 
     def __init__(self, model_nexus: ModelNexus, tool_registry: ToolRegistry,
-                 max_iterations: int = 10, inner_monologue=None,
+                 max_iterations: int = 8, inner_monologue=None,
                  coding_model=None, tool_memory: Optional[ToolOutcomeMemory] = None,
                  self_improvement: Optional[SelfImprovementEngine] = None):
         self.model = model_nexus
@@ -122,11 +123,22 @@ RULES:
             return "\n" + hints
         return ""
 
-    def _build_system_prompt(self, override: Optional[str] = None) -> str:
+    def _build_cognitive_context(self, query: str) -> str:
+        """Retrieve cognitive context from InnerMonologue subsystems."""
+        if not self.inner_monologue:
+            return ""
+        try:
+            return self.inner_monologue.get_cognitive_context(query)
+        except Exception:
+            return ""
+
+    def _build_system_prompt(self, override: Optional[str] = None,
+                             query: str = "") -> str:
         base = self.REACT_SYSTEM_PROMPT.format(
             tools_description=self.tools.get_tools_description(),
             time_context=self._build_time_context(),
             tool_history_hints=self._build_tool_history_hints(),
+            cognitive_context=self._build_cognitive_context(query),
         )
         if override:
             return override + "\n\n" + base
@@ -283,7 +295,7 @@ RULES:
         Returns:
             Dictionary with 'answer', 'reasoning_trace', and 'tools_used'
         """
-        system_prompt = self._build_system_prompt()
+        system_prompt = self._build_system_prompt(query=task)
         action_type = self._classify_task(task)
 
         messages = []
@@ -298,6 +310,8 @@ RULES:
         tool_fail_streak = 0
         last_failed_tool: Optional[str] = None
         last_action_sig: Optional[str] = None
+        last_dupe_sig: Optional[str] = None
+        consecutive_dupes = 0
 
         for iteration in range(self.max_iterations):
             full_prompt = "\n\n".join(messages)
@@ -334,19 +348,39 @@ RULES:
                 parsed['action'] = tool_name
                 parsed['action_input'] = tool_input
 
-                # Detect duplicate action
+                # Detect duplicate action (also check last_dupe_sig to
+                # catch repeats across the last_action_sig=None gap)
                 action_sig = f"{tool_name}:{json.dumps(tool_input, sort_keys=True)}"
-                if action_sig == last_action_sig:
+                is_repeat = (action_sig == last_action_sig
+                             or action_sig == last_dupe_sig)
+                if is_repeat:
+                    consecutive_dupes += 1
+                    last_dupe_sig = action_sig
                     self.logger.warning(
-                        "Duplicate action detected (%s); injecting alternative hint.",
-                        tool_name,
+                        "Duplicate action detected (%s, %d consecutive); injecting alternative hint.",
+                        tool_name, consecutive_dupes,
                     )
+                    if consecutive_dupes >= 3:
+                        # Model is stuck — force honest answer
+                        tried_summary = ", ".join(tried_tools) if tried_tools else "none"
+                        return {
+                            "answer": (
+                                f"I tried using {tool_name} multiple times but it kept failing. "
+                                f"Tools attempted: {tried_summary}."
+                            ),
+                            "reasoning_trace": reasoning_trace,
+                            "tools_used": tools_used,
+                            "iterations": iteration + 1,
+                            "forced_exit": True,
+                        }
                     messages.append(
                         self._build_duplicate_hint(action_type, tool_name, tried_tools)
                     )
                     last_action_sig = None
                     continue
                 last_action_sig = action_sig
+                consecutive_dupes = 0
+                last_dupe_sig = None
 
                 if tool_name not in tried_tools:
                     tried_tools.append(tool_name)
@@ -441,7 +475,7 @@ RULES:
             {"type": "tool_result", "tool": "...", "output": "...", "success": bool}
             {"type": "answer", "content": "..."}
         """
-        system_prompt = self._build_system_prompt(override=system_prompt_override)
+        system_prompt = self._build_system_prompt(override=system_prompt_override, query=task)
         action_type = self._classify_task(task)
 
         messages: List[str] = []
@@ -454,6 +488,8 @@ RULES:
         tried_tools: List[str] = []
         last_failed_tool: Optional[str] = None
         last_action_sig: Optional[str] = None
+        last_dupe_sig: Optional[str] = None
+        consecutive_dupes = 0
 
         for iteration in range(self.max_iterations):
             full_prompt = "\n\n".join(messages)
@@ -490,19 +526,37 @@ RULES:
                 parsed['action'] = tool_name
                 parsed['action_input'] = tool_input
 
-                # Detect duplicate action
+                # Detect duplicate action (also check last_dupe_sig to
+                # catch repeats across the last_action_sig=None gap)
                 action_sig = f"{tool_name}:{json.dumps(tool_input, sort_keys=True)}"
-                if action_sig == last_action_sig:
+                is_repeat = (action_sig == last_action_sig
+                             or action_sig == last_dupe_sig)
+                if is_repeat:
+                    consecutive_dupes += 1
+                    last_dupe_sig = action_sig
                     self.logger.warning(
-                        "Duplicate action detected (%s); injecting alternative hint.",
-                        tool_name,
+                        "Duplicate action detected (%s, %d consecutive); injecting alternative hint.",
+                        tool_name, consecutive_dupes,
                     )
+                    if consecutive_dupes >= 3:
+                        # Model is stuck — force honest answer
+                        tried_summary = ", ".join(tried_tools) if tried_tools else "none"
+                        yield {
+                            "type": "answer",
+                            "content": (
+                                f"I tried using {tool_name} multiple times but it kept failing. "
+                                f"Tools attempted: {tried_summary}."
+                            ),
+                        }
+                        return
                     messages.append(
                         self._build_duplicate_hint(action_type, tool_name, tried_tools)
                     )
                     last_action_sig = None
                     continue
                 last_action_sig = action_sig
+                consecutive_dupes = 0
+                last_dupe_sig = None
 
                 if tool_name not in tried_tools:
                     tried_tools.append(tool_name)
@@ -706,6 +760,11 @@ RULES:
 
     _URL_RE = re.compile(r'^https?://', re.IGNORECASE)
 
+    # Pattern: PowerShell Start-Process
+    _START_PROCESS_RE = re.compile(
+        r"^start-process\s+['\"]?(\S+)['\"]?\s*(.*)", re.IGNORECASE
+    )
+
     @staticmethod
     def _auto_correct_tool(
         tool_name: str, tool_input: Dict[str, Any],
@@ -740,12 +799,38 @@ RULES:
                 "target": f"chrome {cmd.strip()}",
             }
 
+        # Pattern: PowerShell Start-Process → system_control
+        sp_match = ReActAgent._START_PROCESS_RE.match(cmd.strip())
+        if sp_match:
+            program = sp_match.group(1).strip("'\"")
+            rest = sp_match.group(2)
+            # Extract URL from remaining args if present
+            url_in_args = re.search(r"https?://\S+", rest)
+            if url_in_args:
+                clean_url = url_in_args.group(0).rstrip("'\")")
+                target = f"{program} {clean_url}"
+            else:
+                target = program
+            return "system_control", {"action": "start_program", "target": target}
+
+        # Pattern: PowerShell Invoke-Item / & "path"
+        if cmd.lower().startswith(("invoke-item ", "ii ")):
+            target = cmd.split(None, 1)[1].strip("'\"") if " " in cmd else ""
+            return "system_control", {"action": "start_program", "target": target}
+
+        # Pattern: & "C:\path\to\program.exe"
+        if cmd.strip().startswith("& "):
+            target = cmd.strip()[2:].strip("'\"")
+            return "system_control", {"action": "start_program", "target": target}
+
         # Pattern 1: shell command that is just launching a program
         _launchers = {
             "calc", "calculator", "notepad", "chrome", "firefox",
             "msedge", "explorer", "cmd", "powershell", "code",
             "spotify", "discord", "steam", "vlc", "taskmgr",
             "mspaint", "winword", "excel", "outlook",
+            "brave", "opera", "obs", "gimp", "audacity", "blender",
+            "wordpad", "snip", "snippingtool",
         }
         first_word = cmd.split()[0].lower().strip('"\'') if cmd.strip() else ""
         bare = first_word.rsplit(".exe", 1)[0]
@@ -761,6 +846,12 @@ RULES:
         if cmd.lower().startswith(("taskkill", "kill ")):
             target = cmd.split()[-1] if len(cmd.split()) > 1 else cmd
             return "system_control", {"action": "kill_process", "target": target}
+
+        # Fallback: extract URL from any shell command → open in browser
+        url_in_cmd = re.search(r'https?://\S+', cmd)
+        if url_in_cmd:
+            url = url_in_cmd.group(0).rstrip("'\")")
+            return "system_control", {"action": "start_program", "target": f"chrome {url}"}
 
         return tool_name, tool_input
 

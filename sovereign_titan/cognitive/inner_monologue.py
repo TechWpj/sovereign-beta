@@ -375,6 +375,190 @@ class InnerMonologue:
         """Return current mode weight distribution."""
         return {m.value: w for m, w in self._mode_weights.items()}
 
+    def get_cognitive_context(self, query: str, max_chars: int = 1800) -> str:
+        """Retrieve relevant context from all cognitive subsystems for prompt injection.
+
+        Synchronous, no LLM calls, no model_lock. Returns "" if nothing relevant.
+        """
+        sections: List[str] = []
+        used = 0
+
+        # 1. PLAN context (~200 chars): active goal + latest progress
+        try:
+            if self._autonomy:
+                goal = self._autonomy.get_current_goal()
+                if goal:
+                    goal_text = goal.get("goal", "")[:120]
+                    progress = goal.get("progress", [])
+                    if progress:
+                        latest = progress[-1].get("note", "")[:60]
+                        line = f"[Active Goal] {goal_text} (last step: {latest})"
+                    else:
+                        line = f"[Active Goal] {goal_text}"
+                    if len(line) <= 200:
+                        sections.append(line)
+                        used += len(line)
+        except Exception:
+            pass
+
+        # 2. LEARN context (~400 chars): KG entities matching query
+        try:
+            if self._knowledge_graph:
+                kg_text = self._query_knowledge_graph(query, budget=400)
+                if kg_text:
+                    sections.append(f"[Knowledge] {kg_text}")
+                    used += len(kg_text) + 12
+        except Exception:
+            pass
+
+        # 3. CONSOLIDATE + RESEARCH context (~400 chars): vector search consciousness
+        try:
+            if self._vector_store:
+                mem_text = self._search_consciousness_memory(query, budget=400)
+                if mem_text:
+                    sections.append(f"[Relevant Memories]\n{mem_text}")
+                    used += len(mem_text) + 22
+        except Exception:
+            pass
+
+        # 4. REFLECT context (~300 chars): self-improvement suggestions
+        try:
+            if self._self_improve:
+                suggestions = self._self_improve.get_improvement_suggestions(query)
+                if suggestions:
+                    notes = "; ".join(s[:80] for s in suggestions[:3])
+                    if len(notes) > 300:
+                        notes = notes[:297] + "..."
+                    sections.append(f"[Behavioral Notes] {notes}")
+                    used += len(notes) + 19
+        except Exception:
+            pass
+
+        # 5. THINK context (~300 chars): recent relevant thoughts
+        try:
+            thoughts_text = self._get_relevant_thoughts(query, budget=300)
+            if thoughts_text:
+                sections.append(f"[Recent Thoughts]\n{thoughts_text}")
+                used += len(thoughts_text) + 19
+        except Exception:
+            pass
+
+        if not sections:
+            return ""
+
+        header = "Cognitive Context (from my learning and reflection):"
+        body = "\n".join(sections)
+        result = f"{header}\n{body}"
+        if len(result) > max_chars:
+            result = result[:max_chars - 3] + "..."
+        return result
+
+    def _query_knowledge_graph(self, query: str, budget: int = 400) -> str:
+        """Lightweight KG entity lookup — no LLM. Match query words against entity names."""
+        if not self._knowledge_graph:
+            return ""
+
+        words = [w.lower() for w in query.split() if len(w) > 3]
+        if not words:
+            return ""
+
+        matched_entities = []
+        for eid, entity in self._knowledge_graph.entities.items():
+            name_lower = entity.name.lower()
+            if any(w in name_lower for w in words):
+                matched_entities.append((eid, entity))
+            if len(matched_entities) >= 10:
+                break
+
+        if not matched_entities:
+            return ""
+
+        triples: List[str] = []
+        for eid, entity in matched_entities:
+            try:
+                relations = self._knowledge_graph.get_relations(eid, direction="both")
+                for rel in relations[:3]:
+                    src_ent = self._knowledge_graph.entities.get(rel.source_id)
+                    tgt_ent = self._knowledge_graph.entities.get(rel.target_id)
+                    src_name = src_ent.name if src_ent else rel.source_id
+                    tgt_name = tgt_ent.name if tgt_ent else rel.target_id
+                    triples.append(f"{src_name} {rel.relation_type} {tgt_name}")
+                    if len(triples) >= 5:
+                        break
+            except Exception:
+                continue
+            if len(triples) >= 5:
+                break
+
+        result = "; ".join(triples)
+        if len(result) > budget:
+            result = result[:budget - 3] + "..."
+        return result
+
+    def _search_consciousness_memory(self, query: str, budget: int = 400) -> str:
+        """Search consciousness vector collection for relevant memories."""
+        if not self._vector_store:
+            return ""
+
+        try:
+            results = self._vector_store.search(
+                query=query, n_results=3, collection="consciousness",
+            )
+        except Exception:
+            return ""
+
+        lines: List[str] = []
+        used = 0
+        for r in results:
+            if r.get("score", 0) <= 0.4:
+                continue
+            mem_type = r.get("metadata", {}).get("type", "consciousness")
+            text = r["text"][:150]
+            line = f"  [{mem_type}] {text}"
+            if used + len(line) > budget:
+                break
+            lines.append(line)
+            used += len(line) + 1
+
+        return "\n".join(lines)
+
+    def _get_relevant_thoughts(self, query: str, budget: int = 300) -> str:
+        """Find thoughts relevant to the query via vector search or keyword overlap."""
+        lines: List[str] = []
+
+        # Try vector search filtered to consciousness type
+        if self._vector_store:
+            try:
+                results = self._vector_store.search(
+                    query=query, n_results=2, collection="consciousness",
+                    filter_metadata={"type": "consciousness"},
+                )
+                for r in results:
+                    if r.get("score", 0) > 0.4:
+                        lines.append(f"  - {r['text'][:120]}")
+            except Exception:
+                pass
+
+        # Fallback: keyword overlap on _thoughts deque
+        if not lines:
+            query_words = {w.lower() for w in query.split() if len(w) > 3}
+            if query_words:
+                scored = []
+                for t in list(self._thoughts)[-20:]:
+                    text = t.get("text", "")
+                    text_words = {w.lower() for w in text.split()}
+                    overlap = len(query_words & text_words)
+                    if overlap > 0:
+                        scored.append((overlap, text))
+                scored.sort(key=lambda x: x[0], reverse=True)
+                for _, text in scored[:2]:
+                    lines.append(f"  - {text[:120]}")
+
+        result = "\n".join(lines)
+        if len(result) > budget:
+            result = result[:budget - 3] + "..."
+        return result
+
     def register_broadcast(self, callback: Callable) -> None:
         """Register a callback invoked with each new thought dict."""
         self._broadcast_callbacks.append(callback)
@@ -1812,6 +1996,15 @@ class InnerMonologue:
     def _clean_thought(text: str) -> str:
         """Clean up generated thought text. Returns empty string for garbage."""
         text = text.strip()
+        # Strip <think>...</think> reasoning blocks (Phi-4 model)
+        text = re.sub(r'<think>.*?</think>\s*', '', text, flags=re.DOTALL)
+        # Also strip unclosed <think> tags (partial generation)
+        text = re.sub(r'<think>.*', '', text, flags=re.DOTALL)
+        # Strip orphaned </think> without matching opening tag
+        text = re.sub(r'</think>\s*', '', text)
+        text = text.strip()
+        if not text:
+            return ""
         # Reject simulation mode fallback output
         if "SIMULATION MODE" in text or "no inference backend loaded" in text:
             return ""

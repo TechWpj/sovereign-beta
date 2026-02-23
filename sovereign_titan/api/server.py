@@ -424,6 +424,23 @@ class TitanAPIServer:
                 if self.conversation_memory:
                     self.conversation_memory.add_turn("user", last_user_msg)
 
+                # Build cognitive + conversation context for prompt augmentation
+                cognitive_ctx = ""
+                if self.inner_monologue:
+                    try:
+                        cognitive_ctx = self.inner_monologue.get_cognitive_context(last_user_msg)
+                    except Exception:
+                        pass
+
+                conv_ctx = ""
+                if self.conversation_memory:
+                    try:
+                        conv_ctx = self.conversation_memory.get_context_for_query(
+                            last_user_msg, n_recent=3, n_relevant=2,
+                        )
+                    except Exception:
+                        pass
+
                 use_deep = request.model == "sovereign-titan-deep"
                 use_agent = request.tools is not None or request.model == "sovereign-titan-agent"
 
@@ -444,9 +461,14 @@ class TitanAPIServer:
 
                 if fleet_role and fleet:
                     # Direct fleet role routing (e.g. sovereign-titan-coding)
+                    fleet_system = system_prompt or ""
+                    if cognitive_ctx:
+                        fleet_system = (fleet_system + "\n" + cognitive_ctx).strip()
+                    if conv_ctx:
+                        fleet_system = (fleet_system + "\n" + conv_ctx).strip()
                     response_text = fleet.generate(
                         last_user_msg,
-                        system=system_prompt,
+                        system=fleet_system or None,
                         temperature=request.temperature,
                         max_tokens=request.max_tokens,
                         role=fleet_role,
@@ -473,11 +495,15 @@ class TitanAPIServer:
                         return StreamingResponse(
                             self._stream_agent_response(
                                 last_user_msg, system_prompt, completion_id, request.model,
+                                conv_ctx=conv_ctx,
                             ),
                             media_type="text/event-stream",
                         )
 
-                    result = self.react_agent.run(last_user_msg, context=system_prompt)
+                    agent_context = system_prompt or ""
+                    if conv_ctx:
+                        agent_context = (agent_context + "\n" + conv_ctx).strip()
+                    result = self.react_agent.run(last_user_msg, context=agent_context or None)
                     response_text = result["answer"]
                 else:
                     # Default: route through fleet (auto-classifies) or model_nexus
@@ -485,9 +511,14 @@ class TitanAPIServer:
                     if self.titan.cognitive_core and hasattr(self.titan.cognitive_core, 'model_nexus'):
                         model_nexus = self.titan.cognitive_core.model_nexus
                     if model_nexus and not model_nexus._simulation_mode:
+                        effective_system = system_prompt or ""
+                        if cognitive_ctx:
+                            effective_system = (effective_system + "\n" + cognitive_ctx).strip()
+                        if conv_ctx:
+                            effective_system = (effective_system + "\n" + conv_ctx).strip()
                         response_text = model_nexus.generate(
                             last_user_msg,
-                            system=system_prompt,
+                            system=effective_system or None,
                             temperature=request.temperature,
                             max_tokens=request.max_tokens,
                         )
@@ -1107,11 +1138,14 @@ class TitanAPIServer:
     async def _stream_agent_response(
         self, task: str, system_prompt: Optional[str],
         completion_id: str, model: str,
+        conv_ctx: str = "",
     ):
         """Stream ReAct agent steps as SSE events, then stream the final answer."""
         loop = asyncio.get_event_loop()
         gen = self.react_agent.run_streaming(
-            task, system_prompt_override=system_prompt,
+            task,
+            context=conv_ctx or None,
+            system_prompt_override=system_prompt,
         )
 
         answer_text = ""

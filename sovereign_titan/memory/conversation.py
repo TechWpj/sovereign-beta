@@ -90,10 +90,52 @@ class ConversationMemory:
         return "\n".join(parts)
 
     def _maybe_summarize(self):
-        """Summarize old conversation turns if threshold reached."""
-        # This would typically use the LLM to summarize
-        # For now, just log that summarization would happen
-        self.logger.debug("Conversation summarization triggered (not implemented)")
+        """Summarize old conversation turns and store in vector memory.
+
+        No LLM call — truncates oldest turns into a compact summary string,
+        stores it in the conversations collection, then removes the summarized
+        turns from the in-memory deque.
+        """
+        if len(self.history) < self.summarize_threshold:
+            return
+
+        # Take the oldest half of history
+        n_to_summarize = len(self.history) // 2
+        if n_to_summarize < 2:
+            return
+
+        turns_to_summarize = []
+        for _ in range(n_to_summarize):
+            turns_to_summarize.append(self.history.popleft())
+
+        # Build a compact summary: each turn truncated to 100 chars
+        parts = []
+        for turn in turns_to_summarize:
+            role = turn.get("role", "?")
+            content = turn.get("content", "")[:100]
+            parts.append(f"{role}: {content}")
+
+        summary = " | ".join(parts)
+        if len(summary) > 500:
+            summary = summary[:497] + "..."
+
+        # Store in vector memory for later retrieval
+        try:
+            self.vector_store.add(
+                text=summary,
+                metadata={
+                    "type": "conversation_summary",
+                    "conversation_id": self.conversation_id,
+                    "turns_summarized": n_to_summarize,
+                    "timestamp": time.time(),
+                },
+                collection="conversations",
+            )
+            self.logger.info(
+                "Summarized %d conversation turns into vector memory", n_to_summarize,
+            )
+        except Exception as exc:
+            self.logger.debug("Failed to store conversation summary: %s", exc)
 
     def search_history(self, query: str, n_results: int = 5) -> List[Dict]:
         """Search conversation history."""
