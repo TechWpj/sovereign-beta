@@ -774,7 +774,43 @@ RULES:
         The fine-tuned model frequently picks ``shell`` for tasks that
         should use ``system_control``.  This method detects those cases
         and rewrites the call so the right tool executes.
+
+        Also fixes malformed ``system_control`` calls (double-JSON wrapping,
+        PowerShell junk in target strings).
         """
+        # --- Fix system_control calls with junk in target ---
+        if tool_name == "system_control":
+            action = tool_input.get("action", "")
+            target = tool_input.get("target", "")
+
+            # Double-JSON: action is a stringified JSON dict
+            if isinstance(action, str) and action.strip().startswith("{"):
+                try:
+                    inner = json.loads(action)
+                    if isinstance(inner, dict) and "action" in inner:
+                        tool_input = dict(tool_input)
+                        tool_input["action"] = inner["action"]
+                        tool_input["target"] = inner.get("target", target)
+                        if "params" in inner:
+                            tool_input["params"] = inner["params"]
+                except (json.JSONDecodeError, TypeError):
+                    pass
+
+            # Strip PowerShell flags that got pasted into the target
+            # e.g. "chrome 'https://youtube.com' -NoNewWindow -PassThru | Select-Process"
+            if isinstance(target, str):
+                cleaned = re.sub(
+                    r'\s+-(NoNewWindow|PassThru|Wait|WindowStyle\s+\w+)\b',
+                    '', target,
+                )
+                # Remove piped commands (| Select-Process, etc.)
+                cleaned = re.split(r'\s*\|\s*', cleaned)[0].strip()
+                if cleaned != target:
+                    tool_input = dict(tool_input)
+                    tool_input["target"] = cleaned
+
+            return tool_name, tool_input
+
         if tool_name != "shell":
             return tool_name, tool_input
 

@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import json
 import logging
+import os
+import re
 import subprocess
 from typing import Any, Dict, Optional
 
@@ -139,6 +141,20 @@ class SystemControlTool(BaseTool):
             return {}
 
     def execute(self, action: str, target: str = "", params: str = "") -> ToolResult:
+        action = action.strip()
+
+        # Fix double-JSON wrapping: model sometimes passes the full JSON dict as
+        # the action string, e.g. action='{"action": "start_program", "target": "..."}'
+        if action.startswith("{"):
+            try:
+                inner = json.loads(action)
+                if isinstance(inner, dict) and "action" in inner:
+                    action = str(inner["action"]).strip()
+                    target = target or str(inner.get("target", "")).strip()
+                    params = params or str(inner.get("params", "")).strip()
+            except (json.JSONDecodeError, TypeError):
+                pass
+
         action = action.lower().strip()
         extra = self._parse_params(params)
 
@@ -222,31 +238,94 @@ class SystemControlTool(BaseTool):
             return ToolResult(True, f"Killed process: {target}")
         return ToolResult(False, None, f"Failed to kill '{target}': {r.stderr[:200]}")
 
+    # Known browser names → possible install paths on Windows
+    _BROWSER_PATHS: Dict[str, list] = {
+        "chrome": [
+            os.path.expandvars(r"%ProgramFiles%\Google\Chrome\Application\chrome.exe"),
+            os.path.expandvars(r"%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe"),
+            os.path.expandvars(r"%LocalAppData%\Google\Chrome\Application\chrome.exe"),
+        ],
+        "msedge": [
+            os.path.expandvars(r"%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe"),
+            os.path.expandvars(r"%ProgramFiles%\Microsoft\Edge\Application\msedge.exe"),
+        ],
+        "firefox": [
+            os.path.expandvars(r"%ProgramFiles%\Mozilla Firefox\firefox.exe"),
+            os.path.expandvars(r"%ProgramFiles(x86)%\Mozilla Firefox\firefox.exe"),
+        ],
+        "brave": [
+            os.path.expandvars(r"%ProgramFiles%\BraveSoftware\Brave-Browser\Application\brave.exe"),
+            os.path.expandvars(r"%LocalAppData%\BraveSoftware\Brave-Browser\Application\brave.exe"),
+        ],
+    }
+
+    _URL_RE = re.compile(r'https?://\S+', re.IGNORECASE)
+
+    def _resolve_program(self, name: str) -> str:
+        """Resolve a short program name to its full path if needed."""
+        name_lower = name.lower().strip('"\'').removesuffix(".exe")
+        candidates = self._BROWSER_PATHS.get(name_lower, [])
+        for path in candidates:
+            if os.path.isfile(path):
+                return path
+        return name  # return original if we can't resolve
+
     def _start_program(self, target: str, extra: Dict) -> ToolResult:
         if not target:
             return ToolResult(False, None, "No program path provided")
 
+        # Strip wrapping quotes from the whole target
+        target = target.strip().strip('"\'')
+
         # Extract the base program name for safety checks
-        target_base = target.strip().split()[0]  # first token (program name)
+        target_base = target.split()[0]  # first token (program name)
         target_base = target_base.rsplit("\\", 1)[-1].rsplit("/", 1)[-1].lower().strip('"\'')
 
         # Block dangerous system tools
-        if target_base in self.BLOCKED_PROGRAMS:
+        if target_base.removesuffix(".exe") in {b.removesuffix(".exe") for b in self.BLOCKED_PROGRAMS}:
             return ToolResult(
                 False, None,
                 f"BLOCKED: '{target_base}' is a dangerous system tool that could damage the OS. "
                 f"This program cannot be launched."
             )
 
+        # --- Split target into program + arguments ---
+        # The model often passes "chrome https://youtube.com/watch?v=abc" as a single
+        # target string. Start-Process needs them separated.
         args = extra.get("arguments", "")
-        cmd = f'Start-Process "{target}"'
-        if args:
-            cmd += f' -ArgumentList "{args}"'
 
+        if not args:
+            # Check if target contains a URL after the program name
+            url_match = self._URL_RE.search(target)
+            if url_match and url_match.start() > 0:
+                # Split: everything before the URL is the program, the URL is the argument
+                program = target[:url_match.start()].strip().strip('"\'')
+                args = url_match.group(0).rstrip("'\")")
+            elif " " in target:
+                # Generic split: first token is program, rest are arguments
+                parts = target.split(None, 1)
+                program = parts[0].strip('"\'')
+                args = parts[1].strip('"\'') if len(parts) > 1 else ""
+            else:
+                program = target
+        else:
+            program = target
+
+        # Resolve short browser names to full paths (chrome → C:\...\chrome.exe)
+        program = self._resolve_program(program)
+
+        # Build the PowerShell command
+        cmd = f'Start-Process -FilePath "{program}"'
+        if args:
+            # Escape inner double-quotes in the argument
+            escaped_args = args.replace('"', '`"')
+            cmd += f' -ArgumentList "{escaped_args}"'
+
+        self.logger.debug("start_program cmd: %s", cmd)
         r = self._ps(cmd)
         if r.returncode == 0:
-            return ToolResult(True, f"Started: {target}")
-        return ToolResult(False, None, f"Failed to start '{target}': {r.stderr[:200]}")
+            return ToolResult(True, f"Started: {program}" + (f" with {args}" if args else ""))
+        return ToolResult(False, None, f"Failed to start '{program}': {r.stderr[:200]}")
 
     # -- Services --
 
