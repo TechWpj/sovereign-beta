@@ -61,6 +61,9 @@ BROWSER RULES:
 - Starting a browser without a URL only opens a blank window — the task is NOT complete
 - After launching a browser, read the OBSERVATION carefully — it tells you if a URL was included
 - Do NOT claim "YouTube is open" unless the OBSERVATION confirms a URL was navigated to
+- NEVER use web_fetch to "open" a website — web_fetch only downloads HTML text in the background
+  It does NOT display anything on screen. Only system_control can open a visible browser window.
+- If the user says "open YouTube" they want to SEE it in the browser, not get raw HTML
 {tool_history_hints}
 {cognitive_context}
 MULTI-STEP TASKS: Some tasks need multiple tool calls. For example:

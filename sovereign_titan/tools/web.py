@@ -113,7 +113,12 @@ class WebFetchTool(BaseTool):
     """Fetch and extract content from a URL."""
 
     name = "web_fetch"
-    description = "Fetch a webpage and extract its text content. Useful for reading articles, documentation, etc."
+    description = (
+        "Fetch a webpage and extract its text content IN THE BACKGROUND. "
+        "This does NOT open a browser window — the user cannot see the page. "
+        "Only use this for reading/extracting data from web pages. "
+        "To OPEN a website visibly in the browser, use system_control with start_program instead."
+    )
     parameters = {
         "url": {"type": "string", "description": "The URL to fetch", "required": True},
         "extract_text": {"type": "boolean", "description": "Extract only text content (default True)", "required": False}
@@ -152,8 +157,16 @@ class WebFetchTool(BaseTool):
                 if len(text) > 10000:
                     text = text[:10000] + "\n\n[Content truncated...]"
 
-                return ToolResult(True, text, metadata={"url": url, "length": len(text)})
+                return ToolResult(
+                    True,
+                    f"[BACKGROUND FETCH — not visible to user]\n{text}",
+                    metadata={"url": url, "length": len(text)},
+                )
 
-            return ToolResult(True, response.text[:10000], metadata={"url": url})
+            return ToolResult(
+                True,
+                f"[BACKGROUND FETCH — not visible to user]\n{response.text[:10000]}",
+                metadata={"url": url},
+            )
         except Exception as e:
             return ToolResult(False, None, f"Fetch failed: {e}")
