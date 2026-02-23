@@ -390,6 +390,19 @@ class SystemControlTool(BaseTool):
         # Resolve short browser names to full paths (chrome → C:\...\chrome.exe)
         program = self._resolve_program(program)
 
+        # --- Browser profile handling ---
+        # Auto-add --profile-directory=Default for Chrome/Edge to skip profile picker
+        prog_lower = program.lower().rsplit("\\", 1)[-1].rsplit("/", 1)[-1]
+        is_browser = prog_lower.removesuffix(".exe") in ("chrome", "msedge", "brave", "firefox")
+        has_url = bool(self._URL_RE.search(args)) if args else False
+
+        if is_browser and "--profile-directory" not in (args or ""):
+            profile_flag = "--profile-directory=Default"
+            if args:
+                args = f"{profile_flag} {args}"
+            else:
+                args = profile_flag
+
         # Build the PowerShell command
         cmd = f'Start-Process -FilePath "{self._escape_ps(program)}"'
         if args:
@@ -398,6 +411,18 @@ class SystemControlTool(BaseTool):
         self.logger.debug("start_program cmd: %s", cmd)
         r = self._ps(cmd)
         if r.returncode == 0:
+            # Explicit success message so the agent knows what actually happened
+            if is_browser and has_url:
+                url = self._URL_RE.search(args).group(0) if args else ""
+                return ToolResult(True, f"Started {prog_lower} and navigated to {url}")
+            elif is_browser:
+                return ToolResult(
+                    True,
+                    f"Started {prog_lower} but NO URL was provided — "
+                    f"the browser opened to a blank/home page. "
+                    f"If the user wanted a specific website, you need another "
+                    f"tool call with the URL included in the target."
+                )
             return ToolResult(True, f"Started: {program}" + (f" with {args}" if args else ""))
         return ToolResult(False, None, f"Failed to start '{program}': {r.stderr[:200]}")
 

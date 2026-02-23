@@ -43,6 +43,8 @@ TOOL SELECTION — ALWAYS pick the MOST SPECIFIC tool:
 - Windows services                   → system_control (start_service/stop_service/restart_service)
 - "search for X" / find info online  → web_search (query: X)
 - "go to URL" / open a URL           → system_control (action: start_program, target: "chrome <URL>")
+- "open YouTube" / "open google"     → ALWAYS include the URL: target: "chrome https://youtube.com"
+  NEVER just "chrome" — you MUST include the full URL in the target!
 - play video/song on YouTube         → FIRST web_search to find the URL, THEN system_control to open it
 - volume / mute / speak              → audio_control
 - hardware info                      → system_map
@@ -53,6 +55,12 @@ TOOL SELECTION — ALWAYS pick the MOST SPECIFIC tool:
 - take a screenshot                  → screen_capture
 - Docker / WSL                       → container_control
 - ONLY use "shell" if no other tool fits. Never use shell to open programs.
+
+BROWSER RULES:
+- ALWAYS include the URL when opening a website: "target": "chrome https://youtube.com" NOT just "chrome"
+- Starting a browser without a URL only opens a blank window — the task is NOT complete
+- After launching a browser, read the OBSERVATION carefully — it tells you if a URL was included
+- Do NOT claim "YouTube is open" unless the OBSERVATION confirms a URL was navigated to
 {tool_history_hints}
 {cognitive_context}
 MULTI-STEP TASKS: Some tasks need multiple tool calls. For example:
