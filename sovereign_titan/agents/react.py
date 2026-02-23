@@ -358,7 +358,7 @@ RULES:
                     tool_input = self._infer_input(tool_name, str(tool_input))
 
                 tool_name, tool_input = self._auto_correct_tool(
-                    tool_name, tool_input,
+                    tool_name, tool_input, task=task,
                 )
                 parsed['action'] = tool_name
                 parsed['action_input'] = tool_input
@@ -538,7 +538,7 @@ RULES:
                     tool_input = self._infer_input(tool_name, str(tool_input))
 
                 tool_name, tool_input = self._auto_correct_tool(
-                    tool_name, tool_input,
+                    tool_name, tool_input, task=task,
                 )
                 parsed['action'] = tool_name
                 parsed['action_input'] = tool_input
@@ -835,9 +835,51 @@ RULES:
         r"^start-process\s+['\"]?(\S+)['\"]?\s*(.*)", re.IGNORECASE
     )
 
+    # Well-known site names → URLs for auto-injection when model forgets the URL
+    _SITE_MAP = {
+        "youtube": "https://www.youtube.com",
+        "google": "https://www.google.com",
+        "gmail": "https://mail.google.com",
+        "twitter": "https://x.com",
+        "facebook": "https://www.facebook.com",
+        "instagram": "https://www.instagram.com",
+        "reddit": "https://www.reddit.com",
+        "github": "https://github.com",
+        "amazon": "https://www.amazon.com",
+        "netflix": "https://www.netflix.com",
+        "spotify": "https://open.spotify.com",
+        "twitch": "https://www.twitch.tv",
+        "linkedin": "https://www.linkedin.com",
+        "wikipedia": "https://www.wikipedia.org",
+        "bing": "https://www.bing.com",
+        "tiktok": "https://www.tiktok.com",
+        "hulu": "https://www.hulu.com",
+        "ebay": "https://www.ebay.com",
+        "pinterest": "https://www.pinterest.com",
+    }
+
+    _BROWSERS = {"chrome", "msedge", "firefox", "brave", "opera"}
+
+    @staticmethod
+    def _extract_url_from_task(task: str) -> str:
+        """Extract a URL from the user's task — explicit URL or known site name."""
+        if not task:
+            return ""
+        # Explicit URL in the task
+        m = re.search(r'https?://\S+', task)
+        if m:
+            return m.group(0).rstrip("'\")")
+        # Known site name
+        task_lower = task.lower()
+        for name, url in ReActAgent._SITE_MAP.items():
+            if name in task_lower:
+                return url
+        return ""
+
     @staticmethod
     def _auto_correct_tool(
         tool_name: str, tool_input: Dict[str, Any],
+        task: str = "",
     ) -> tuple:
         """Redirect common model mistakes to the correct tool.
 
@@ -846,7 +888,8 @@ RULES:
         and rewrites the call so the right tool executes.
 
         Also fixes malformed ``system_control`` calls (double-JSON wrapping,
-        PowerShell junk in target strings).
+        PowerShell junk in target strings), and auto-injects URLs when the
+        model opens a browser without one but the task mentions a website.
         """
         # --- Fix system_control calls with junk in target ---
         if tool_name == "system_control":
@@ -929,6 +972,19 @@ RULES:
                 if cleaned != target:
                     tool_input = dict(tool_input)
                     tool_input["target"] = cleaned
+
+            # --- Auto-inject URL when model opens browser without one ---
+            action = tool_input.get("action", "")
+            target = tool_input.get("target", "")
+            if action == "start_program" and task:
+                target_bare = target.lower().strip().removesuffix(".exe")
+                if target_bare in ReActAgent._BROWSERS:
+                    # Browser opened with no URL — check if task mentions a site
+                    if not re.search(r'https?://', target):
+                        url = ReActAgent._extract_url_from_task(task)
+                        if url:
+                            tool_input = dict(tool_input)
+                            tool_input["target"] = f"{target} {url}"
 
             return tool_name, tool_input
 
