@@ -131,7 +131,44 @@ curl -s http://localhost:8000/v1/chat/completions \
 ### Git Info
 - **Branch:** master
 - **Remote:** https://github.com/TechWpj/sovereign.git
-- **Latest commit:** `51e9221` — Fix visual verification noise, app discovery, and program name resolution
+- **Latest commit:** `3494027` — Add session log for cross-session continuity
+
+---
+
+## Session: 2026-02-25 (Afternoon ~3:30 PM → ~4:00 PM)
+
+### What We Did
+
+#### 7. Full build verification test — 9/9 API tests passed
+- Restarted server, ran full test battery after all fixes from the morning session.
+- **119/119 unit tests passed**
+- **9/9 API integration tests passed**, all clean with no noise:
+
+| # | Test | Response | Iterations | Status |
+|---|------|----------|------------|--------|
+| 1 | Open calculator | "I opened the calculator for you. It's now open." | 2 | PASS |
+| 2 | What time is it? | "The current time is 2026-02-25 03:56 PM." | 2 | PASS |
+| 3 | TCP vs UDP | Correct knowledge answer, no tools | 1 | PASS |
+| 4 | Open notepad | "Notepad is now open." | 2 | PASS |
+| 5 | Prime checker (coding) | Clean Python function | 1 | PASS |
+| 6 | Open Chrome | "I opened Chrome." | 2 | PASS |
+| 7 | Train math (reasoning) | ~5.7 hours calculation | 1 | PASS |
+| 8 | Scroll down (screen) | "I scrolled down 5 clicks." | 2 | PASS |
+| 9 | Open notepad (fleet-tool route) | "Notepad is now open." | 2 | PASS |
+
+- All tool-use queries complete in exactly 2 iterations (action + answer), no loops.
+- No simulation messages, no vulkan text, no screen noise in any answers.
+- All 3 model routes working: tool_calling (ReAct agent), reasoning (direct), coding (direct).
+- `fleet-tool` model name routing confirmed working.
+
+### Current State
+- **Server:** Not running (killed after testing)
+- **All fixes committed and pushed:** `3494027`
+- **Build is stable and fully tested**
+
+### What Still Needs Doing
+- Same items from morning session still apply (retraining discussion, broader app testing, RSI Launcher path)
+- See "What Was Discussed But NOT Yet Done" in the morning session above
 
 ---
 
