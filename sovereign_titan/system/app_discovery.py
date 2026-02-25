@@ -42,6 +42,97 @@ class AppDiscovery:
         "notepad": "notepad",
         "snip": "snippingtool",
         "snipping tool": "snippingtool",
+        "terminal": "windows terminal",
+        "wt": "windows terminal",
+    }
+
+    # Well-known apps with guaranteed paths. These take highest priority
+    # and prevent fuzzy matching from returning wrong executables.
+    _WELL_KNOWN_APPS: Dict[str, List[str]] = {
+        "notepad": [r"C:\WINDOWS\system32\notepad.exe"],
+        "calculator": [
+            r"C:\WINDOWS\system32\calc.exe",
+            # UWP calculator — launch via start
+        ],
+        "calc": [r"C:\WINDOWS\system32\calc.exe"],
+        "chrome": [
+            r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+            r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+        ],
+        "firefox": [
+            r"C:\Program Files\Mozilla Firefox\firefox.exe",
+            r"C:\Program Files (x86)\Mozilla Firefox\firefox.exe",
+        ],
+        "microsoft edge": [
+            r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+            r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+        ],
+        "msedge": [
+            r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+        ],
+        "discord": [
+            os.path.expandvars(r"%LocalAppData%\Discord\app-*\Discord.exe"),
+        ],
+        "spotify": [
+            os.path.expandvars(r"%AppData%\Spotify\Spotify.exe"),
+            os.path.expandvars(r"%LocalAppData%\Microsoft\WindowsApps\Spotify.exe"),
+        ],
+        "steam": [
+            r"C:\Program Files (x86)\Steam\steam.exe",
+            r"C:\Program Files\Steam\steam.exe",
+        ],
+        "vlc": [
+            r"C:\Program Files\VideoLAN\VLC\vlc.exe",
+            r"C:\Program Files (x86)\VideoLAN\VLC\vlc.exe",
+        ],
+        "obs": [
+            r"C:\Program Files\obs-studio\bin\64bit\obs64.exe",
+        ],
+        "obs studio": [
+            r"C:\Program Files\obs-studio\bin\64bit\obs64.exe",
+        ],
+        "blender": [
+            r"C:\Program Files\Blender Foundation\Blender 4.3\blender.exe",
+            r"C:\Program Files\Blender Foundation\Blender 4.2\blender.exe",
+            r"C:\Program Files\Blender Foundation\Blender 4.1\blender.exe",
+            r"C:\Program Files\Blender Foundation\Blender 4.0\blender.exe",
+            r"C:\Program Files\Blender Foundation\Blender 3.6\blender.exe",
+        ],
+        "gimp": [
+            r"C:\Program Files\GIMP 2\bin\gimp-2.10.exe",
+            r"C:\Program Files\GIMP 3\bin\gimp.exe",
+        ],
+        "audacity": [
+            r"C:\Program Files\Audacity\audacity.exe",
+            r"C:\Program Files (x86)\Audacity\audacity.exe",
+        ],
+        "mspaint": [
+            os.path.expandvars(r"%LocalAppData%\Microsoft\WindowsApps\mspaint.exe"),
+            r"C:\WINDOWS\system32\mspaint.exe",
+        ],
+        "taskmgr": [r"C:\WINDOWS\system32\taskmgr.exe"],
+        "file explorer": [r"C:\WINDOWS\explorer.exe"],
+        "windows terminal": [
+            os.path.expandvars(r"%LocalAppData%\Microsoft\WindowsApps\wt.exe"),
+        ],
+        "powershell": [
+            r"C:\WINDOWS\System32\WindowsPowerShell\v1.0\powershell.exe",
+        ],
+        "code": [
+            os.path.expandvars(r"%LocalAppData%\Programs\Microsoft VS Code\Code.exe"),
+        ],
+        "microsoft word": [
+            r"C:\Program Files\Microsoft Office\root\Office16\WINWORD.EXE",
+        ],
+        "microsoft excel": [
+            r"C:\Program Files\Microsoft Office\root\Office16\EXCEL.EXE",
+        ],
+        "microsoft powerpoint": [
+            r"C:\Program Files\Microsoft Office\root\Office16\POWERPNT.EXE",
+        ],
+        "aida64": [
+            r"C:\Program Files (x86)\FinalWire\AIDA64 Extreme\aida64.exe",
+        ],
     }
 
     def __init__(self):
@@ -69,6 +160,7 @@ class AppDiscovery:
         self._scan_registry()
         self._scan_start_menu()
         self._merge_known_apps()
+        self._merge_well_known_apps()  # Highest priority — fixes fuzzy match errors
 
         self._last_scan = time.time()
         elapsed = time.time() - start
@@ -110,9 +202,16 @@ class AppDiscovery:
                 if os.path.isfile(path):
                     return path
 
-        # 4. Fuzzy match
+        # 4. Substring match — "spotify" in "spotify music", "discord" in "discord inc"
+        for cached_name in self._cache:
+            if name_lower in cached_name or cached_name in name_lower:
+                path = self._cache[cached_name]
+                if os.path.isfile(path):
+                    return path
+
+        # 5. Fuzzy match (high cutoff to avoid false positives)
         all_names = list(self._cache.keys()) + list(self._aliases.keys())
-        matches = difflib.get_close_matches(name_lower, all_names, n=3, cutoff=0.6)
+        matches = difflib.get_close_matches(name_lower, all_names, n=3, cutoff=0.8)
         for match in matches:
             if match in self._cache:
                 path = self._cache[match]
@@ -342,6 +441,26 @@ class AppDiscovery:
                     self._cache[name_lower] = path
         except ImportError:
             pass
+
+    def _merge_well_known_apps(self) -> None:
+        """Merge well-known app paths — fixes fuzzy matching errors.
+
+        For each well-known app, tries each candidate path in order.
+        Supports glob patterns (e.g. Discord/app-*/Discord.exe).
+        Overwrites any existing cache entry.
+        """
+        import glob as _glob
+        for name, candidates in self._WELL_KNOWN_APPS.items():
+            for candidate in candidates:
+                if "*" in candidate:
+                    # Glob pattern — find newest match
+                    found = sorted(_glob.glob(candidate), reverse=True)
+                    if found and os.path.isfile(found[0]):
+                        self._cache[name] = found[0]
+                        break
+                elif os.path.isfile(candidate):
+                    self._cache[name] = candidate
+                    break
 
     # ------------------------------------------------------------------
     # Helpers

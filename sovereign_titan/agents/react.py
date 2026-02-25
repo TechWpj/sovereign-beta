@@ -284,7 +284,7 @@ RULES:
 
     def _visual_verify_start_program(self, result, tool_name: str,
                                      tool_input: dict) -> str:
-        """Enhance observation with screen description after launching a program.
+        """Verify a program launched by checking if a new window appeared.
 
         Only activates when all conditions are met:
         - tool_name == "system_control"
@@ -292,7 +292,8 @@ RULES:
         - result.success is True
         - self.computer_interface is set
 
-        Returns the original observation string on any failure.
+        Returns a clean, short observation — never dumps raw screen analysis
+        into the model context (the model tends to parrot verbose screen text).
         """
         original = str(result)
 
@@ -305,28 +306,37 @@ RULES:
         if not self.computer_interface:
             return original
 
+        target = tool_input.get("target", "the program")
+
         try:
             import time
             time.sleep(1.5)  # Wait for window to appear
 
-            desktop = self.computer_interface.desktop
-            analysis = desktop.analyze_screen()
-
-            if not analysis.get("success"):
-                return original
-
-            vision_result = analysis.get("analysis", {})
-            if isinstance(vision_result, dict):
-                description = vision_result.get(
-                    "analysis",
-                    vision_result.get("description", ""),
+            # Try to detect the new window via window titles
+            try:
+                import subprocess
+                ps = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command",
+                     "Get-Process | Where-Object {$_.MainWindowTitle -ne ''} "
+                     "| Select-Object -ExpandProperty MainWindowTitle"],
+                    capture_output=True, text=True, timeout=5,
                 )
-            else:
-                description = str(vision_result)
+                titles = [t.strip() for t in ps.stdout.strip().split('\n') if t.strip()]
+                # Find a window title that matches the target
+                target_lower = target.lower().replace("_", " ")
+                matching = [t for t in titles
+                            if target_lower in t.lower()
+                            or any(word in t.lower() for word in target_lower.split()
+                                   if len(word) > 2)]
+                if matching:
+                    return (f"{original}\n"
+                            f"Verified: window '{matching[0]}' is now open.")
+            except Exception:
+                pass
 
-            if description:
-                return f"{original}\nScreen shows: {description}"
-            return original
+            # Fallback: just confirm the launch succeeded without screen dump
+            return f"{original}\nProgram '{target}' launch command succeeded."
+
         except Exception as exc:
             self.logger.debug("Visual verification failed: %s", exc)
             return original
@@ -659,6 +669,17 @@ RULES:
                     )
                     messages.append(f"OBSERVATION: {enhanced_obs}")
 
+                    # For simple launch tasks, nudge the model to confirm
+                    if (tool_name == "system_control"
+                            and tool_input.get("action") == "start_program"
+                            and result.success):
+                        target_name = tool_input.get("target", "the program")
+                        messages.append(
+                            f"The program launched successfully. "
+                            f"Now respond with ANSWER: confirming "
+                            f"you opened {target_name}."
+                        )
+
                 reasoning_trace[-1]['observation'] = str(result)
 
             else:
@@ -886,6 +907,16 @@ RULES:
                         result, tool_name, tool_input,
                     )
                     messages.append(f"OBSERVATION: {enhanced_obs}")
+
+                    if (tool_name == "system_control"
+                            and tool_input.get("action") == "start_program"
+                            and result.success):
+                        target_name = tool_input.get("target", "the program")
+                        messages.append(
+                            f"The program launched successfully. "
+                            f"Now respond with ANSWER: confirming "
+                            f"you opened {target_name}."
+                        )
 
             else:
                 format_failures += 1

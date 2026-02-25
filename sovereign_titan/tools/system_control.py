@@ -313,7 +313,12 @@ class SystemControlTool(BaseTool):
         name_lower = name.lower().strip('"\'').removesuffix(".exe")
 
         # 1. Check KNOWN_APPS aliases first (fastest — no disk I/O)
-        known_path = KNOWN_APPS.get(name_lower)
+        # Try exact, then with underscores→spaces, then spaces→underscores
+        known_path = (
+            KNOWN_APPS.get(name_lower)
+            or KNOWN_APPS.get(name_lower.replace("_", " "))
+            or KNOWN_APPS.get(name_lower.replace(" ", "_"))
+        )
         if known_path and os.path.isfile(known_path):
             self.logger.info("Resolved '%s' via KNOWN_APPS to '%s'", name, known_path)
             return known_path
