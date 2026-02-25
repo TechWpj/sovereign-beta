@@ -131,11 +131,11 @@ curl -s http://localhost:8000/v1/chat/completions \
 ### Git Info
 - **Branch:** master
 - **Remote:** https://github.com/TechWpj/sovereign.git
-- **Latest commit:** `3494027` — Add session log for cross-session continuity
+- **Latest commit:** `b3d6f64` — Fix model repetition loops and large tool output handling
 
 ---
 
-## Session: 2026-02-25 (Afternoon ~3:30 PM → ~4:00 PM)
+## Session: 2026-02-25 (Afternoon ~3:30 PM → ~4:30 PM)
 
 ### What We Did
 
@@ -166,8 +166,29 @@ curl -s http://localhost:8000/v1/chat/completions \
 - **All fixes committed and pushed:** `3494027`
 - **Build is stable and fully tested**
 
+#### 8. Fixed model repetition loops on large outputs (~4:00 PM → ~4:30 PM)
+- **Problem:** Asking "What apps do I have installed?" caused the model to list apps then fall into a token repetition loop — "Discord" repeated 200+ times, or "Accelerate" repeated 100+ times.
+- **Root Causes:**
+  1. No `repeat_penalty` on the LlamaCppBackend — 3B models are prone to repetition without it
+  2. `system_map` with `query_type=all` returned a massive raw JSON dump of everything (hardware, processes, services, software) — too much data for the model
+  3. Tool results like `software` and `processes` returned raw JSON dicts instead of clean text
+- **Fixes:**
+  - Added `repeat_penalty=1.15` to `LlamaCppBackend.generate()` in `model_nexus.py`
+  - Added `_truncate_observation()` in `react.py` — caps any tool observation at 2,000 chars with a helpful truncation message
+  - Redirected `query_type=all` to return the human-readable summary instead of raw JSON in `system_tools.py`
+  - Formatted `software` output as a bullet list (`"- AppName vVersion"`) and `processes` as top-30 with counts
+  - Added system prompt hint to prefer specific query_types (`software`, `processes`, `displays`) over `all`
+- **Result:** "What apps do I have installed?" → clean structured answer listing real apps (Discord, Steam, Spotify, Slack, VS Code, OBS, Office, etc.) with no repetition
+- **Commit:** `b3d6f64`
+
+### Current State
+- **Server:** Running on port 8000 with all fixes
+- **All fixes committed and pushed**
+- **Build is stable — 119/119 unit tests pass**
+
 ### What Still Needs Doing
 - Same items from morning session still apply (retraining discussion, broader app testing, RSI Launcher path)
+- **Time query accuracy:** "What time is it?" sometimes returns wrong date (model hallucinates after reading system_map summary instead of using the time_context from its system prompt). Minor issue — could be fixed by adding a dedicated time tool or retraining
 - See "What Was Discussed But NOT Yet Done" in the morning session above
 
 ---
