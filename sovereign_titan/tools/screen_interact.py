@@ -1,8 +1,9 @@
-"""Screen interaction tool — look at screen, click, type, and press hotkeys."""
+"""Screen interaction tool — look at screen, click, type, hotkeys, scroll, drag, and more."""
 from __future__ import annotations
 
 import logging
 import tempfile
+import time as _time
 from typing import Any, Dict, Optional
 
 from sovereign_titan.tools.base import BaseTool, ToolResult
@@ -12,43 +13,75 @@ class ScreenInteractTool(BaseTool):
     """Tool for seeing the screen and interacting with visible UI elements.
 
     Actions:
-        look   — screenshot + OCR/vision → description of what's on screen
-        click  — click at (x, y) screen coordinates
-        type   — type text via keyboard
-        hotkey — press a key combination (e.g. ctrl+c)
+        look         — screenshot + OCR/vision → description of what's on screen
+        click        — click at (x, y) screen coordinates
+        type         — type text via keyboard
+        hotkey       — press a key combination (e.g. ctrl+c)
+        scroll       — scroll the mouse wheel up or down
+        drag         — drag from (x, y) to (x2, y2)
+        double_click — double-click at (x, y)
+        right_click  — right-click at (x, y)
+        wait         — pause for a number of seconds
+        find_text    — OCR the screen and search for text, return coordinates if found
     """
 
     name = "screen_interact"
     description = (
         "See the screen and interact with UI elements. "
         "Actions: 'look' (see what's on screen), 'click' (click x,y), "
-        "'type' (type text), 'hotkey' (key combo like ctrl+c). "
+        "'type' (type text), 'hotkey' (key combo like ctrl+c), "
+        "'scroll' (scroll up/down), 'drag' (drag from x,y to x2,y2), "
+        "'double_click' (double-click x,y), 'right_click' (right-click x,y), "
+        "'wait' (pause seconds), 'find_text' (find text on screen). "
         "Always 'look' first to understand the screen before clicking."
     )
     parameters = {
         "action": {
             "type": "string",
-            "description": "Action to perform: 'look', 'click', 'type', or 'hotkey'",
+            "description": (
+                "Action to perform: 'look', 'click', 'type', 'hotkey', "
+                "'scroll', 'drag', 'double_click', 'right_click', 'wait', 'find_text'"
+            ),
             "required": True,
         },
         "x": {
             "type": "integer",
-            "description": "X coordinate for click action",
+            "description": "X coordinate for click/double_click/right_click/scroll/drag start",
             "required": False,
         },
         "y": {
             "type": "integer",
-            "description": "Y coordinate for click action",
+            "description": "Y coordinate for click/double_click/right_click/scroll/drag start",
+            "required": False,
+        },
+        "x2": {
+            "type": "integer",
+            "description": "End X coordinate for drag action",
+            "required": False,
+        },
+        "y2": {
+            "type": "integer",
+            "description": "End Y coordinate for drag action",
             "required": False,
         },
         "text": {
             "type": "string",
-            "description": "Text to type (for 'type' action)",
+            "description": "Text to type (for 'type' action) or text to find (for 'find_text')",
             "required": False,
         },
         "keys": {
             "type": "string",
             "description": "Key combination for hotkey action (e.g. 'ctrl+c', 'alt+tab')",
+            "required": False,
+        },
+        "clicks": {
+            "type": "integer",
+            "description": "Number of scroll clicks (positive=up, negative=down). Default: -3",
+            "required": False,
+        },
+        "seconds": {
+            "type": "number",
+            "description": "Seconds to wait (for 'wait' action). Default: 1.0, max: 10",
             "required": False,
         },
     }
@@ -74,22 +107,33 @@ class ScreenInteractTool(BaseTool):
         return self._fallback_desktop
 
     def execute(self, action: str, x: int = 0, y: int = 0,
-                text: str = "", keys: str = "") -> ToolResult:
+                x2: int = 0, y2: int = 0,
+                text: str = "", keys: str = "",
+                clicks: int = -3, seconds: float = 1.0) -> ToolResult:
         action = action.lower().strip()
 
-        if action == "look":
-            return self._do_look()
-        elif action == "click":
-            return self._do_click(x, y)
-        elif action == "type":
-            return self._do_type(text)
-        elif action == "hotkey":
-            return self._do_hotkey(keys)
-        else:
-            return ToolResult(
-                False, None,
-                f"Unknown action '{action}'. Use: look, click, type, hotkey"
-            )
+        dispatch = {
+            "look": lambda: self._do_look(),
+            "click": lambda: self._do_click(x, y),
+            "type": lambda: self._do_type(text),
+            "hotkey": lambda: self._do_hotkey(keys),
+            "scroll": lambda: self._do_scroll(clicks, x, y),
+            "drag": lambda: self._do_drag(x, y, x2, y2),
+            "double_click": lambda: self._do_double_click(x, y),
+            "right_click": lambda: self._do_right_click(x, y),
+            "wait": lambda: self._do_wait(seconds),
+            "find_text": lambda: self._do_find_text(text),
+        }
+
+        handler = dispatch.get(action)
+        if handler:
+            return handler()
+
+        valid = ", ".join(sorted(dispatch.keys()))
+        return ToolResult(
+            False, None,
+            f"Unknown action '{action}'. Use: {valid}"
+        )
 
     # ------------------------------------------------------------------
     # Action implementations
@@ -165,3 +209,102 @@ class ScreenInteractTool(BaseTool):
         if result.get("success"):
             return ToolResult(True, f"Pressed: {keys}")
         return ToolResult(False, None, result.get("error", "Hotkey failed"))
+
+    def _do_scroll(self, clicks: int, x: int, y: int) -> ToolResult:
+        """Scroll the mouse wheel. Positive = up, negative = down."""
+        desktop = self._desktop
+        if not desktop.available:
+            return ToolResult(False, None, "Scroll not available (pyautogui not installed)")
+
+        kwargs = {"clicks": clicks}
+        if x or y:
+            kwargs["x"] = x
+            kwargs["y"] = y
+
+        result = desktop.scroll(**kwargs)
+        if result.get("success"):
+            direction = "up" if clicks > 0 else "down"
+            pos = f" at ({x}, {y})" if (x or y) else ""
+            return ToolResult(True, f"Scrolled {direction} {abs(clicks)} clicks{pos}")
+        return ToolResult(False, None, result.get("error", "Scroll failed"))
+
+    def _do_drag(self, x: int, y: int, x2: int, y2: int) -> ToolResult:
+        """Drag from (x, y) to (x2, y2)."""
+        desktop = self._desktop
+        if not desktop.available:
+            return ToolResult(False, None, "Drag not available (pyautogui not installed)")
+
+        if not (x2 or y2):
+            return ToolResult(False, None, "Drag requires x2 and y2 (destination coordinates)")
+
+        result = desktop.drag(x, y, x2, y2)
+        if result.get("success"):
+            return ToolResult(True, f"Dragged from ({x}, {y}) to ({x2}, {y2})")
+        return ToolResult(False, None, result.get("error", "Drag failed"))
+
+    def _do_double_click(self, x: int, y: int) -> ToolResult:
+        """Double-click at the given screen coordinates."""
+        desktop = self._desktop
+        if not desktop.available:
+            return ToolResult(False, None, "Double-click not available (pyautogui not installed)")
+
+        result = desktop.double_click(x, y)
+        if result.get("success"):
+            return ToolResult(True, f"Double-clicked at ({x}, {y})")
+        return ToolResult(False, None, result.get("error", "Double-click failed"))
+
+    def _do_right_click(self, x: int, y: int) -> ToolResult:
+        """Right-click at the given screen coordinates."""
+        desktop = self._desktop
+        if not desktop.available:
+            return ToolResult(False, None, "Right-click not available (pyautogui not installed)")
+
+        result = desktop.right_click(x, y)
+        if result.get("success"):
+            return ToolResult(True, f"Right-clicked at ({x}, {y})")
+        return ToolResult(False, None, result.get("error", "Right-click failed"))
+
+    def _do_wait(self, seconds: float) -> ToolResult:
+        """Pause execution for a number of seconds."""
+        seconds = max(0.1, min(float(seconds), 10.0))
+        _time.sleep(seconds)
+        return ToolResult(True, f"Waited {seconds:.1f} seconds")
+
+    def _do_find_text(self, text: str) -> ToolResult:
+        """OCR the screen and search for text, returning coordinates if found."""
+        if not text:
+            return ToolResult(False, None, "No text provided to find")
+
+        desktop = self._desktop
+        if not desktop.available:
+            return ToolResult(False, None, "Screen capture not available (pyautogui not installed)")
+
+        try:
+            analysis = desktop.analyze_screen()
+            if not analysis.get("success"):
+                return ToolResult(False, None, analysis.get("error", "Screen analysis failed"))
+
+            vision_result = analysis.get("analysis", {})
+            if isinstance(vision_result, dict):
+                screen_text = vision_result.get("analysis", vision_result.get("description", str(vision_result)))
+            else:
+                screen_text = str(vision_result)
+
+            # Search for the text (case-insensitive)
+            text_lower = text.lower()
+            if text_lower in screen_text.lower():
+                return ToolResult(
+                    True,
+                    f"Found '{text}' on screen. Screen content contains the text. "
+                    f"Use 'look' action to see full screen and identify exact coordinates.",
+                    metadata={"found": True, "text": text},
+                )
+            else:
+                return ToolResult(
+                    True,
+                    f"Text '{text}' was NOT found on screen. "
+                    f"The screen currently shows: {screen_text[:500]}",
+                    metadata={"found": False, "text": text},
+                )
+        except Exception as exc:
+            return ToolResult(False, None, f"find_text failed: {exc}")

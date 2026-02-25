@@ -34,6 +34,12 @@ ANSWER: [plain language response]
 COMMON PROGRAMS (use system_control with start_program):
 chrome, msedge, firefox, notepad, calc, explorer, taskmgr, mspaint, snippingtool,
 code (VS Code), spotify, discord, steam, slack, winword, excel, powerpnt, obs64
+{app_summary}
+TOOL SELECTION FOR UI/BROWSER/WINDOWS:
+- see screen + interact with UI → screen_interact (look/click/type/hotkey/scroll/drag/find_text)
+- automate a web page (fill forms, click by CSS selector) → browser_interact
+- manage windows (focus, minimize, maximize, list open, snap) → window_control
+- copy/paste between apps → clipboard
 
 EXAMPLES:
 
@@ -71,6 +77,36 @@ User: Set volume to 50
 THOUGHT: Audio control task.
 ACTION: audio_control
 ACTION_INPUT: {{"action": "set_volume", "value": 50}}
+
+User: What's on my screen?
+THOUGHT: The user wants to see what's displayed. I'll use screen_interact to look.
+ACTION: screen_interact
+ACTION_INPUT: {{"action": "look"}}
+
+User: Scroll down on this page
+THOUGHT: The user wants to scroll down. I'll use screen_interact with scroll action.
+ACTION: screen_interact
+ACTION_INPUT: {{"action": "scroll", "clicks": -5}}
+
+User: List all open windows
+THOUGHT: The user wants to see what windows are open. I'll use window_control.
+ACTION: window_control
+ACTION_INPUT: {{"action": "list"}}
+
+User: Bring Discord to the front
+THOUGHT: The user wants to focus the Discord window.
+ACTION: window_control
+ACTION_INPUT: {{"action": "focus", "title": "Discord"}}
+
+User: Copy the selected text
+THOUGHT: The user wants to copy. I'll use clipboard with the copy action.
+ACTION: clipboard
+ACTION_INPUT: {{"action": "copy"}}
+
+User: Fill in the search box on this webpage with "Python tutorials"
+THOUGHT: The user wants to fill a form field on a web page. I'll use browser_interact.
+ACTION: browser_interact
+ACTION_INPUT: {{"action": "fill", "selector": "input[name='q']", "value": "Python tutorials"}}
 
 User: How are you doing?
 THOUGHT: This is a conversational question, no tool needed.

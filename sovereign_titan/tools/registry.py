@@ -16,6 +16,9 @@ from sovereign_titan.tools.system_control import SystemControlTool
 from sovereign_titan.tools.container_tools import ContainerControlTool
 from sovereign_titan.tools.software_tools import SoftwareControlTool
 from sovereign_titan.tools.screen_interact import ScreenInteractTool
+from sovereign_titan.tools.browser_interact import BrowserInteractTool
+from sovereign_titan.tools.window_control import WindowControlTool
+from sovereign_titan.tools.clipboard_tool import ClipboardTool
 
 
 class ToolRegistry:
@@ -47,6 +50,9 @@ class ToolRegistry:
             ContainerControlTool(),
             SoftwareControlTool(),
             ScreenInteractTool(),
+            BrowserInteractTool(),
+            WindowControlTool(),
+            ClipboardTool(),
         ]
 
         for tool in default_tools:

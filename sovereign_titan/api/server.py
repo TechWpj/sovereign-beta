@@ -446,13 +446,29 @@ class TitanAPIServer:
                 use_deep = request.model == "sovereign-titan-deep"
                 use_agent = request.tools is not None or request.model == "sovereign-titan-agent"
 
-                # Fleet-specific model routing (e.g. sovereign-titan-coding)
+                # Fleet-specific model routing (e.g. sovereign-titan-coding, fleet-tool)
                 fleet = getattr(self.titan, "model_fleet", None)
                 fleet_role = None
-                if fleet and request.model.startswith("sovereign-titan-"):
-                    suffix = request.model[len("sovereign-titan-"):]
-                    if suffix in ("coding", "reasoning", "tool_calling"):
-                        fleet_role = suffix
+                _FLEET_ROLE_NAMES = ("coding", "reasoning", "tool_calling")
+                # Map fleet-{short} names to roles
+                _FLEET_SHORT_MAP = {
+                    "tool": "tool_calling",
+                    "coding": "coding",
+                    "reasoning": "reasoning",
+                }
+                if fleet:
+                    if request.model.startswith("sovereign-titan-"):
+                        suffix = request.model[len("sovereign-titan-"):]
+                        if suffix in _FLEET_ROLE_NAMES:
+                            fleet_role = suffix
+                    elif request.model.startswith("fleet-"):
+                        suffix = request.model[len("fleet-"):]
+                        fleet_role = _FLEET_SHORT_MAP.get(suffix)
+
+                # tool_calling fleet role → ReAct agent (not raw generation)
+                if fleet_role == "tool_calling" and self.react_agent:
+                    use_agent = True
+                    fleet_role = None  # Don't also do raw fleet generation
 
                 # Auto-detect tool_use for default model and route to ReAct agent
                 if not use_agent and not use_deep and not fleet_role and self.react_agent:

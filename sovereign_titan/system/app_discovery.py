@@ -1,0 +1,364 @@
+"""Dynamic application discovery service.
+
+Discovers installed applications on Windows and resolves human-friendly
+names (e.g. "Spotify", "vscode") to executable paths.  Falls back
+gracefully on non-Windows or when discovery sources are unavailable.
+"""
+from __future__ import annotations
+
+import difflib
+import logging
+import os
+import re
+import subprocess
+import time
+from typing import Dict, List, Optional
+
+logger = logging.getLogger(__name__)
+
+
+class AppDiscovery:
+    """Discovers installed applications and resolves human-friendly names to executable paths."""
+
+    # Built-in aliases: common nicknames → canonical app name
+    _BUILTIN_ALIASES: Dict[str, str] = {
+        "vscode": "code",
+        "vs code": "code",
+        "visual studio code": "code",
+        "ps": "powershell",
+        "cmd": "command prompt",
+        "explorer": "file explorer",
+        "files": "file explorer",
+        "edge": "microsoft edge",
+        "ie": "internet explorer",
+        "word": "microsoft word",
+        "excel": "microsoft excel",
+        "ppt": "microsoft powerpoint",
+        "powerpoint": "microsoft powerpoint",
+        "calc": "calculator",
+        "paint": "mspaint",
+        "task manager": "taskmgr",
+        "taskman": "taskmgr",
+        "notepad": "notepad",
+        "snip": "snippingtool",
+        "snipping tool": "snippingtool",
+    }
+
+    def __init__(self):
+        self._cache: Dict[str, str] = {}       # canonical name → exe path
+        self._aliases: Dict[str, str] = {}      # alias → canonical name
+        self._last_scan: float = 0
+        self._cache_ttl: int = 300              # 5 minutes
+
+    # ------------------------------------------------------------------
+    # Public API
+    # ------------------------------------------------------------------
+
+    def scan(self) -> None:
+        """Rebuild the app cache from all discovery sources."""
+        start = time.time()
+        self._cache.clear()
+        self._aliases.clear()
+
+        # Load built-in aliases
+        self._aliases.update(self._BUILTIN_ALIASES)
+
+        # Discovery sources (priority order: later overwrites earlier)
+        self._scan_path_executables()
+        self._scan_common_locations()
+        self._scan_registry()
+        self._scan_start_menu()
+        self._merge_known_apps()
+
+        self._last_scan = time.time()
+        elapsed = time.time() - start
+        logger.info("AppDiscovery scan complete: %d apps in %.2fs", len(self._cache), elapsed)
+
+    def resolve(self, name: str) -> Optional[str]:
+        """Resolve a human-friendly name to an executable path.
+
+        Tries exact match, alias lookup, and fuzzy matching.
+        Returns None if no match found.
+        """
+        if time.time() - self._last_scan > self._cache_ttl:
+            self.scan()
+
+        name_lower = name.lower().strip()
+
+        # 1. Exact match in cache
+        if name_lower in self._cache:
+            path = self._cache[name_lower]
+            if os.path.isfile(path):
+                return path
+
+        # 2. Alias lookup
+        canonical = self._aliases.get(name_lower)
+        if canonical and canonical in self._cache:
+            path = self._cache[canonical]
+            if os.path.isfile(path):
+                return path
+
+        # 3. Try without common suffixes/prefixes
+        for variant in self._name_variants(name_lower):
+            if variant in self._cache:
+                path = self._cache[variant]
+                if os.path.isfile(path):
+                    return path
+            canon = self._aliases.get(variant)
+            if canon and canon in self._cache:
+                path = self._cache[canon]
+                if os.path.isfile(path):
+                    return path
+
+        # 4. Fuzzy match
+        all_names = list(self._cache.keys()) + list(self._aliases.keys())
+        matches = difflib.get_close_matches(name_lower, all_names, n=3, cutoff=0.6)
+        for match in matches:
+            if match in self._cache:
+                path = self._cache[match]
+                if os.path.isfile(path):
+                    return path
+            canonical = self._aliases.get(match)
+            if canonical and canonical in self._cache:
+                path = self._cache[canonical]
+                if os.path.isfile(path):
+                    return path
+
+        return None
+
+    def list_apps(self) -> List[Dict[str, str]]:
+        """List all discovered apps with names and paths."""
+        if time.time() - self._last_scan > self._cache_ttl:
+            self.scan()
+        return [{"name": name, "path": path} for name, path in sorted(self._cache.items())]
+
+    def get_app_summary(self, max_apps: int = 40) -> str:
+        """Return a short summary string of installed apps for the system prompt."""
+        if time.time() - self._last_scan > self._cache_ttl:
+            self.scan()
+
+        if not self._cache:
+            return ""
+
+        # Sort by name, take top N
+        names = sorted(self._cache.keys())[:max_apps]
+        app_list = ", ".join(names)
+        total = len(self._cache)
+        suffix = f" (and {total - max_apps} more)" if total > max_apps else ""
+        return f"\nInstalled apps ({total} discovered): {app_list}{suffix}\n"
+
+    # ------------------------------------------------------------------
+    # Discovery sources
+    # ------------------------------------------------------------------
+
+    def _scan_start_menu(self) -> None:
+        """Walk Start Menu shortcuts and resolve .lnk targets."""
+        start_dirs = [
+            os.path.expandvars(r"%AppData%\Microsoft\Windows\Start Menu\Programs"),
+            os.path.expandvars(r"%ProgramData%\Microsoft\Windows\Start Menu\Programs"),
+        ]
+
+        lnk_files: List[str] = []
+        for base in start_dirs:
+            if not os.path.isdir(base):
+                continue
+            try:
+                for root, _dirs, files in os.walk(base):
+                    for f in files:
+                        if f.lower().endswith(".lnk"):
+                            lnk_files.append(os.path.join(root, f))
+            except PermissionError:
+                continue
+
+        if not lnk_files:
+            return
+
+        # Batch resolve .lnk files via PowerShell for speed
+        # Process in batches of 50 to avoid command line length limits
+        batch_size = 50
+        for i in range(0, len(lnk_files), batch_size):
+            batch = lnk_files[i:i + batch_size]
+            self._resolve_lnk_batch(batch)
+
+    def _resolve_lnk_batch(self, lnk_files: List[str]) -> None:
+        """Resolve a batch of .lnk files to their target paths via PowerShell."""
+        # Build PowerShell script to resolve all shortcuts
+        lines = ["$ws = New-Object -ComObject WScript.Shell"]
+        for lnk in lnk_files:
+            escaped = lnk.replace("'", "''")
+            lines.append(
+                f"try {{ $s = $ws.CreateShortcut('{escaped}'); "
+                f"Write-Output \"$($s.TargetPath)|{os.path.basename(lnk)}\" }} "
+                f"catch {{ }}"
+            )
+        script = "; ".join(lines)
+
+        try:
+            r = subprocess.run(
+                ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+                capture_output=True, text=True, timeout=15,
+            )
+            if r.returncode != 0:
+                return
+
+            for line in r.stdout.strip().splitlines():
+                line = line.strip()
+                if "|" not in line:
+                    continue
+                target_path, lnk_name = line.rsplit("|", 1)
+                target_path = target_path.strip()
+                if not target_path or not target_path.lower().endswith(".exe"):
+                    continue
+                if not os.path.isfile(target_path):
+                    continue
+
+                # Extract display name from .lnk filename
+                display_name = lnk_name.replace(".lnk", "").strip()
+                canonical = display_name.lower()
+                self._cache[canonical] = target_path
+
+                # Also add the exe name as an alias
+                exe_name = os.path.basename(target_path).lower().removesuffix(".exe")
+                if exe_name != canonical:
+                    self._aliases[exe_name] = canonical
+
+        except (subprocess.TimeoutExpired, OSError) as exc:
+            logger.debug("Start Menu scan failed: %s", exc)
+
+    def _scan_registry(self) -> None:
+        """Read installed programs from Windows Registry uninstall keys."""
+        reg_paths = [
+            r"HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*",
+            r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*",
+        ]
+
+        for reg_path in reg_paths:
+            try:
+                cmd = (
+                    f"Get-ItemProperty {reg_path} -ErrorAction SilentlyContinue | "
+                    f"Where-Object {{ $_.DisplayName }} | "
+                    f"Select-Object DisplayName, InstallLocation, DisplayIcon | "
+                    f"ConvertTo-Json -Compress"
+                )
+                r = subprocess.run(
+                    ["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd],
+                    capture_output=True, text=True, timeout=15,
+                )
+                if r.returncode != 0 or not r.stdout.strip():
+                    continue
+
+                import json
+                data = json.loads(r.stdout)
+                if isinstance(data, dict):
+                    data = [data]
+
+                for entry in data:
+                    display_name = (entry.get("DisplayName") or "").strip()
+                    if not display_name:
+                        continue
+
+                    # Try to find exe path from DisplayIcon or InstallLocation
+                    exe_path = self._extract_exe_from_registry_entry(entry)
+                    if exe_path and os.path.isfile(exe_path):
+                        self._cache[display_name.lower()] = exe_path
+
+            except (subprocess.TimeoutExpired, OSError, Exception) as exc:
+                logger.debug("Registry scan failed for %s: %s", reg_path, exc)
+
+    def _extract_exe_from_registry_entry(self, entry: Dict) -> Optional[str]:
+        """Extract an exe path from a registry uninstall entry."""
+        # DisplayIcon often contains the exe path
+        icon = (entry.get("DisplayIcon") or "").strip()
+        if icon:
+            # Strip icon index (e.g. "C:\path\app.exe,0")
+            icon_path = icon.split(",")[0].strip().strip('"')
+            if icon_path.lower().endswith(".exe") and os.path.isfile(icon_path):
+                return icon_path
+
+        # Try InstallLocation + look for exe
+        install_loc = (entry.get("InstallLocation") or "").strip().strip('"')
+        if install_loc and os.path.isdir(install_loc):
+            try:
+                for f in os.listdir(install_loc):
+                    if f.lower().endswith(".exe"):
+                        full = os.path.join(install_loc, f)
+                        if os.path.isfile(full):
+                            return full
+            except PermissionError:
+                pass
+
+        return None
+
+    def _scan_path_executables(self) -> None:
+        """Scan directories in PATH for .exe files."""
+        path_dirs = os.environ.get("PATH", "").split(os.pathsep)
+        for d in path_dirs:
+            if not os.path.isdir(d):
+                continue
+            try:
+                for f in os.listdir(d):
+                    if f.lower().endswith(".exe"):
+                        name = f.lower().removesuffix(".exe")
+                        full_path = os.path.join(d, f)
+                        # Don't overwrite existing entries (PATH is lowest priority)
+                        if name not in self._cache:
+                            self._cache[name] = full_path
+            except PermissionError:
+                continue
+
+    def _scan_common_locations(self) -> None:
+        """Quick scan of Program Files and common install directories."""
+        search_dirs = [
+            os.path.expandvars(r"%ProgramFiles%"),
+            os.path.expandvars(r"%ProgramFiles(x86)%"),
+            os.path.expandvars(r"%LocalAppData%\Programs"),
+        ]
+
+        for base in search_dirs:
+            if not os.path.isdir(base):
+                continue
+            try:
+                for root, dirs, files in os.walk(base):
+                    depth = root.replace(base, "").count(os.sep)
+                    if depth > 3:
+                        dirs.clear()
+                        continue
+                    for f in files:
+                        if f.lower().endswith(".exe"):
+                            name = f.lower().removesuffix(".exe")
+                            full_path = os.path.join(root, f)
+                            if name not in self._cache:
+                                self._cache[name] = full_path
+            except PermissionError:
+                continue
+
+    def _merge_known_apps(self) -> None:
+        """Merge static KNOWN_APPS config as highest-priority overrides."""
+        try:
+            from sovereign_titan.config import KNOWN_APPS
+            for name, path in KNOWN_APPS.items():
+                name_lower = name.lower()
+                if os.path.isfile(path):
+                    self._cache[name_lower] = path
+        except ImportError:
+            pass
+
+    # ------------------------------------------------------------------
+    # Helpers
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _name_variants(name: str) -> List[str]:
+        """Generate common name variants for matching."""
+        variants = []
+        # Remove "microsoft " prefix
+        if name.startswith("microsoft "):
+            variants.append(name[10:])
+        # Remove spaces
+        no_spaces = name.replace(" ", "")
+        if no_spaces != name:
+            variants.append(no_spaces)
+        # Add .exe suffix
+        if not name.endswith(".exe"):
+            variants.append(name + ".exe")
+        return variants

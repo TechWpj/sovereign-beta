@@ -66,6 +66,7 @@ def create_enhanced_titan(config: Optional[Dict] = None):
     from sovereign_titan.self_improvement.engine import SelfImprovementEngine
     from sovereign_titan.agents.deep_analysis import DeepAnalysisPipeline
     from sovereign_titan.system.hardware_map import HardwareMapper
+    from sovereign_titan.system.app_discovery import AppDiscovery
     from sovereign_titan.cognitive.inner_monologue import InnerMonologue
     from sovereign_titan.autonomous.background_tasks import BackgroundTaskManager
 
@@ -177,6 +178,11 @@ def create_enhanced_titan(config: Optional[Dict] = None):
     if screen_tool:
         screen_tool.set_computer_interface(titan.computer)
 
+    # Wire computer interface into browser_interact tool
+    browser_tool = titan.tool_registry.get("browser_interact")
+    if browser_tool:
+        browser_tool.set_computer_interface(titan.computer)
+
     # MCP manager
     titan.mcp = MCPManager()
 
@@ -270,6 +276,24 @@ def create_enhanced_titan(config: Optional[Dict] = None):
         titan.hardware_map = hw_mapper.build_map()
     except Exception:
         titan.hardware_map = {}
+
+    # App Discovery — dynamic program resolution
+    try:
+        titan.app_discovery = AppDiscovery()
+        titan.app_discovery.scan()
+
+        # Wire into system_control tool
+        sysctl_tool = titan.tool_registry.get("system_control")
+        if sysctl_tool:
+            sysctl_tool.set_app_discovery(titan.app_discovery)
+
+        # Wire into ReAct agent for prompt context
+        if hasattr(titan, 'react_agent') and titan.react_agent:
+            titan.react_agent.app_discovery = titan.app_discovery
+    except Exception as exc:
+        import logging
+        logging.getLogger("entry").debug("AppDiscovery init failed: %s", exc)
+        titan.app_discovery = None
 
     # Autonomy Engine
     from sovereign_titan.cognitive.autonomy import AutonomyEngine

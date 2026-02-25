@@ -38,6 +38,7 @@ def _system_prompt_for_role(role: str) -> str:
         time_context="",
         tool_history_hints="",
         cognitive_context="",
+        app_summary="",
     )
 
 
@@ -57,7 +58,11 @@ Available Tools:
 12. software_control(action, package): Install/uninstall
 13. screen_capture(region): Screenshots
 14. container_control(action, target, command): Docker/WSL
-15. shell(command, timeout): PowerShell commands"""
+15. shell(command, timeout): PowerShell commands
+16. screen_interact(action, x, y, x2, y2, text, keys, clicks, seconds): See and interact with screen UI
+17. browser_interact(action, url, selector, value, text, key, script, timeout): Automate web pages via CSS selectors
+18. window_control(action, title): Manage application windows
+19. clipboard(action, text): Read/write system clipboard"""
 
 # Short tool descriptions for reasoning/coding system prompts
 _TOOLS_DESCRIPTION_SHORT = """\
@@ -116,6 +121,7 @@ class DataAugmenter:
 
         if role == "tool_calling":
             augmented.extend(self._rewrite_generic_examples())
+            augmented.extend(self._generate_computer_control_augmentations())
 
         # Shuffle
         random.shuffle(augmented)
@@ -997,6 +1003,155 @@ class DataAugmenter:
 
         logger.info("Rewrote %d generic examples with role-specific prompt", len(rewritten))
         return rewritten
+
+    # ------------------------------------------------------------------
+    # Computer Control Augmentations
+    # ------------------------------------------------------------------
+
+    def _generate_computer_control_augmentations(self) -> List[Dict[str, Any]]:
+        """Generate augmented examples for new computer control tools.
+
+        Covers: screen_interact (new actions), browser_interact, window_control,
+        clipboard, and multi-app workflows with coordinate/app variations.
+        """
+        sys = _system_prompt_for_role("tool_calling")
+        examples: List[Dict[str, Any]] = []
+
+        # -- Visual task coordinate variations --
+        # Same task with different coordinate positions to teach generalization
+        click_targets = [
+            ("Click the OK button", (500, 400)),
+            ("Click the OK button", (800, 350)),
+            ("Click the OK button", (1200, 600)),
+            ("Click the Cancel button", (600, 400)),
+            ("Click the Cancel button", (900, 350)),
+        ]
+        for prompt, (x, y) in click_targets:
+            examples.append(_make_example(sys, [
+                {"role": "user", "content": prompt},
+                {"role": "assistant", "content": (
+                    f"THOUGHT: I need to find the button. Let me look at the screen.\n"
+                    f"ACTION: screen_interact\n"
+                    f"ACTION_INPUT: {{\"action\": \"look\"}}"
+                )},
+                {"role": "user", "content": (
+                    f"OBSERVATION: Screen (1920x1080): Dialog box with '{prompt.split()[-2]}' "
+                    f"button at ({x}, {y})."
+                )},
+                {"role": "assistant", "content": (
+                    f"THOUGHT: I see the button at ({x}, {y}). I'll click it.\n"
+                    f"ACTION: screen_interact\n"
+                    f"ACTION_INPUT: {{\"action\": \"click\", \"x\": {x}, \"y\": {y}}}"
+                )},
+                {"role": "user", "content": f"OBSERVATION: Clicked at ({x}, {y})"},
+                {"role": "assistant", "content": (
+                    f"THOUGHT: Button clicked successfully.\n"
+                    f"ANSWER: I clicked the {prompt.split()[-2]} button."
+                )},
+            ]))
+
+        # -- Multi-app workflow swaps --
+        # Same workflow structure with different app combinations
+        app_pairs = [
+            ("Chrome", "Notepad"),
+            ("VS Code", "Chrome"),
+            ("Discord", "Spotify"),
+            ("File Explorer", "Notepad"),
+        ]
+        for app1, app2 in app_pairs:
+            examples.append(_make_example(sys, [
+                {"role": "user", "content": f"Put {app1} on the left and {app2} on the right"},
+                {"role": "assistant", "content": (
+                    f"THOUGHT: I need to snap {app1} to the left and {app2} to the right.\n"
+                    f"ACTION: window_control\n"
+                    f"ACTION_INPUT: {{\"action\": \"snap_left\", \"title\": \"{app1}\"}}"
+                )},
+                {"role": "user", "content": f"OBSERVATION: Snapped \"{app1}\" to left half of screen"},
+                {"role": "assistant", "content": (
+                    f"THOUGHT: {app1} is snapped left. Now snap {app2} right.\n"
+                    f"ACTION: window_control\n"
+                    f"ACTION_INPUT: {{\"action\": \"snap_right\", \"title\": \"{app2}\"}}"
+                )},
+                {"role": "user", "content": f"OBSERVATION: Snapped \"{app2}\" to right half of screen"},
+                {"role": "assistant", "content": (
+                    f"THOUGHT: Both windows are arranged side by side.\n"
+                    f"ANSWER: Done! {app1} is on the left and {app2} is on the right."
+                )},
+            ]))
+
+        # -- Recovery path alternatives for new tools --
+        recovery_scenarios = [
+            # screen_interact scroll fails → try hotkey
+            ("Scroll down on the page",
+             "screen_interact", '{"action": "scroll", "clicks": -5}',
+             "OBSERVATION: Error: Scroll not available (pyautogui not installed)",
+             "THOUGHT: pyautogui isn't available for scrolling. I'll try using the Page Down key instead.\n"
+             "ACTION: screen_interact\n"
+             'ACTION_INPUT: {"action": "hotkey", "keys": "pagedown"}'),
+
+            # browser_interact fails → fall back to screen_interact
+            ("Click the Submit button on the page",
+             "browser_interact", '{"action": "click", "selector": "button[type=submit]"}',
+             "OBSERVATION: Error: Browser automation not available (playwright not installed)",
+             "THOUGHT: Playwright isn't available. I'll use screen_interact to find and click the button visually.\n"
+             "ACTION: screen_interact\n"
+             'ACTION_INPUT: {"action": "find_text", "text": "Submit"}'),
+
+            # window_control close blocked → use system_control
+            ("Close the running app",
+             "window_control", '{"action": "close", "title": "App"}',
+             "OBSERVATION: Error: BLOCKED: 'explorer' is a protected system process and cannot be closed.",
+             "THOUGHT: The process is protected and can't be closed via window_control. I should inform the user.\n"
+             "ANSWER: That process is protected and can't be closed directly. It's a system process required for Windows to function properly."),
+
+            # clipboard get fails → use PowerShell
+            ("Show me what's in my clipboard",
+             "clipboard", '{"action": "get"}',
+             "OBSERVATION: Error: Clipboard action 'get' timed out",
+             "THOUGHT: The clipboard tool timed out. I'll try reading it via PowerShell directly.\n"
+             "ACTION: shell\n"
+             'ACTION_INPUT: {"command": "Get-Clipboard"}'),
+        ]
+
+        for user_msg, tool, params, obs, recovery in recovery_scenarios:
+            examples.append(_make_example(sys, [
+                {"role": "user", "content": user_msg},
+                {"role": "assistant", "content": f"THOUGHT: I'll use {tool}.\nACTION: {tool}\nACTION_INPUT: {params}"},
+                {"role": "user", "content": obs},
+                {"role": "assistant", "content": recovery},
+            ]))
+
+        # -- New tool edge cases --
+        edge_cases = [
+            # Ambiguous: "close Chrome" — window_control or system_control?
+            ("Close Chrome", "The user wants to close Chrome. I'll use window_control for a graceful close rather than killing the process.",
+             "window_control", '{"action": "close", "title": "Chrome"}',
+             "OBSERVATION: Closed window: \"Google Chrome\"",
+             "THOUGHT: Chrome closed successfully.\nANSWER: I closed Chrome."),
+
+            # Screen interact with no pyautogui
+            ("What's on my screen?", "I need to look at the screen. I'll use screen_interact.",
+             "screen_interact", '{"action": "look"}',
+             "OBSERVATION: Error: Screen capture not available (pyautogui not installed)",
+             "THOUGHT: Screen capture isn't available. I can't see the screen without pyautogui.\nANSWER: I'm unable to see your screen right now because the screen capture library (pyautogui) isn't installed. You can install it with: pip install pyautogui"),
+
+            # Clipboard when nothing selected
+            ("Copy that text", "I'll try to copy whatever is selected.",
+             "clipboard", '{"action": "copy"}',
+             "OBSERVATION: Clipboard is empty.",
+             "THOUGHT: The clipboard is empty after pressing Ctrl+C, which means nothing was selected.\nANSWER: Nothing was copied — it seems like no text was selected. Could you select the text you want me to copy first?"),
+        ]
+
+        for user_msg, thought, tool, params, obs, recovery in edge_cases:
+            examples.append(_make_example(sys, [
+                {"role": "user", "content": user_msg},
+                {"role": "assistant", "content": f"THOUGHT: {thought}\nACTION: {tool}\nACTION_INPUT: {params}"},
+                {"role": "user", "content": obs},
+                {"role": "assistant", "content": recovery},
+            ]))
+
+        logger.info("Generated %d computer control augmentation examples", len(examples))
+        return examples
 
     # ------------------------------------------------------------------
     # Helpers

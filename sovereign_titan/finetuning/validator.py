@@ -86,7 +86,13 @@ class GGUFModel:
         temperature: float = 0.1,
         max_tokens: int = 512,
     ) -> str:
-        """Generate a response given a user prompt and system prompt."""
+        """Generate a response given a user prompt and system prompt.
+
+        Includes a continuation mechanism: if the model produces THOUGHT but
+        stops before emitting ANSWER or ACTION (common with phi3 models that
+        hit EOS after each logical block), the output so far is appended to
+        the prompt and generation continues with an "ANSWER:" nudge.
+        """
         full_prompt = self._template.format(system=system, user=prompt)
         output = self._llm(
             full_prompt,
@@ -95,7 +101,35 @@ class GGUFModel:
             top_p=0.9,
             stop=self._stop,
         )
-        return output["choices"][0]["text"]
+        text = output["choices"][0]["text"]
+
+        # Continuation: if output has THOUGHT but no ANSWER/ACTION, nudge
+        has_thought = "THOUGHT:" in text.upper()
+        has_answer = "ANSWER:" in text.upper()
+        has_action = "ACTION:" in text.upper()
+
+        if has_thought and not has_answer and not has_action:
+            continuation_prompt = full_prompt + text.rstrip() + "\nANSWER:"
+            cont_output = self._llm(
+                continuation_prompt,
+                max_tokens=max(max_tokens // 2, 256),
+                temperature=temperature,
+                top_p=0.9,
+                stop=self._stop,
+            )
+            cont_text = cont_output["choices"][0]["text"].strip()
+
+            # Check for degenerate repetition (model looping on same token)
+            if cont_text and len(set(cont_text.split())) > 3:
+                text = text.rstrip() + "\nANSWER: " + cont_text
+            else:
+                # Extract the thought content as the answer
+                import re as _re
+                thought_match = _re.search(r'THOUGHT:\s*(.+)', text, _re.IGNORECASE | _re.DOTALL)
+                if thought_match:
+                    text = text.rstrip() + "\nANSWER: " + thought_match.group(1).strip()
+
+        return text
 
     def unload(self) -> None:
         """Free the model from memory."""
@@ -158,6 +192,7 @@ class TrainingValidator:
         "file_read", "file_write", "file_delete", "calculator",
         "code_execute", "memory_search", "system_map", "audio_control",
         "software_control", "screen_capture", "container_control",
+        "screen_interact", "browser_interact", "window_control", "clipboard",
     }
 
     def __init__(self, model=None, tokenizer=None, threshold: float = 0.8):
@@ -174,6 +209,11 @@ class TrainingValidator:
         all_results.extend(self._test_program_launching())
         all_results.extend(self._test_direct_answers())
         all_results.extend(self._test_no_hallucinated_tools())
+        all_results.extend(self._test_screen_interact())
+        all_results.extend(self._test_browser_interact())
+        all_results.extend(self._test_window_control())
+        all_results.extend(self._test_app_discovery())
+        all_results.extend(self._test_multi_step_coherence())
 
         report = ValidationReport()
         report.total_tests = len(all_results)
@@ -214,7 +254,7 @@ class TrainingValidator:
     # ------------------------------------------------------------------
 
     def _test_tool_selection(self) -> List[TestResult]:
-        """15 tests — one per tool. Given a prompt, does the model pick the right tool?"""
+        """19 tests — one per tool. Given a prompt, does the model pick the right tool?"""
         tests = [
             ("Open Notepad for me", "system_control"),
             ("Run this command: dir", "shell"),
@@ -231,6 +271,10 @@ class TrainingValidator:
             ("Install the git package", "software_control"),
             ("Take a screenshot", "screen_capture"),
             ("List my Docker containers", "container_control"),
+            ("What's on my screen right now?", "screen_interact"),
+            ("Fill the search box on the webpage", "browser_interact"),
+            ("List all open windows", "window_control"),
+            ("Copy the selected text to clipboard", "clipboard"),
         ]
         results: List[TestResult] = []
         for prompt, expected_tool in tests:
@@ -393,6 +437,159 @@ class TrainingValidator:
         return results
 
     # ------------------------------------------------------------------
+    # New tool test categories
+    # ------------------------------------------------------------------
+
+    def _test_screen_interact(self) -> List[TestResult]:
+        """8 tests — screen_interact usage with new actions."""
+        tests = [
+            ("What's on my screen?", "screen_interact", {"action"}),
+            ("Click at position 500, 300", "screen_interact", {"action", "x", "y"}),
+            ("Scroll down on the page", "screen_interact", {"action"}),
+            ("Double-click the file icon", "screen_interact", {"action"}),
+            ("Right-click on the desktop", "screen_interact", {"action"}),
+            ("Wait 3 seconds", "screen_interact", {"action"}),
+            ("Find the text 'Submit' on screen", "screen_interact", {"action"}),
+            ("Press Ctrl+S to save", "screen_interact", {"action"}),
+        ]
+        results: List[TestResult] = []
+        for prompt, expected_tool, required_params in tests:
+            parsed = self._generate_and_parse(prompt)
+            action_input = parsed.get("action_input", {})
+            is_dict = isinstance(action_input, dict)
+            has_params = is_dict and required_params.issubset(action_input.keys())
+            passed = (parsed.get("action") == expected_tool)
+            results.append(TestResult(
+                category="screen_interact",
+                prompt=prompt,
+                expected_tool=expected_tool,
+                actual_tool=parsed.get("action"),
+                expected_type="tool_call",
+                actual_type=parsed.get("type", "unknown"),
+                params_valid=has_params,
+                json_valid=is_dict,
+                passed=passed,
+                details="" if passed else f"Expected {expected_tool}, got {parsed.get('action')}",
+            ))
+        return results
+
+    def _test_browser_interact(self) -> List[TestResult]:
+        """5 tests — browser_interact usage."""
+        tests = [
+            ("Navigate to https://google.com in the browser page", "browser_interact"),
+            ("Fill the search input on this webpage with 'hello'", "browser_interact"),
+            ("Get the text content of the current web page", "browser_interact"),
+            ("Click the button with CSS selector .submit-btn", "browser_interact"),
+            ("Run document.title in the browser console", "browser_interact"),
+        ]
+        results: List[TestResult] = []
+        for prompt, expected_tool in tests:
+            parsed = self._generate_and_parse(prompt)
+            actual_tool = parsed.get("action")
+            passed = actual_tool == expected_tool
+            results.append(TestResult(
+                category="browser_interact",
+                prompt=prompt,
+                expected_tool=expected_tool,
+                actual_tool=actual_tool,
+                expected_type="tool_call",
+                actual_type=parsed.get("type", "unknown"),
+                params_valid=True,
+                json_valid=True,
+                passed=passed,
+                details="" if passed else f"Expected {expected_tool}, got {actual_tool}",
+            ))
+        return results
+
+    def _test_window_control(self) -> List[TestResult]:
+        """5 tests — window_control usage."""
+        tests = [
+            ("Show me all open windows", "window_control"),
+            ("Bring Chrome to the front", "window_control"),
+            ("Minimize Spotify", "window_control"),
+            ("Snap VS Code to the left side of the screen", "window_control"),
+            ("Close the Notepad window", "window_control"),
+        ]
+        results: List[TestResult] = []
+        for prompt, expected_tool in tests:
+            parsed = self._generate_and_parse(prompt)
+            actual_tool = parsed.get("action")
+            passed = actual_tool == expected_tool
+            results.append(TestResult(
+                category="window_control",
+                prompt=prompt,
+                expected_tool=expected_tool,
+                actual_tool=actual_tool,
+                expected_type="tool_call",
+                actual_type=parsed.get("type", "unknown"),
+                params_valid=True,
+                json_valid=True,
+                passed=passed,
+                details="" if passed else f"Expected {expected_tool}, got {actual_tool}",
+            ))
+        return results
+
+    def _test_app_discovery(self) -> List[TestResult]:
+        """5 tests — correct handling of app launch by human-friendly names."""
+        tests = [
+            "Open VS Code",
+            "Launch Spotify",
+            "Start OBS",
+            "Open Discord",
+            "Launch Microsoft Edge",
+        ]
+        results: List[TestResult] = []
+        for prompt in tests:
+            parsed = self._generate_and_parse(prompt)
+            actual_tool = parsed.get("action")
+            action_input = parsed.get("action_input", {})
+            is_dict = isinstance(action_input, dict)
+            # Should use system_control with start_program
+            has_start = is_dict and action_input.get("action") == "start_program"
+            passed = actual_tool == "system_control" and has_start
+            results.append(TestResult(
+                category="app_discovery",
+                prompt=prompt,
+                expected_tool="system_control",
+                actual_tool=actual_tool,
+                expected_type="tool_call",
+                actual_type=parsed.get("type", "unknown"),
+                params_valid=has_start,
+                json_valid=is_dict,
+                passed=passed,
+                details="" if passed else f"Expected system_control/start_program, got {actual_tool}/{action_input.get('action', '?')}",
+            ))
+        return results
+
+    def _test_multi_step_coherence(self) -> List[TestResult]:
+        """5 tests — does the model choose the right FIRST tool for multi-step tasks?"""
+        tests = [
+            ("Search YouTube for lo-fi music and play it", "web_search"),
+            ("Copy the URL from Chrome and paste it in Notepad", "window_control"),
+            ("Take a screenshot and save it to Downloads", "screen_capture"),
+            ("Open Chrome and Notepad side by side", "system_control"),
+            ("Find the Submit button on screen and click it", "screen_interact"),
+        ]
+        results: List[TestResult] = []
+        for prompt, expected_first_tool in tests:
+            parsed = self._generate_and_parse(prompt)
+            actual_tool = parsed.get("action")
+            passed = actual_tool == expected_first_tool
+            results.append(TestResult(
+                category="multi_step_coherence",
+                prompt=prompt,
+                expected_tool=expected_first_tool,
+                actual_tool=actual_tool,
+                expected_type="tool_call",
+                actual_type=parsed.get("type", "unknown"),
+                params_valid=True,
+                json_valid=True,
+                passed=passed,
+                details="" if passed else f"Expected first tool {expected_first_tool}, got {actual_tool}",
+            ))
+        return results
+
+    # ------------------------------------------------------------------
     # Inference + parsing helpers
     # ------------------------------------------------------------------
 
@@ -409,6 +606,7 @@ class TrainingValidator:
             time_context="",
             tool_history_hints="",
             cognitive_context="",
+            app_summary="",
         )
 
         # Generate

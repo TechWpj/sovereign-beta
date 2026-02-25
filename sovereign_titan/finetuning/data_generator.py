@@ -35,6 +35,7 @@ class ToolTrainingDataGenerator:
                 time_context="",
                 tool_history_hints="",
                 cognitive_context="",
+                app_summary="",
             )
         else:
             self.system_prompt = ReActAgent.REACT_SYSTEM_PROMPT.format(
@@ -42,6 +43,7 @@ class ToolTrainingDataGenerator:
                 time_context="",
                 tool_history_hints="",
                 cognitive_context="",
+                app_summary="",
             )
         self.output_dir = output_dir
         self.role = role
@@ -65,6 +67,7 @@ class ToolTrainingDataGenerator:
         examples.extend(self._generate_computer_use_examples())
         examples.extend(self._generate_multi_step_examples())
         examples.extend(self._generate_direct_answer_examples())
+        examples.extend(self._generate_computer_control_examples())
 
         with open(output_path, "w", encoding="utf-8") as f:
             for ex in examples:
@@ -72,6 +75,16 @@ class ToolTrainingDataGenerator:
 
         self.logger.info("Wrote %d training examples to %s", len(examples), output_path)
         return output_path
+
+    def _generate_computer_control_examples(self) -> List[dict]:
+        """Generate ~300 computer control examples covering screen interaction,
+        browser automation, window management, clipboard, and app discovery."""
+        try:
+            from sovereign_titan.finetuning.computer_control_generator import generate_all
+            return generate_all()
+        except Exception as exc:
+            self.logger.warning("Computer control generator failed: %s", exc)
+            return []
 
     # ------------------------------------------------------------------
     # Example builders

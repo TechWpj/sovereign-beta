@@ -41,15 +41,41 @@ class TaskClassifier:
         ],
         "tool_use": [
             # Explicit program/process control verbs with a target (2 words minimum context)
-            (r'\b(open|launch|start)\b.+\b(app|program|calculator|notepad|chrome|firefox|'
+            (r'\b(open|launch|start|run)\b.+\b(app|program|calculator|notepad|chrome|firefox|'
              r'edge|explorer|cmd|powershell|spotify|discord|steam|vlc|obs|blender|'
-             r'word|excel|outlook|settings|browser|paint|terminal)\b', 2),
-            (r'\b(kill|terminate|end)\b.+\b(process|task|app)\b', 2),
+             r'word|excel|outlook|settings|browser|paint|terminal|vscode|code|'
+             r'task\s*manager|taskmgr|snipping\s*tool|teams|zoom|slack|gimp|'
+             r'audacity|obs|git|python|node)\b', 2),
+            # Bare "open X" / "launch X" — even without a known app name
+            (r'^(open|launch|start|run)\s+\w', 2),
+            (r'\b(kill|terminate|end|close)\b.+\b(process|task|app|program|window)\b', 2),
             (r'\b(open|go\s*to|visit|navigate)\b.+\b(http|www|\.com|\.org|\.net|website|url)\b', 2),
             # Volume / audio hardware
             (r'\b(volume|mute|unmute|set volume|speak|say aloud)\b', 2),
             # Screenshot
             (r'\b(screenshot|screen\s*capture|take a screenshot)\b', 2),
+            # Screen interaction — click, scroll, type, drag, keyboard
+            (r'\b(click|double[- ]?click|right[- ]?click)\b', 3),
+            (r'\b(scroll)\b.+\b(up|down|left|right|page)\b', 3),
+            (r'^scroll\b', 3),
+            (r'\b(type|enter|input)\b.+\b(text|into|in the|field|box|bar)\b', 2),
+            (r'\bpress\b.+\b(ctrl|alt|shift|enter|escape|esc|tab|f\d+|key|button)\b', 3),
+            (r'\b(hotkey|keyboard shortcut|key combo|keystroke)\b', 3),
+            (r'\b(drag|drop)\b.+\b(to|from|into|onto)\b', 2),
+            (r'\b(find|locate)\b.+\b(on\s*screen|button|icon|text|element)\b', 2),
+            # Screen observation
+            (r"\b(what'?s|what is|show me what'?s)\b.+\b(on\s*(my\s*)?screen|visible|displayed)\b", 3),
+            (r'\b(look at|see|check)\b.+\b(screen|display|monitor|desktop)\b', 2),
+            # Window management
+            (r'\b(minimize|maximize|restore|snap|tile|arrange)\b.+\b(window|app)\b', 3),
+            (r'\b(list|show)\b.+\b(open\s*)?(windows|apps|programs|processes)\b', 3),
+            (r'\b(focus|switch to|bring|activate|foreground)\b.+\b(window|app)\b', 2),
+            (r'\b(close|minimize|maximize)\b.+\b(window|tab)\b', 2),
+            # Clipboard
+            (r'\b(copy|paste|clipboard|cut)\b', 2),
+            # Time / date queries (need code_execute or shell)
+            (r'\b(what time|current time|what.s the time|tell me the time)\b', 3),
+            (r'\b(what.s the date|current date|today.s date|what day)\b', 3),
             # File operations with explicit file/path context
             (r'\b(read|write|delete|create)\b.+\b(file|folder|directory|document)\b', 2),
             # Software management
@@ -65,18 +91,23 @@ class TaskClassifier:
             (r'\b(play|stream)\b.+\b(song|video|music|youtube|spotify)\b', 2),
             # Search the web (with explicit intent)
             (r'\b(search|look\s*up|google|bing)\b.+\b(for|about|on)\b', 1),
+            # System info queries that need tools
+            (r'\b(what apps|installed apps|what programs|what software)\b', 2),
+            (r'\b(system info|hardware|cpu usage|ram usage|disk space|gpu)\b', 1),
         ],
     }
 
     # Negative patterns — if these match, REDUCE tool_use score.
     # Prevents conversational uses of "open", "run", "start", etc.
     _NEGATIVE_TOOL_PATTERNS: List[Tuple[str, int]] = [
-        # Questions about concepts, not commands
-        (r'^(what|who|when|where|why|how|can|could|should|would|is|are|do|does)\b', 1),
+        # Questions about concepts, not commands — but NOT time/date/screen queries
+        (r'^(who|when|where|why|how|can|could|should|would|is|are|do|does)\b', 1),
+        # "what" questions — only penalize if NOT asking about screen/time/date/system
+        (r'^what\b(?!.*(time|date|day|screen|visible|displayed|open|running|installed|apps|on my))', 1),
         # Explicit negation
         (r"\b(don'?t|do not|never|can'?t|cannot|shouldn'?t|won'?t)\b", 2),
         # Asking about capabilities / opinions / explanations
-        (r'\b(explain|tell me|describe|what do you think|your opinion|can you)\b', 1),
+        (r'\b(explain|describe|what do you think|your opinion)\b', 1),
     ]
 
     @classmethod

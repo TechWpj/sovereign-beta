@@ -133,6 +133,11 @@ class SystemControlTool(BaseTool):
     def __init__(self):
         super().__init__()
         self.logger = logging.getLogger("SystemControl")
+        self._app_discovery = None
+
+    def set_app_discovery(self, discovery) -> None:
+        """Late-bind the AppDiscovery service (called from entry.py)."""
+        self._app_discovery = discovery
 
     @staticmethod
     def _escape_ps(value: str) -> str:
@@ -300,7 +305,8 @@ class SystemControlTool(BaseTool):
         1. KNOWN_APPS config (instant, no I/O)
         2. Browser path table (known install locations)
         3. Already a full path? return as-is
-        4. _find_program() (walks Program Files, slower)
+        4. AppDiscovery (dynamic, fuzzy matching)
+        5. _find_program() (walks Program Files, slower)
         """
         from sovereign_titan.config import KNOWN_APPS
 
@@ -322,7 +328,14 @@ class SystemControlTool(BaseTool):
         if os.path.isfile(name) or "\\" in name or "/" in name:
             return name
 
-        # 4. Search Program Files for the .exe
+        # 4. AppDiscovery (dynamic, supports fuzzy matching)
+        if self._app_discovery:
+            discovered = self._app_discovery.resolve(name_lower)
+            if discovered and os.path.isfile(discovered):
+                self.logger.info("Resolved '%s' via AppDiscovery to '%s'", name, discovered)
+                return discovered
+
+        # 5. Search Program Files for the .exe
         found = self._find_program(name_lower)
         if found:
             self.logger.info("Resolved '%s' to '%s'", name, found)

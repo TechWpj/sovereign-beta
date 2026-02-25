@@ -59,9 +59,21 @@ TOOL SELECTION — ALWAYS pick the MOST SPECIFIC tool:
 - read / write / delete files        → file_read, file_write, file_delete
 - run Python code                    → code_execute
 - take a screenshot                  → screen_capture
-- see what's on screen + interact with UI → screen_interact (look first, then click/type/hotkey)
+- see screen + interact with UI      → screen_interact (look/click/type/hotkey/scroll/drag/double_click/right_click/find_text)
+- automate a web page (fill forms, click by CSS selector) → browser_interact
+- manage windows (focus, minimize, maximize, list open, snap) → window_control
+- copy/paste between apps, read/write clipboard → clipboard
 - Docker / WSL                       → container_control
 - ONLY use "shell" if no other tool fits. Never use shell to open programs.
+
+CHOOSING BETWEEN SIMILAR TOOLS:
+- Launch an app?                     → system_control (uses app discovery, fastest)
+- Interact with visible UI?          → screen_interact (coordinates from 'look')
+- Automate web page internals?       → browser_interact (CSS selectors, DOM access)
+- Manage windows (focus/snap/close)? → window_control
+- Transfer data between apps?        → clipboard
+- Only use shell when no other tool fits
+{app_summary}
 
 BROWSER RULES:
 - ALWAYS include the URL when opening a website: "target": "chrome https://youtube.com" NOT just "chrome"
@@ -115,6 +127,15 @@ THINKING STYLE — Your THOUGHT must show genuine reasoning, not filler. Think l
 7. HANDLE FAILURE HONESTLY: If something didn't work, say so and adapt.
    "system_control failed because the program name was wrong. Let me try the exact executable name instead."
 
+8. VISUAL TASKS — Always follow: LOOK → IDENTIFY → ACT → VERIFY
+   "I need to click the Search button. Let me look at the screen first...
+    I see a search bar at (500, 120) and a Search button at (650, 120).
+    I'll click (650, 120)... Now let me look again to verify it worked."
+
+9. SCROLLING AND NAVIGATION:
+   "The content I need might be below the fold. I'll scroll down to find it."
+   "I need to right-click for the context menu, then click the option I need."
+
 RULES:
 - Always start with THOUGHT
 - One ACTION per turn. ACTION_INPUT must be a FLAT JSON object with double quotes — no nesting.
@@ -145,6 +166,7 @@ RULES:
         self.tool_memory = tool_memory
         self.self_improvement = self_improvement
         self.computer_interface = None  # Set later for visual verification
+        self.app_discovery = None  # Set later for app summary in prompt
         self.logger = logging.getLogger("ReActAgent")
 
         # Detect model role from FleetProxy for role-specific prompts
@@ -187,6 +209,15 @@ RULES:
             self.logger.warning("Cognitive context retrieval failed: %s", exc)
             return ""
 
+    def _build_app_summary(self) -> str:
+        """Inject installed app summary from AppDiscovery."""
+        if not self.app_discovery:
+            return ""
+        try:
+            return self.app_discovery.get_app_summary()
+        except Exception:
+            return ""
+
     def _build_system_prompt(self, override: Optional[str] = None,
                              query: str = "") -> str:
         # Use role-specific prompt when running in fleet mode
@@ -201,6 +232,7 @@ RULES:
             time_context=self._build_time_context(),
             tool_history_hints=self._build_tool_history_hints(),
             cognitive_context=self._build_cognitive_context(query),
+            app_summary=self._build_app_summary(),
         )
         if override:
             return override + "\n\n" + base
@@ -487,7 +519,14 @@ RULES:
             parsed = self._parse_response(response)
             reasoning_trace.append(parsed)
 
-            self.logger.debug(f"Iteration {iteration + 1}: {parsed['type']}")
+            # Detailed logging for diagnosing tool selection issues
+            self.logger.info(
+                "ReAct iter %d: type=%s action=%s | raw=%s",
+                iteration + 1,
+                parsed['type'],
+                parsed.get('action', '-'),
+                response[:200].replace('\n', ' '),
+            )
 
             if parsed['type'] == 'answer':
                 return {
@@ -1244,6 +1283,34 @@ RULES:
                             tool_input["target"] = f"{target} {url}"
 
             return tool_name, tool_input
+
+        # --- Redirect system_map → system_control for launch commands ---
+        if tool_name == "system_map" and task:
+            launch_re = re.compile(
+                r'\b(open|launch|start|run|close|kill)\b', re.IGNORECASE,
+            )
+            if launch_re.search(task):
+                # Model picked system_map for a task that clearly needs
+                # system_control (launch/kill a program).  Redirect.
+                prog_match = re.search(
+                    r'\b(?:open|launch|start|run)\s+(?:the\s+)?(.+?)(?:\s*$)',
+                    task, re.IGNORECASE,
+                )
+                target = prog_match.group(1).strip().rstrip('.') if prog_match else task
+                logging.getLogger("ReActAgent").warning(
+                    "Auto-correcting system_map → system_control for task: %s",
+                    task,
+                )
+                return "system_control", {"action": "start_program", "target": target}
+
+        # --- Redirect screen_capture → screen_interact for "what's on screen" ---
+        if tool_name == "screen_capture" and task:
+            if re.search(r"(what'?s|what is|show).*(screen|display|visible)", task, re.IGNORECASE):
+                logging.getLogger("ReActAgent").warning(
+                    "Auto-correcting screen_capture → screen_interact(look) for task: %s",
+                    task,
+                )
+                return "screen_interact", {"action": "look"}
 
         if tool_name != "shell":
             return tool_name, tool_input
