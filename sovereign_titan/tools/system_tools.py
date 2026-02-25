@@ -47,13 +47,11 @@ class SystemMapTool(BaseTool):
         query_type = query_type.lower().strip()
 
         try:
-            if query_type == "summary":
+            if query_type in ("summary", "all"):
+                # 'all' is redirected to summary — full JSON is too large
+                # for small models and causes repetition loops.
                 summary = mapper.to_summary()
                 return ToolResult(True, summary)
-
-            if query_type == "all":
-                hw_map = mapper.build_map()
-                return ToolResult(True, hw_map)
 
             method_map = {
                 "displays": mapper.get_displays,
@@ -79,6 +77,26 @@ class SystemMapTool(BaseTool):
 
             if query_type in method_map:
                 result = method_map[query_type]()
+                # For list-heavy results, convert to compact text so the
+                # model doesn't choke on large JSON blobs.
+                if query_type == "software" and isinstance(result, dict):
+                    items = result.get("software", [])
+                    lines = [f"Installed software ({len(items)} programs):"]
+                    for s in items:
+                        name = s.get("name", "?")
+                        ver = s.get("version", "")
+                        lines.append(f"  - {name}" + (f" v{ver}" if ver else ""))
+                    return ToolResult(True, "\n".join(lines))
+                if query_type == "processes" and isinstance(result, dict):
+                    procs = result.get("processes", [])
+                    lines = [f"Running processes ({len(procs)}):"]
+                    for p in procs[:30]:
+                        lines.append(
+                            f"  - {p.get('name','?')} (PID {p.get('pid','?')}, "
+                            f"{p.get('memory_mb',0):.0f} MB)")
+                    if len(procs) > 30:
+                        lines.append(f"  ... and {len(procs)-30} more")
+                    return ToolResult(True, "\n".join(lines))
                 return ToolResult(True, result)
 
             if query_type == "storage":

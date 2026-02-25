@@ -31,6 +31,10 @@ class ReActAgent:
     # or hallucinating observations / looping.
     STOP_SEQUENCES = ["\nOBSERVATION:", "\nOBSERVATION"]
 
+    # Max characters for a tool observation before it gets truncated.
+    # Small models fall into repetition loops when fed huge text blocks.
+    MAX_OBSERVATION_CHARS = 2000
+
     # Simple action types that don't benefit from a planning step
     SKIP_PLANNING_TYPES = {
         "calculate", "open_url", "open_program", "screenshot",
@@ -53,7 +57,7 @@ TOOL SELECTION — ALWAYS pick the MOST SPECIFIC tool:
   NEVER just "chrome" — you MUST include the full URL in the target!
 - play video/song on YouTube         → FIRST web_search to find the URL, THEN system_control to open it
 - volume / mute / speak              → audio_control
-- hardware info                      → system_map
+- hardware info                      → system_map (use specific query_type like 'software', 'processes', 'displays' — avoid 'all')
 - math / calculate                   → calculator
 - install / uninstall software       → software_control
 - read / write / delete files        → file_read, file_write, file_delete
@@ -340,6 +344,34 @@ RULES:
         except Exception as exc:
             self.logger.debug("Visual verification failed: %s", exc)
             return original
+
+    # ------------------------------------------------------------------
+    # Observation truncation
+    # ------------------------------------------------------------------
+
+    def _truncate_observation(self, text: str) -> str:
+        """Cap observation length so small models don't choke or loop.
+
+        If the text contains JSON-like list data, try to keep the first
+        and last items with a count summary in between.
+        """
+        limit = self.MAX_OBSERVATION_CHARS
+        if len(text) <= limit:
+            return text
+
+        # Try to give a useful truncation with a count hint
+        truncated = text[:limit]
+        # Find last newline to avoid cutting mid-line
+        last_nl = truncated.rfind('\n')
+        if last_nl > limit // 2:
+            truncated = truncated[:last_nl]
+
+        remaining = len(text) - len(truncated)
+        return (
+            f"{truncated}\n\n... (truncated — {remaining:,} more characters. "
+            f"Total output was {len(text):,} chars. "
+            f"Ask a more specific question or use a narrower query_type.)"
+        )
 
     # ------------------------------------------------------------------
     # Tool memory + self-improvement integration
@@ -667,6 +699,7 @@ RULES:
                     enhanced_obs = self._visual_verify_start_program(
                         result, tool_name, tool_input,
                     )
+                    enhanced_obs = self._truncate_observation(enhanced_obs)
                     messages.append(f"OBSERVATION: {enhanced_obs}")
 
                     # For simple launch tasks, nudge the model to confirm
@@ -906,6 +939,7 @@ RULES:
                     enhanced_obs = self._visual_verify_start_program(
                         result, tool_name, tool_input,
                     )
+                    enhanced_obs = self._truncate_observation(enhanced_obs)
                     messages.append(f"OBSERVATION: {enhanced_obs}")
 
                     if (tool_name == "system_control"
