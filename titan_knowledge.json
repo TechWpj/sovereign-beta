@@ -1947,10 +1947,10 @@
     "ent_ee11cbb19052": {
       "id": "ent_ee11cbb19052",
       "name": "user",
-      "type": "concept",
+      "type": "fact",
       "properties": {},
-      "created_at": 1772023600.363637,
-      "updated_at": 1772023600.363637
+      "created_at": 1772023932.3337548,
+      "updated_at": 1772023932.3337548
     },
     "ent_285cdcf5c1d5": {
       "id": "ent_285cdcf5c1d5",
@@ -4227,10 +4227,26 @@
     "ent_d8d90a635ecd": {
       "id": "ent_d8d90a635ecd",
       "name": "Star Citizen launcher",
-      "type": "concept",
+      "type": "tool",
       "properties": {},
-      "created_at": 1772023600.3729088,
-      "updated_at": 1772023600.3729088
+      "created_at": 1772023932.294084,
+      "updated_at": 1772023932.294084
+    },
+    "ent_5e20317c086d": {
+      "id": "ent_5e20317c086d",
+      "name": "low CPU usage and RAM availability",
+      "type": "fact",
+      "properties": {},
+      "created_at": 1772023932.324081,
+      "updated_at": 1772023932.324081
+    },
+    "ent_b89f91b0d6ef": {
+      "id": "ent_b89f91b0d6ef",
+      "name": "lack of recent conversations",
+      "type": "fact",
+      "properties": {},
+      "created_at": 1772023932.343947,
+      "updated_at": 1772023932.343947
     }
   },
   "relations": {
@@ -8567,6 +8583,30 @@
       "source": "ent_4e9be9848838",
       "relation": "opened",
       "target": "ent_ee11cbb19052",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_4e9be9848838_opened by_ent_ee11cbb19052": {
+      "id": "rel_ent_4e9be9848838_opened by_ent_ee11cbb19052",
+      "source": "ent_4e9be9848838",
+      "relation": "opened by",
+      "target": "ent_ee11cbb19052",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_ee11cbb19052_likely not active_ent_5e20317c086d": {
+      "id": "rel_ent_ee11cbb19052_likely not active_ent_5e20317c086d",
+      "source": "ent_ee11cbb19052",
+      "relation": "likely not active",
+      "target": "ent_5e20317c086d",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_ee11cbb19052_likely not active_ent_b89f91b0d6ef": {
+      "id": "rel_ent_ee11cbb19052_likely not active_ent_b89f91b0d6ef",
+      "source": "ent_ee11cbb19052",
+      "relation": "likely not active",
+      "target": "ent_b89f91b0d6ef",
       "properties": {},
       "weight": 1.0
     }
