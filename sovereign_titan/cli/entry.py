@@ -168,6 +168,15 @@ def create_enhanced_titan(config: Optional[Dict] = None):
     # Computer use
     titan.computer = ComputerUseInterface(titan.vision)
 
+    # Wire computer interface into ReAct agent for visual verification
+    if hasattr(titan, 'react_agent') and titan.react_agent:
+        titan.react_agent.computer_interface = titan.computer
+
+    # Wire computer interface into screen_interact tool
+    screen_tool = titan.tool_registry.get("screen_interact")
+    if screen_tool:
+        screen_tool.set_computer_interface(titan.computer)
+
     # MCP manager
     titan.mcp = MCPManager()
 

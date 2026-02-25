@@ -31,6 +31,12 @@ class ReActAgent:
     # or hallucinating observations / looping.
     STOP_SEQUENCES = ["\nOBSERVATION:", "\nOBSERVATION"]
 
+    # Simple action types that don't benefit from a planning step
+    SKIP_PLANNING_TYPES = {
+        "calculate", "open_url", "open_program", "screenshot",
+        "audio_control", "power_control", "file_read",
+    }
+
     REACT_SYSTEM_PROMPT = """You are Sovereign Titan, an autonomous AI operating system running on local hardware with full system access.
 {time_context}
 You have access to tools for interacting with the computer. Use them when the user wants you to DO something (search, calculate, read/write files, run commands, control hardware). Do NOT use tools when the user is asking a question you can answer from knowledge.
@@ -53,6 +59,7 @@ TOOL SELECTION — ALWAYS pick the MOST SPECIFIC tool:
 - read / write / delete files        → file_read, file_write, file_delete
 - run Python code                    → code_execute
 - take a screenshot                  → screen_capture
+- see what's on screen + interact with UI → screen_interact (look first, then click/type/hotkey)
 - Docker / WSL                       → container_control
 - ONLY use "shell" if no other tool fits. Never use shell to open programs.
 
@@ -71,16 +78,42 @@ MULTI-STEP TASKS: Some tasks need multiple tool calls. For example:
 - "What's the weather?" → Step 1: web_search for "weather [city]" → Step 2: ANSWER with the result
 After each OBSERVATION, decide if you have enough information to ANSWER or need another ACTION.
 
+If a PLAN was provided above, follow it step-by-step. After each OBSERVATION, check which plan step you just completed and move to the next one.
+
 Response format — pick ONE per turn:
 
 Option A (use a tool):
-THOUGHT: [reasoning about what to do and which tool to use]
+THOUGHT: [your detailed reasoning — think step-by-step]
 ACTION: [tool_name]
 ACTION_INPUT: {{"param1": "value1"}}
 
 Option B (answer directly):
-THOUGHT: [reasoning]
+THOUGHT: [your detailed reasoning]
 ANSWER: [your response to the user — plain language, no tool syntax]
+
+THINKING STYLE — Your THOUGHT must show genuine reasoning, not filler. Think like this:
+
+1. UNDERSTAND INTENT FIRST: Before anything, figure out what the user actually wants to happen.
+   "They said 'play Cradles by Sub Urban' — they want to HEAR the song. That means I need to find a YouTube URL, then open it in the browser. Just searching isn't enough."
+
+2. ASSESS WHAT YOU KNOW vs. WHAT YOU NEED: Be explicit about the gap.
+   "I don't have the URL yet. I need to search for it first. Once I have the URL, I can open it."
+
+3. CHOOSE TOOLS BY ELIMINATION: Don't just pick one — reason about why NOT the alternatives.
+   "I could use shell to run 'start chrome', but system_control is more specific and handles it natively. Use system_control."
+
+4. VERIFY OBSERVATIONS CRITICALLY: After each OBSERVATION, don't just move on — interrogate the result.
+   "The search returned 5 results. The first one is 'Cradles - Sub Urban (Official Video)' at youtube.com/watch?v=... — that's the one I need. I'll use THIS specific URL."
+   NOT: "Search done. Now I'll open YouTube." (too vague — which URL?)
+
+5. TRACK PROGRESS ON MULTI-STEP TASKS: Reference your plan and prior results explicitly.
+   "Step 1 done — I found the URL: https://youtube.com/watch?v=abc. Now step 2: open this URL in Chrome."
+
+6. KNOW WHEN YOU'RE DONE: Don't over-act. If the OBSERVATION confirms success, stop.
+   "The observation says 'Started: chrome https://youtube.com/watch?v=abc' and the screen shows the YouTube player. Task complete — I can ANSWER now."
+
+7. HANDLE FAILURE HONESTLY: If something didn't work, say so and adapt.
+   "system_control failed because the program name was wrong. Let me try the exact executable name instead."
 
 RULES:
 - Always start with THOUGHT
@@ -101,15 +134,21 @@ RULES:
     def __init__(self, model_nexus: ModelNexus, tool_registry: ToolRegistry,
                  max_iterations: int = 8, inner_monologue=None,
                  coding_model=None, tool_memory: Optional[ToolOutcomeMemory] = None,
-                 self_improvement: Optional[SelfImprovementEngine] = None):
+                 self_improvement: Optional[SelfImprovementEngine] = None,
+                 max_tokens: int = 1024):
         self.model = model_nexus
         self.tools = tool_registry
         self.max_iterations = max_iterations
+        self.max_tokens = max_tokens
         self.inner_monologue = inner_monologue
         self.coding_model = coding_model  # Optional fleet coding specialist
         self.tool_memory = tool_memory
         self.self_improvement = self_improvement
+        self.computer_interface = None  # Set later for visual verification
         self.logger = logging.getLogger("ReActAgent")
+
+        # Detect model role from FleetProxy for role-specific prompts
+        self._model_role: Optional[str] = getattr(model_nexus, '_role', None)
 
         # Execution history
         self.history: List[Dict[str, Any]] = []
@@ -150,7 +189,14 @@ RULES:
 
     def _build_system_prompt(self, override: Optional[str] = None,
                              query: str = "") -> str:
-        base = self.REACT_SYSTEM_PROMPT.format(
+        # Use role-specific prompt when running in fleet mode
+        if self._model_role:
+            from sovereign_titan.agents.prompts import get_role_prompt
+            template = get_role_prompt(self._model_role)
+        else:
+            template = self.REACT_SYSTEM_PROMPT
+
+        base = template.format(
             tools_description=self.tools.get_tools_description(),
             time_context=self._build_time_context(),
             tool_history_hints=self._build_tool_history_hints(),
@@ -159,6 +205,99 @@ RULES:
         if override:
             return override + "\n\n" + base
         return base
+
+    # ------------------------------------------------------------------
+    # Lightweight planning
+    # ------------------------------------------------------------------
+
+    def _generate_plan(self, task: str, system_prompt: str,
+                       context: Optional[str] = None) -> Optional[str]:
+        """Generate a short plan for multi-step tasks.
+
+        Returns None for simple action types (zero overhead) or a
+        ``"PLAN:\\n..."`` string for complex tasks.
+        """
+        action_type = self._classify_task(task)
+        if action_type in self.SKIP_PLANNING_TYPES:
+            return None
+
+        plan_prompt = (
+            f"Task: {task}\n"
+            f"{'Context: ' + context if context else ''}\n\n"
+            "Think step-by-step. What are the 2-4 actions needed to complete "
+            "this task? Be specific about which tools to use. Keep it brief.\n\n"
+            "Respond ONLY with a numbered list, e.g.:\n"
+            "1. web_search for ...\n"
+            "2. system_control to open ...\n"
+        )
+
+        try:
+            raw_plan = self.model.generate(
+                prompt=plan_prompt,
+                system=system_prompt,
+                temperature=0.2,
+                max_tokens=200,
+            )
+            # Only keep it if it actually has numbered steps
+            if raw_plan and re.search(r'\d+\.', raw_plan):
+                return f"PLAN:\n{raw_plan.strip()}"
+        except Exception as exc:
+            self.logger.debug("Plan generation failed: %s", exc)
+
+        return None
+
+    # ------------------------------------------------------------------
+    # Visual verification for program launches
+    # ------------------------------------------------------------------
+
+    def _visual_verify_start_program(self, result, tool_name: str,
+                                     tool_input: dict) -> str:
+        """Enhance observation with screen description after launching a program.
+
+        Only activates when all conditions are met:
+        - tool_name == "system_control"
+        - action == "start_program"
+        - result.success is True
+        - self.computer_interface is set
+
+        Returns the original observation string on any failure.
+        """
+        original = str(result)
+
+        if tool_name != "system_control":
+            return original
+        if tool_input.get("action") != "start_program":
+            return original
+        if not result.success:
+            return original
+        if not self.computer_interface:
+            return original
+
+        try:
+            import time
+            time.sleep(1.5)  # Wait for window to appear
+
+            desktop = self.computer_interface.desktop
+            analysis = desktop.analyze_screen()
+
+            if not analysis.get("success"):
+                return original
+
+            vision_result = analysis.get("analysis", {})
+            if isinstance(vision_result, dict):
+                description = vision_result.get(
+                    "analysis",
+                    vision_result.get("description", ""),
+                )
+            else:
+                description = str(vision_result)
+
+            if description:
+                return f"{original}\nScreen shows: {description}"
+            return original
+        except Exception as exc:
+            self.logger.debug("Visual verification failed: %s", exc)
+            return original
 
     # ------------------------------------------------------------------
     # Tool memory + self-improvement integration
@@ -319,6 +458,11 @@ RULES:
             messages.append(f"Context: {context}\n")
         messages.append(f"Task: {task}")
 
+        # Lightweight planning for multi-step tasks
+        plan = self._generate_plan(task, system_prompt, context)
+        if plan:
+            messages.append(plan)
+
         reasoning_trace = []
         tools_used = []
         tried_tools: List[str] = []  # All tools attempted this session
@@ -336,7 +480,7 @@ RULES:
                 prompt=full_prompt,
                 system=system_prompt,
                 temperature=0.3,
-                max_tokens=512,
+                max_tokens=self.max_tokens,
                 stop_sequences=self.STOP_SEQUENCES,
             )
 
@@ -471,7 +615,10 @@ RULES:
                         str(result.error),
                     ))
                 else:
-                    messages.append(f"OBSERVATION: {result}")
+                    enhanced_obs = self._visual_verify_start_program(
+                        result, tool_name, tool_input,
+                    )
+                    messages.append(f"OBSERVATION: {enhanced_obs}")
 
                 reasoning_trace[-1]['observation'] = str(result)
 
@@ -532,6 +679,12 @@ RULES:
             messages.append(f"Context: {context}\n")
         messages.append(f"Task: {task}")
 
+        # Lightweight planning for multi-step tasks
+        plan = self._generate_plan(task, system_prompt, context)
+        if plan:
+            messages.append(plan)
+            yield {"type": "plan", "content": plan}
+
         format_failures = 0
         tool_fail_streak = 0
         tried_tools: List[str] = []
@@ -547,7 +700,7 @@ RULES:
                 prompt=full_prompt,
                 system=system_prompt,
                 temperature=0.3,
-                max_tokens=512,
+                max_tokens=self.max_tokens,
                 stop_sequences=self.STOP_SEQUENCES,
             )
 
@@ -690,7 +843,10 @@ RULES:
                         str(result.error),
                     ))
                 else:
-                    messages.append(f"OBSERVATION: {result}")
+                    enhanced_obs = self._visual_verify_start_program(
+                        result, tool_name, tool_input,
+                    )
+                    messages.append(f"OBSERVATION: {enhanced_obs}")
 
             else:
                 format_failures += 1
@@ -748,8 +904,35 @@ RULES:
         # Check for ACTION (case-insensitive)
         action_match = re.search(r'ACTION:\s*(\w+)', response, re.IGNORECASE)
         if action_match:
+            action_name = action_match.group(1).strip()
+
+            # Model sometimes outputs "ACTION: ANSWER" instead of "ANSWER:"
+            # Intercept and treat as an answer response
+            if action_name.upper() == "ANSWER":
+                ai_marker = re.search(r'ACTION_INPUT:\s*', response, re.IGNORECASE)
+                answer_text = ""
+                if ai_marker:
+                    rest = response[ai_marker.end():]
+                    json_str = self._extract_json_object(rest)
+                    if json_str:
+                        parsed_json = self._parse_json_lenient(json_str)
+                        if isinstance(parsed_json, dict):
+                            answer_text = parsed_json.get("value", str(parsed_json))
+                        else:
+                            answer_text = str(parsed_json)
+                    else:
+                        # Plain text after ACTION_INPUT:
+                        bare = re.search(r'ACTION_INPUT:\s*(.+?)(?:\n|$)', response, re.IGNORECASE)
+                        if bare:
+                            answer_text = bare.group(1).strip()
+                if not answer_text and result.get('thought'):
+                    answer_text = result['thought']
+                result['type'] = 'answer'
+                result['content'] = answer_text or "I was unable to complete the request."
+                return result
+
             result['type'] = 'action'
-            result['action'] = action_match.group(1).strip()
+            result['action'] = action_name
 
             # Extract ACTION_INPUT — use brace-counting for robust JSON extraction
             ai_marker = re.search(r'ACTION_INPUT:\s*', response, re.IGNORECASE)

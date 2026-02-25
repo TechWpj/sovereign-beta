@@ -15,6 +15,7 @@ from sovereign_titan.tools.audio_tools import AudioControlTool
 from sovereign_titan.tools.system_control import SystemControlTool
 from sovereign_titan.tools.container_tools import ContainerControlTool
 from sovereign_titan.tools.software_tools import SoftwareControlTool
+from sovereign_titan.tools.screen_interact import ScreenInteractTool
 
 
 class ToolRegistry:
@@ -45,6 +46,7 @@ class ToolRegistry:
             SystemControlTool(),
             ContainerControlTool(),
             SoftwareControlTool(),
+            ScreenInteractTool(),
         ]
 
         for tool in default_tools:
