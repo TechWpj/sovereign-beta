@@ -44,6 +44,14 @@ class DatasetFormatter:
             else:
                 return f"### Instruction:\n{instruction}\n\n### Response:\n{output}"
 
+        elif format_type == "phi3":
+            formatted = ""
+            for msg in messages:
+                role = msg.get("role", "user")
+                content = msg.get("content", "")
+                formatted += f"<|{role}|>\n{content}<|end|>\n"
+            return formatted
+
         elif format_type == "llama3":
             # Llama 3.1 native chat template — matches ModelNexus._format_prompt()
             # Note: llama-cpp-python auto-prepends <|begin_of_text|> at inference,

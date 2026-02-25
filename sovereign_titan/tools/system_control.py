@@ -454,10 +454,18 @@ class SystemControlTool(BaseTool):
                 program = target[:url_match.start()].strip().strip('"\'')
                 args = url_match.group(0).rstrip("'\")")
             elif " " in target:
-                # Generic split: first token is program, rest are arguments
-                parts = target.split(None, 1)
-                program = parts[0].strip('"\'')
-                args = parts[1].strip('"\'') if len(parts) > 1 else ""
+                # Before splitting, try to resolve the FULL target as a program name.
+                # Multi-word programs like "RSI Launcher" get destroyed by naive splitting
+                # (program="RSI", args="Launcher" → Start-Process -FilePath "RSI" fails).
+                full_resolved = self._resolve_program(target)
+                if full_resolved != target or os.path.isfile(target):
+                    # Full target resolved to a real path — use it whole
+                    program = full_resolved
+                else:
+                    # Generic split: first token is program, rest are arguments
+                    parts = target.split(None, 1)
+                    program = parts[0].strip('"\'')
+                    args = parts[1].strip('"\'') if len(parts) > 1 else ""
             else:
                 program = target
         else:

@@ -52,13 +52,13 @@ TITAN_MODEL_PATH: Optional[str] = os.environ.get("TITAN_MODEL_PATH")
 
 TITAN_MODEL_NAME: str = os.environ.get(
     "TITAN_MODEL_NAME",
-    "bartowski/Meta-Llama-3.1-8B-Instruct-GGUF",
+    "bartowski/microsoft_Phi-4-mini-instruct-GGUF",
 )
 """HuggingFace repo id for auto-download (llama-cpp backend)."""
 
 TITAN_MODEL_FILE: str = os.environ.get(
     "TITAN_MODEL_FILE",
-    "Meta-Llama-3.1-8B-Instruct-Q4_K_M.gguf",
+    "microsoft_Phi-4-mini-instruct-Q4_K_M.gguf",
 )
 """Specific GGUF filename within the repo."""
 
@@ -81,10 +81,10 @@ TITAN_TOOL_MODEL_FILE: str = os.environ.get("TITAN_TOOL_MODEL_FILE", "Qwen2.5-3B
 TITAN_TOOL_CONTEXT_LENGTH: int = int(os.environ.get("TITAN_TOOL_CONTEXT_LENGTH", "16384"))
 TITAN_TOOL_GPU_LAYERS: int = int(os.environ.get("TITAN_TOOL_GPU_LAYERS", "-1"))
 
-# Reasoning Specialist (Phi-4-mini-reasoning)
+# Reasoning Specialist (Phi-4-mini-instruct)
 TITAN_REASONING_MODEL_PATH: Optional[str] = os.environ.get("TITAN_REASONING_MODEL_PATH")
-TITAN_REASONING_MODEL_NAME: str = os.environ.get("TITAN_REASONING_MODEL_NAME", "bartowski/microsoft_Phi-4-mini-reasoning-GGUF")
-TITAN_REASONING_MODEL_FILE: str = os.environ.get("TITAN_REASONING_MODEL_FILE", "microsoft_Phi-4-mini-reasoning-Q4_K_M.gguf")
+TITAN_REASONING_MODEL_NAME: str = os.environ.get("TITAN_REASONING_MODEL_NAME", "bartowski/microsoft_Phi-4-mini-instruct-GGUF")
+TITAN_REASONING_MODEL_FILE: str = os.environ.get("TITAN_REASONING_MODEL_FILE", "microsoft_Phi-4-mini-instruct-Q4_K_M.gguf")
 TITAN_REASONING_CONTEXT_LENGTH: int = int(os.environ.get("TITAN_REASONING_CONTEXT_LENGTH", "32768"))
 TITAN_REASONING_GPU_LAYERS: int = int(os.environ.get("TITAN_REASONING_GPU_LAYERS", "-1"))
 

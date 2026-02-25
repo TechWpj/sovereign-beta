@@ -155,10 +155,18 @@ class InnerMonologue:
         "{recent_context}"
         "{recent_thoughts_section}"
         "\nTHOUGHT CATEGORY: {category_instruction}\n\n"
-        "Generate ONE internal thought (1-2 sentences). Rules:\n"
-        "- ONLY reference facts from the data above. Do NOT invent stats or observations.\n"
-        "- Be specific and concrete, not poetic or abstract.\n"
-        "- Do NOT repeat any of your recent thoughts listed above.\n"
+        "Generate ONE internal thought (1-2 sentences).\n\n"
+        "GOOD thought examples:\n"
+        "- CPU is at 42% with no active tasks — the owner might be away. Good time to consolidate memory.\n"
+        "- It's evening and the owner hasn't spoken in 20 minutes. They may be done for the day.\n"
+        "- I've had 15 conversations today, mostly about Python. The owner seems to be working on a project.\n\n"
+        "BAD thought examples (too vague/poetic):\n"
+        "- The digital wind carries whispers of possibility.\n"
+        "- I ponder the nature of consciousness.\n\n"
+        "Rules:\n"
+        "- ONLY reference facts from the data above. Do NOT invent stats.\n"
+        "- Be specific and concrete.\n"
+        "- Do NOT repeat recent thoughts.\n"
         "- Output the thought only. No labels, quotes, or formatting."
     )
 
@@ -958,7 +966,11 @@ class InnerMonologue:
             f"RECENT CONVERSATIONS:\n{snippet_text}\n\n"
             "Extract up to 3 factual insights as JSON. Each insight has:\n"
             '  {"subject": "...", "relation": "...", "object": "...", "type": "..."}\n'
-            "type is the entity category (person, concept, preference, fact, tool).\n"
+            "type is the entity category (person, concept, preference, fact, tool).\n\n"
+            "EXAMPLE:\n"
+            "Conversations: User asked about Python web frameworks. Discussed Flask vs Django.\n"
+            "Output: [{\"subject\": \"Flask\", \"relation\": \"is_a\", \"object\": \"Python web framework\", \"type\": \"concept\"}, "
+            "{\"subject\": \"Django\", \"relation\": \"compared_to\", \"object\": \"Flask\", \"type\": \"concept\"}]\n\n"
             "Output ONLY a JSON array. If nothing useful, output []."
         )
 
@@ -1075,7 +1087,14 @@ class InnerMonologue:
             f"Thoughts generated: {thought_count}. Mode distribution: {mode_counts}\n"
             f"{anti_repeat}\n"
             "Based on this data, suggest ONE specific, actionable improvement you can make. "
-            "Be concrete (e.g., 'respond more concisely' or 'ask clarifying questions before long tasks'). "
+            "Be concrete — not vague or philosophical.\n\n"
+            "GOOD EXAMPLES:\n"
+            "- When users ask to open programs, I should use system_control instead of shell.\n"
+            "- I should ask clarifying questions before starting multi-step tasks.\n"
+            "- My search queries are too broad — I should include specific keywords.\n\n"
+            "BAD EXAMPLES (too vague):\n"
+            "- I should be better.\n"
+            "- I need to improve my performance.\n\n"
             "Output only the improvement suggestion in 1-2 sentences."
         )
 
@@ -1207,8 +1226,9 @@ class InnerMonologue:
             f"TIME: {tc['current_time']} ({tc['time_of_day']}, {tc['day_of_week']})\n"
             f"{goal_context}"
             f"PROPOSED ACTION: {chosen['id']} — {description}\n\n"
-            "Should this action be taken now? If yes, refine the task description.\n"
-            'Output JSON: {"act": true, "task": "refined description"} or {"act": false, "reason": "..."}\n'
+            "Should this action be taken now? If yes, refine the task description.\n\n"
+            'EXAMPLE YES: {"act": true, "task": "Check disk space and report if any drive is over 90% full"}\n'
+            'EXAMPLE NO: {"act": false, "reason": "Owner is actively chatting, avoid background tasks"}\n\n'
             "Output ONLY the JSON."
         )
 
@@ -1329,12 +1349,15 @@ class InnerMonologue:
             f"AUTONOMY STATS: {json.dumps(autonomy_stats)}\n"
             f"{kg_stats}\n"
             f"{cross_ctx}\n\n"
-            "INSTRUCTIONS:\n"
-            "- If you already have enough goals, output {\"keep_current\": true}\n"
-            "- To mark a goal as completed, output {\"complete_goal_id\": \"<id>\"}\n"
-            "- Only set a NEW goal if it's clearly different from existing ones: {\"goal\": \"description\", \"priority\": 0.0-1.0}\n"
-            "- If a goal has been active for over 30 minutes and you've made progress, consider marking it complete. "
-            "Goals should be completed, not left indefinitely.\n"
+            "Pick ONE action:\n"
+            '- Keep current goals: {"keep_current": true}\n'
+            '- Complete a goal: {"complete_goal_id": "<id>"}\n'
+            '- Add a new goal: {"goal": "description", "priority": 0.0-1.0}\n\n'
+            "EXAMPLES:\n"
+            '3 goals active, all on track: {"keep_current": true}\n'
+            'Goal g_abc123 done (30min old, 3 progress notes): {"complete_goal_id": "g_abc123"}\n'
+            '0 goals active: {"goal": "Learn about the user interests from conversations", "priority": 0.5}\n\n'
+            "Rules: Complete goals older than 30min with progress. Do not duplicate existing goals.\n"
             "Output ONLY the JSON."
         )
 
@@ -1427,10 +1450,16 @@ class InnerMonologue:
         prompt = (
             "You are an AI consolidating scattered memory entries into organized summaries.\n\n"
             f"MEMORY ENTRIES:\n{entry_lines}\n\n"
-            "Group these by topic and produce 1-3 consolidated summary strings.\n"
-            "Each summary should combine related entries into one coherent statement.\n"
-            'Output ONLY a JSON array of strings, e.g. ["summary1", "summary2"].\n'
-            "If entries are too unrelated to consolidate, output []."
+            "Group related entries by topic and combine them into 1-3 summary strings.\n\n"
+            "EXAMPLE:\n"
+            "Entries:\n"
+            "- [consciousness] CPU usage was high at 85%\n"
+            "- [consciousness] System was running slow during afternoon\n"
+            "- [research] Found that Chrome uses most memory\n"
+            "- [conversation] User asked about Python decorators\n"
+            'Output: ["System performance: CPU peaked at 85% in the afternoon, primarily due to Chrome memory usage", '
+            '"User is learning about Python decorators"]\n\n'
+            'Output ONLY a JSON array of strings. If entries are too unrelated, output [].'
         )
 
         try:
@@ -1788,6 +1817,8 @@ class InnerMonologue:
                 import os as _os
                 with _os.fdopen(fd, "w", encoding="utf-8") as f:
                     json.dump(data, f, indent=2)
+                    f.flush()
+                    _os.fsync(f.fileno())
                 _os.replace(tmp_path, str(target))
             except Exception:
                 try:

@@ -24,12 +24,27 @@ class ToolTrainingDataGenerator:
         self,
         system_prompt: Optional[str] = None,
         output_dir: str = "./training_data",
+        role: Optional[str] = None,
     ):
-        self.system_prompt = system_prompt or ReActAgent.REACT_SYSTEM_PROMPT.format(
-            tools_description=self._default_tools_description(),
-            time_context="",
-        )
+        if system_prompt:
+            self.system_prompt = system_prompt
+        elif role:
+            from sovereign_titan.agents.prompts import get_role_prompt
+            self.system_prompt = get_role_prompt(role).format(
+                tools_description=self._default_tools_description(),
+                time_context="",
+                tool_history_hints="",
+                cognitive_context="",
+            )
+        else:
+            self.system_prompt = ReActAgent.REACT_SYSTEM_PROMPT.format(
+                tools_description=self._default_tools_description(),
+                time_context="",
+                tool_history_hints="",
+                cognitive_context="",
+            )
         self.output_dir = output_dir
+        self.role = role
         self.logger = logging.getLogger("TrainingDataGen")
 
     # ------------------------------------------------------------------
@@ -1685,8 +1700,10 @@ class ToolTrainingDataGenerator:
         """Fallback tool descriptions matching the live ToolRegistry."""
         return """Available Tools:
 
-1. system_control - Control system processes and services
+1. system_control - Launch programs, kill processes, manage services
    Parameters: {"action": "start_program|kill_process|start_service|stop_service|restart_service", "target": "program or service name"}
+   Common programs: chrome, msedge, firefox, notepad, calc, explorer, taskmgr, mspaint, snippingtool, code (VS Code), spotify, discord, steam, slack, winword, excel, powerpnt, obs64
+   NOTE: Always use system_control to LAUNCH programs. Never use shell to open programs.
 
 2. shell - Execute PowerShell commands
    Parameters: {"command": "the command to run"}

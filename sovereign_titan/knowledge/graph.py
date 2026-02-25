@@ -354,6 +354,8 @@ Be specific about relationship types (founded, works_at, located_in, part_of, et
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as f:
                 json.dump(data, f, indent=2)
+                f.flush()
+                os.fsync(f.fileno())
             os.replace(tmp_path, self.persist_path)
         except Exception:
             try:

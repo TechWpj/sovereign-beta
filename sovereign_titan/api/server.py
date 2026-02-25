@@ -11,6 +11,7 @@ import uuid
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 from sovereign_titan import settings
+from sovereign_titan.cognitive.model_lock import model_lock
 
 # FastAPI (optional)
 try:
@@ -460,6 +461,8 @@ class TitanAPIServer:
                     if task_type == "tool_use":
                         use_agent = True
 
+                loop = asyncio.get_event_loop()
+
                 if fleet_role and fleet:
                     # Direct fleet role routing (e.g. sovereign-titan-coding)
                     fleet_system = system_prompt or ""
@@ -467,13 +470,17 @@ class TitanAPIServer:
                         fleet_system = (fleet_system + "\n" + cognitive_ctx).strip()
                     if conv_ctx:
                         fleet_system = (fleet_system + "\n" + conv_ctx).strip()
-                    response_text = fleet.generate(
-                        last_user_msg,
-                        system=fleet_system or None,
-                        temperature=request.temperature,
-                        max_tokens=request.max_tokens,
-                        role=fleet_role,
-                    )
+                    async with model_lock:
+                        response_text = await loop.run_in_executor(
+                            None,
+                            lambda: fleet.generate(
+                                last_user_msg,
+                                system=fleet_system or None,
+                                temperature=request.temperature,
+                                max_tokens=request.max_tokens,
+                                role=fleet_role,
+                            ),
+                        )
                 elif use_deep and self.vector_store:
                     # SecurityKernel gate
                     if not self._authorize_action(ActionCategory.EXECUTE_TRADE, {"source": "api_deep"}):
@@ -510,7 +517,11 @@ class TitanAPIServer:
                     agent_context = system_prompt or ""
                     if conv_ctx:
                         agent_context = (agent_context + "\n" + conv_ctx).strip()
-                    result = self.react_agent.run(last_user_msg, context=agent_context or None)
+                    async with model_lock:
+                        result = await loop.run_in_executor(
+                            None,
+                            lambda: self.react_agent.run(last_user_msg, context=agent_context or None),
+                        )
                     response_text = result["answer"]
                 else:
                     # Default: route through fleet (auto-classifies) or model_nexus
@@ -523,14 +534,22 @@ class TitanAPIServer:
                             effective_system = (effective_system + "\n" + cognitive_ctx).strip()
                         if conv_ctx:
                             effective_system = (effective_system + "\n" + conv_ctx).strip()
-                        response_text = model_nexus.generate(
-                            last_user_msg,
-                            system=effective_system or None,
-                            temperature=request.temperature,
-                            max_tokens=request.max_tokens,
-                        )
+                        async with model_lock:
+                            response_text = await loop.run_in_executor(
+                                None,
+                                lambda: model_nexus.generate(
+                                    last_user_msg,
+                                    system=effective_system or None,
+                                    temperature=request.temperature,
+                                    max_tokens=request.max_tokens,
+                                ),
+                            )
                     elif self.titan.cognitive_core:
-                        result = self.titan.process(last_user_msg)
+                        async with model_lock:
+                            result = await loop.run_in_executor(
+                                None,
+                                lambda: self.titan.process(last_user_msg),
+                            )
                         response_text = result.get("response", "")
                     else:
                         response_text = "Cognitive core not available"
@@ -605,7 +624,9 @@ class TitanAPIServer:
                 raise
             except Exception as e:
                 self._stats["errors"] += 1
-                self.logger.error(f"Chat completion error: {e}")
+                import traceback
+                tb = traceback.format_exc()
+                self.logger.error(f"Chat completion error: {e}\n{tb}")
                 raise HTTPException(status_code=500, detail=str(e))
 
         @app.post("/v1/memory/add")

@@ -56,7 +56,7 @@ class ModelRouter:
 
         self.add_model(ModelProfile(
             name="fleet-reasoning",
-            model_id="Phi-4-mini-reasoning (general reasoning)",
+            model_id="Phi-4-mini-instruct (general reasoning)",
             strengths=["general", "analysis", "creative", "math"],
             speed=0.8,
             cost=0.0,

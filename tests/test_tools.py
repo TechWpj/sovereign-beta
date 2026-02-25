@@ -35,6 +35,30 @@ class TestCalculator:
         result = calc.execute(expression="1/0")
         assert not result.success
 
+    def test_blocks_dunder_access(self):
+        """AST evaluator blocks attribute chaining sandbox escapes."""
+        calc = CalculatorTool()
+        result = calc.execute(expression="().__class__.__bases__[0]")
+        assert not result.success
+
+    def test_blocks_import_in_calc(self):
+        """Calculator rejects non-math expressions."""
+        calc = CalculatorTool()
+        result = calc.execute(expression="__import__('os')")
+        assert not result.success
+
+    def test_nested_functions(self):
+        calc = CalculatorTool()
+        result = calc.execute(expression="sqrt(abs(-16))")
+        assert result.success
+        assert result.output == 4.0
+
+    def test_comparison(self):
+        calc = CalculatorTool()
+        result = calc.execute(expression="3 > 2")
+        assert result.success
+        assert result.output is True
+
 
 class TestShellTool:
 
@@ -112,6 +136,25 @@ class TestCodeExecution:
         code = CodeExecutionTool()
         result = code.execute(code="open('/etc/passwd')")
         assert not result.success
+
+    def test_blocks_dunder_class(self):
+        """Dunder attribute chaining for sandbox escape is blocked."""
+        code = CodeExecutionTool()
+        result = code.execute(code="x = ().__class__.__bases__[0].__subclasses__()")
+        assert not result.success
+        assert "not allowed" in result.error
+
+    def test_blocks_dunder_globals(self):
+        code = CodeExecutionTool()
+        result = code.execute(code="x = (lambda: 0).__globals__")
+        assert not result.success
+        assert "not allowed" in result.error
+
+    def test_blocks_getattr(self):
+        code = CodeExecutionTool()
+        result = code.execute(code="getattr(object, '__subclasses__')()")
+        assert not result.success
+        assert "not allowed" in result.error
 
     def test_syntax_error(self):
         code = CodeExecutionTool()

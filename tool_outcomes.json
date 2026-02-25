@@ -2,12 +2,12 @@
   "open_program": [
     {
       "tool": "system_control",
-      "params_summary": "",
+      "params_summary": "action=start_program; params={\"arguments\": \"https://www.youtube.com/w; target=chrome https://www.youtube.com",
       "success": true,
-      "fail_count": 30,
-      "success_count": 18,
-      "last_error": "SystemControlTool.execute() missing 1 required positional argument: 'action'",
-      "last_used": 1771842635.264822
+      "fail_count": 47,
+      "success_count": 21,
+      "last_error": "Failed to start 'chrome https://www.youtube.com': Start-Process : This command cannot be run due to the error: The system cannot find the file specified.\nAt line:1 char:1\n+ Start-Process -FilePath \"ch",
+      "last_used": 1772020441.4574406
     },
     {
       "tool": "shell",
@@ -20,12 +20,21 @@
     },
     {
       "tool": "web_fetch",
-      "params_summary": "",
+      "params_summary": "extract_text=False; url=https://www.youtube.com/watch?v=ienbT8nc",
       "success": true,
       "fail_count": 1,
-      "success_count": 2,
+      "success_count": 8,
       "last_error": "WebFetchTool.execute() missing 1 required positional argument: 'url'",
-      "last_used": 1771842629.4251177
+      "last_used": 1772020429.359728
+    },
+    {
+      "tool": "web_search",
+      "params_summary": "max_results=10; query=Sub Urban Cradles YouTube video",
+      "success": true,
+      "fail_count": 0,
+      "success_count": 12,
+      "last_error": "",
+      "last_used": 1772020448.3811753
     }
   ],
   "kill_process": [
@@ -51,21 +60,21 @@
   "web_search": [
     {
       "tool": "web_search",
-      "params_summary": "max_results=5; query=sonic cradles by sub urban",
+      "params_summary": "max_results=5; query=RSI Launcher 2.12.1 Cloud ImperiGames RS",
       "success": true,
       "fail_count": 0,
-      "success_count": 16,
+      "success_count": 21,
       "last_error": "",
-      "last_used": 1771830568.8974278
+      "last_used": 1772014618.080437
     },
     {
       "tool": "memory_search",
-      "params_summary": "query=<search terms>",
+      "params_summary": "n_results=5; query=RSI Launcher Star Citizen",
       "success": true,
       "fail_count": 0,
-      "success_count": 3,
+      "success_count": 4,
       "last_error": "",
-      "last_used": 1771804201.530485
+      "last_used": 1772014308.1166391
     },
     {
       "tool": "shell",
@@ -75,6 +84,33 @@
       "success_count": 0,
       "last_error": "Shell error: [WinError 5] Access is denied",
       "last_used": 1771830566.8408954
+    },
+    {
+      "tool": "software_control",
+      "params_summary": "action=show; package=CloudImperiumGames.RSILauncher",
+      "success": true,
+      "fail_count": 0,
+      "success_count": 5,
+      "last_error": "",
+      "last_used": 1772014637.8944635
+    },
+    {
+      "tool": "ANSWER",
+      "params_summary": "value=The RSI Launcher is listed as installed ",
+      "success": false,
+      "fail_count": 4,
+      "success_count": 0,
+      "last_error": "Unknown tool: ANSWER",
+      "last_used": 1772014385.8824146
+    },
+    {
+      "tool": "system_map",
+      "params_summary": "query_type=software",
+      "success": true,
+      "fail_count": 0,
+      "success_count": 1,
+      "last_error": "",
+      "last_used": 1772014317.5237632
     }
   ],
   "open_url": [
@@ -483,21 +519,57 @@
     },
     {
       "tool": "system_control",
-      "params_summary": "action=start_program; target=rsi launcher",
+      "params_summary": "action=list; target=C:\\Program Files\\Roberts Space Industrie",
       "success": true,
-      "fail_count": 5,
-      "success_count": 1,
-      "last_error": "Failed to start 'rsi': Start-Process : This command cannot be run due to the error: The system cannot find the file specified.\nAt line:1 char:1\n+ Start-Process -FilePath \"rsi\" -ArgumentList \"launcher\"",
-      "last_used": 1771846158.1081016
+      "fail_count": 19,
+      "success_count": 5,
+      "last_error": "Unknown action: list. Available: kill_process, start_program, start_service, stop_service, restart_service, set_resolution, connect_wifi, disconnect_wifi, enable_adapter, disable_adapter, connect_blue",
+      "last_used": 1772020834.455577
     },
     {
       "tool": "web_search",
-      "params_summary": "max_results=3",
+      "params_summary": "n_results=5; query=Star Citizen launcher path and name",
       "success": true,
       "fail_count": 1,
-      "success_count": 4,
+      "success_count": 29,
       "last_error": "WebSearchTool.execute() missing 1 required positional argument: 'query'",
-      "last_used": 1771846165.4047008
+      "last_used": 1772020850.8172934
+    },
+    {
+      "tool": "system_map",
+      "params_summary": "query_type=storage; target=C:\\Program Files\\Roberts Space Industrie",
+      "success": true,
+      "fail_count": 3,
+      "success_count": 12,
+      "last_error": "Unknown query_type: environment. Use: all, summary, displays, monitors, audio, cameras, usb, bluetooth, printers, network, processes, services, startup, motherboard, bios, storage, disks, firewall, an",
+      "last_used": 1772020855.4903705
+    },
+    {
+      "tool": "memory_search",
+      "params_summary": "n_results=3; query=Star Citizen launcher path",
+      "success": true,
+      "fail_count": 0,
+      "success_count": 17,
+      "last_error": "",
+      "last_used": 1772020830.099612
+    },
+    {
+      "tool": "ANSWER",
+      "params_summary": "",
+      "success": false,
+      "fail_count": 2,
+      "success_count": 0,
+      "last_error": "Unknown tool: ANSWER",
+      "last_used": 1772014075.0942192
+    },
+    {
+      "tool": "web_fetch",
+      "params_summary": "extract_text=True; url=https://robertsspaceindustries.com/en/co",
+      "success": true,
+      "fail_count": 0,
+      "success_count": 2,
+      "last_error": "",
+      "last_used": 1772020492.9081445
     }
   ]
 }

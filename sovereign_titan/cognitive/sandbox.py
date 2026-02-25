@@ -34,14 +34,23 @@ class Sandbox:
             "itertools", "functools", "typing", "dataclasses"
         ]))
 
-        # Blocked patterns
-        self.blocked_patterns = [
-            r"os\.system", r"subprocess", r"eval\s*\(", r"exec\s*\(",
-            r"__import__", r"importlib", r"open\s*\(", r"file\s*\(",
-            r"socket\.", r"urllib", r"requests\.", r"shutil\.",
-            r"rm\s+-rf", r"del\s+/", r"format\s+c:",
-        ]
-        self.blocked_regex = re.compile("|".join(self.blocked_patterns), re.IGNORECASE)
+        # Dangerous built-in function names
+        self._blocked_calls = frozenset((
+            'eval', 'exec', 'compile', 'open', '__import__',
+            'getattr', 'setattr', 'delattr', 'globals', 'locals',
+            'vars', 'breakpoint', 'input',
+        ))
+
+        # Dunder attributes used for sandbox escape
+        self._blocked_attrs = frozenset((
+            '__class__', '__bases__', '__subclasses__', '__mro__',
+            '__globals__', '__builtins__', '__import__',
+            '__dict__', '__init__', '__new__', '__del__',
+            '__getattr__', '__setattr__', '__delattr__',
+            '__getattribute__', '__reduce__', '__reduce_ex__',
+            '__code__', '__func__', '__self__',
+            '__loader__', '__spec__', '__path__', '__file__',
+        ))
 
         # Execution statistics
         self.executions = 0
@@ -57,31 +66,65 @@ class Sandbox:
 
     def is_safe(self, code: str) -> Tuple[bool, List[str]]:
         """
-        Check if code is safe to execute.
+        Check if code is safe to execute using AST validation.
+
+        Walks the parsed syntax tree to catch dangerous operations
+        regardless of source-level obfuscation (string concat, encoding, etc.).
 
         Returns:
             (is_safe, list_of_issues)
         """
         issues = []
 
-        # Check for blocked patterns
-        matches = self.blocked_regex.findall(code)
-        if matches:
-            issues.extend([f"Blocked pattern: {m}" for m in matches])
-
-        # Parse and check imports
         try:
             tree = ast.parse(code)
-            for node in ast.walk(tree):
-                if isinstance(node, ast.Import):
-                    for alias in node.names:
-                        if alias.name.split('.')[0] not in self.allowed_imports:
-                            issues.append(f"Blocked import: {alias.name}")
-                elif isinstance(node, ast.ImportFrom):
-                    if node.module and node.module.split('.')[0] not in self.allowed_imports:
-                        issues.append(f"Blocked import from: {node.module}")
         except SyntaxError as e:
             issues.append(f"Syntax error: {e}")
+            return False, issues
+
+        for node in ast.walk(tree):
+            # Block disallowed imports
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    root = alias.name.split('.')[0]
+                    if root not in self.allowed_imports:
+                        issues.append(f"Blocked import: {alias.name}")
+            elif isinstance(node, ast.ImportFrom):
+                if node.module:
+                    root = node.module.split('.')[0]
+                    if root not in self.allowed_imports:
+                        issues.append(f"Blocked import from: {node.module}")
+
+            # Block dangerous function calls
+            elif isinstance(node, ast.Call):
+                if isinstance(node.func, ast.Name):
+                    if node.func.id in self._blocked_calls:
+                        issues.append(f"Blocked call: {node.func.id}()")
+                # Block calls on dangerous module names (e.g. os.system())
+                elif isinstance(node.func, ast.Attribute):
+                    if isinstance(node.func.value, ast.Name):
+                        mod_name = node.func.value.id
+                        if mod_name not in self.allowed_imports:
+                            issues.append(f"Blocked call: {mod_name}.{node.func.attr}()")
+
+            # Block dunder attribute access (sandbox escape via chaining)
+            elif isinstance(node, ast.Attribute):
+                if node.attr in self._blocked_attrs:
+                    issues.append(f"Blocked attribute access: .{node.attr}")
+                # Block attribute access on disallowed module names
+                elif isinstance(node.value, ast.Name):
+                    mod_name = node.value.id
+                    if mod_name not in self.allowed_imports and mod_name not in (
+                        # Allow common safe variable names
+                        'self', 'cls', 'result', 'data', 'x', 'y', 'z',
+                        'i', 'j', 'k', 'n', 'm', 'v', 'obj', 'item',
+                        'str', 'int', 'float', 'list', 'dict', 'set', 'tuple',
+                        'True', 'False', 'None', 'print', 'len', 'range',
+                        'enumerate', 'zip', 'map', 'filter', 'sorted',
+                    ):
+                        # Only flag if the name looks like a module (not blocked via
+                        # allowed_imports means it could be a dangerous module)
+                        pass  # We catch the call case above; bare attr access is less risky
 
         return len(issues) == 0, issues
 

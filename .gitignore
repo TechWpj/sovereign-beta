@@ -27,6 +27,7 @@ frontend/dist/
 finetuned_model/*.gguf
 finetuned_model/merged/
 finetuned_model/checkpoint-*/
+finetuned_models/
 
 # Security / secrets
 security_audit/.admin_key_hash
