@@ -5,6 +5,7 @@ import hmac
 import json
 import logging
 import os
+import re
 import secrets
 import time
 import uuid
@@ -44,6 +45,46 @@ from sovereign_titan.autonomous.background_tasks import BackgroundTaskManager
 
 if TYPE_CHECKING:
     from sovereign_titan.kernel.v101 import SovereignTitanV101Unified
+
+
+def _trim_repetitive_output(text: str, min_chunk: int = 40) -> str:
+    """Detect and cut off repetitive multi-token loops in model output.
+
+    Small models often repeat entire phrases/paragraphs. This scans for
+    any substring of length >= *min_chunk* that appears 3+ times and
+    truncates the text at the start of the third occurrence.
+    """
+    if len(text) < min_chunk * 3:
+        return text
+
+    # Slide a window looking for repeated chunks
+    best_cut = len(text)
+    for chunk_len in (120, 80, 60, 40):
+        if len(text) < chunk_len * 3:
+            continue
+        seen: dict[str, list[int]] = {}
+        for i in range(0, len(text) - chunk_len + 1, 10):
+            chunk = text[i:i + chunk_len]
+            positions = seen.setdefault(chunk, [])
+            positions.append(i)
+            if len(positions) >= 3:
+                # Cut at the second occurrence
+                cut = positions[1]
+                if cut < best_cut:
+                    best_cut = cut
+                break
+        if best_cut < len(text):
+            break
+
+    if best_cut < len(text):
+        trimmed = text[:best_cut].rstrip()
+        # Try to end at a sentence boundary
+        last_period = max(trimmed.rfind('. '), trimmed.rfind('.\n'))
+        if last_period > best_cut // 2:
+            trimmed = trimmed[:last_period + 1]
+        return trimmed
+
+    return text
 
 
 # Pydantic models for API (only defined if FastAPI available)
@@ -444,7 +485,7 @@ class TitanAPIServer:
                         self.logger.debug("Conversation context failed: %s", exc)
 
                 use_deep = request.model == "sovereign-titan-deep"
-                use_agent = request.tools is not None or request.model == "sovereign-titan-agent"
+                use_agent = request.tools is not None
 
                 # Fleet-specific model routing (e.g. sovereign-titan-coding, fleet-tool)
                 fleet = getattr(self.titan, "model_fleet", None)
@@ -470,12 +511,19 @@ class TitanAPIServer:
                     use_agent = True
                     fleet_role = None  # Don't also do raw fleet generation
 
-                # Auto-detect tool_use for default model and route to ReAct agent
+                # Use classifier to decide routing for the default "agent" model
+                # and any request that hasn't been explicitly routed yet.
                 if not use_agent and not use_deep and not fleet_role and self.react_agent:
                     from sovereign_titan.routing.classifier import TaskClassifier
                     task_type = TaskClassifier.classify(last_user_msg)
                     if task_type == "tool_use":
                         use_agent = True
+                    elif task_type == "code" and fleet:
+                        fleet_role = "coding"
+                    elif task_type == "math" and fleet:
+                        fleet_role = "reasoning"
+                    elif task_type == "analysis" and fleet:
+                        fleet_role = "reasoning"
 
                 loop = asyncio.get_event_loop()
 
@@ -497,6 +545,10 @@ class TitanAPIServer:
                                 role=fleet_role,
                             ),
                         )
+                    # Trim repetitive output from small models that loop
+                    # on multi-token phrases (repeat_penalty only helps
+                    # single-token repetition).
+                    response_text = _trim_repetitive_output(response_text)
                 elif use_deep and self.vector_store:
                     # SecurityKernel gate
                     if not self._authorize_action(ActionCategory.EXECUTE_TRADE, {"source": "api_deep"}):
@@ -570,12 +622,13 @@ class TitanAPIServer:
                     else:
                         response_text = "Cognitive core not available"
 
-                # Strip <think>...</think> tags from reasoning model output
-                import re
+                # Strip <think>...</think> tags from reasoning model
                 response_text = re.sub(r'<think>.*?</think>\s*', '', response_text, flags=re.DOTALL)
                 # Strip \boxed{...} LaTeX wrapper
                 response_text = re.sub(r'\\boxed\{([^}]*)\}', r'\1', response_text)
                 response_text = response_text.strip()
+                # Trim repetitive multi-token loops from any model output
+                response_text = _trim_repetitive_output(response_text)
 
                 if self.conversation_memory:
                     self.conversation_memory.add_turn("assistant", response_text)

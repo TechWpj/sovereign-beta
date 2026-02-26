@@ -19,6 +19,9 @@ class TaskClassifier:
             (r'\b(code|program|function|script|debug|implement|api)\b', 1),
             (r'\b(python|javascript|java|c\+\+|typescript|rust|golang)\b', 1),
             (r'\b(algorithm|class|method|variable|syntax|compile|runtime)\b', 1),
+            # "write/create/generate me a script/code/function" — strong code signal
+            (r'\b(write|create|generate|build|make)\b.+\b(script|code|function|class|program|module)\b', 3),
+            (r'\b(script|code|function|class|program)\b.+\b(that|which|to)\b', 2),
         ],
         "math": [
             (r'\b(calculate|compute|solve|equation|formula|math|algebra|calculus)\b', 1),
@@ -108,6 +111,8 @@ class TaskClassifier:
         (r"\b(don'?t|do not|never|can'?t|cannot|shouldn'?t|won'?t)\b", 2),
         # Asking about capabilities / opinions / explanations
         (r'\b(explain|describe|what do you think|your opinion)\b', 1),
+        # "write/create a script/code/function" — this is a coding task, not tool_use
+        (r'\b(write|create|generate|build|make)\b.+\b(script|code|function|class|program|module)\b', 3),
     ]
 
     @classmethod

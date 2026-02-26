@@ -10,7 +10,7 @@ from sovereign_titan.tools.calculator import CalculatorTool
 from sovereign_titan.tools.file_ops import FileReadTool, FileWriteTool, FileDeleteTool
 from sovereign_titan.tools.shell import ShellTool
 from sovereign_titan.tools.rag_tool import RAGQueryTool
-from sovereign_titan.tools.system_tools import SystemMapTool, ScreenCaptureTool
+from sovereign_titan.tools.system_tools import SystemMapTool, ScreenCaptureTool, ClockTool
 from sovereign_titan.tools.audio_tools import AudioControlTool
 from sovereign_titan.tools.system_control import SystemControlTool
 from sovereign_titan.tools.container_tools import ContainerControlTool
@@ -53,6 +53,7 @@ class ToolRegistry:
             BrowserInteractTool(),
             WindowControlTool(),
             ClipboardTool(),
+            ClockTool(),
         ]
 
         for tool in default_tools:

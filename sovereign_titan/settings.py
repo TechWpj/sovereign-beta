@@ -88,10 +88,10 @@ TITAN_REASONING_MODEL_FILE: str = os.environ.get("TITAN_REASONING_MODEL_FILE", "
 TITAN_REASONING_CONTEXT_LENGTH: int = int(os.environ.get("TITAN_REASONING_CONTEXT_LENGTH", "32768"))
 TITAN_REASONING_GPU_LAYERS: int = int(os.environ.get("TITAN_REASONING_GPU_LAYERS", "-1"))
 
-# Coding Specialist (DeepSeek-Coder-1.3B-Instruct)
+# Coding Specialist (Qwen2.5-Coder-3B-Instruct)
 TITAN_CODING_MODEL_PATH: Optional[str] = os.environ.get("TITAN_CODING_MODEL_PATH")
-TITAN_CODING_MODEL_NAME: str = os.environ.get("TITAN_CODING_MODEL_NAME", "TheBloke/deepseek-coder-1.3b-instruct-GGUF")
-TITAN_CODING_MODEL_FILE: str = os.environ.get("TITAN_CODING_MODEL_FILE", "deepseek-coder-1.3b-instruct.Q4_K_M.gguf")
+TITAN_CODING_MODEL_NAME: str = os.environ.get("TITAN_CODING_MODEL_NAME", "Qwen/Qwen2.5-Coder-3B-Instruct-GGUF")
+TITAN_CODING_MODEL_FILE: str = os.environ.get("TITAN_CODING_MODEL_FILE", "qwen2.5-coder-3b-instruct-q4_k_m.gguf")
 TITAN_CODING_CONTEXT_LENGTH: int = int(os.environ.get("TITAN_CODING_CONTEXT_LENGTH", "16384"))
 TITAN_CODING_GPU_LAYERS: int = int(os.environ.get("TITAN_CODING_GPU_LAYERS", "-1"))
 

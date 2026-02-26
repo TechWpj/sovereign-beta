@@ -58,6 +58,7 @@ TOOL SELECTION — ALWAYS pick the MOST SPECIFIC tool:
 - play video/song on YouTube         → FIRST web_search to find the URL, THEN system_control to open it
 - volume / mute / speak              → audio_control
 - hardware info                      → system_map (use specific query_type like 'software', 'processes', 'displays' — avoid 'all')
+- "what time is it?" / current date  → clock (returns exact local time, date, day of week, timezone)
 - math / calculate                   → calculator
 - install / uninstall software       → software_control
 - read / write / delete files        → file_read, file_write, file_delete
@@ -65,7 +66,8 @@ TOOL SELECTION — ALWAYS pick the MOST SPECIFIC tool:
 - take a screenshot                  → screen_capture
 - see screen + interact with UI      → screen_interact (look/click/type/hotkey/scroll/drag/double_click/right_click/find_text)
 - automate a web page (fill forms, click by CSS selector) → browser_interact
-- manage windows (focus, minimize, maximize, list open, snap) → window_control
+- manage windows (focus, minimize, maximize, snap) → window_control
+- "list open windows" / "what windows are open" → window_control (action: list)
 - copy/paste between apps, read/write clipboard → clipboard
 - Docker / WSL                       → container_control
 - ONLY use "shell" if no other tool fits. Never use shell to open programs.
@@ -1349,6 +1351,15 @@ RULES:
 
             return tool_name, tool_input
 
+        # --- Redirect any tool → clock for time/date queries ---
+        if tool_name in ("system_map", "memory_search", "web_search", "shell") and task:
+            if re.search(r'\b(what time|current time|what.s the time|what date|current date|what day|tell me the time)\b',
+                         task, re.IGNORECASE):
+                logging.getLogger("ReActAgent").warning(
+                    "Auto-correcting %s → clock for time query: %s", tool_name, task,
+                )
+                return "clock", {}
+
         # --- Redirect system_map → system_control for launch commands ---
         if tool_name == "system_map" and task:
             launch_re = re.compile(
@@ -1376,6 +1387,40 @@ RULES:
                     task,
                 )
                 return "screen_interact", {"action": "look"}
+
+        # --- Redirect hallucinated "screen_control" → correct tool ---
+        if tool_name == "screen_control":
+            action = tool_input.get("action", "")
+            if action in ("capture", "screenshot"):
+                logging.getLogger("ReActAgent").warning(
+                    "Auto-correcting screen_control → screen_capture",
+                )
+                return "screen_capture", {"region": "full"}
+            # Default: probably meant screen_interact
+            logging.getLogger("ReActAgent").warning(
+                "Auto-correcting screen_control → screen_interact for action=%s",
+                action,
+            )
+            return "screen_interact", tool_input
+
+        # --- Redirect hallucinated tool names to closest real tool ---
+        _TOOL_ALIASES = {
+            "window": "window_control",
+            "windows": "window_control",
+            "window_manager": "window_control",
+            "process_control": "system_control",
+            "app_control": "system_control",
+            "browser": "browser_interact",
+            "browse": "browser_interact",
+            "search": "web_search",
+            "file": "file_read",
+        }
+        if tool_name in _TOOL_ALIASES:
+            real_name = _TOOL_ALIASES[tool_name]
+            logging.getLogger("ReActAgent").warning(
+                "Auto-correcting %s → %s", tool_name, real_name,
+            )
+            return real_name, tool_input
 
         if tool_name != "shell":
             return tool_name, tool_input

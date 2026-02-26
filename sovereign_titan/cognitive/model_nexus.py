@@ -117,7 +117,7 @@ class LlamaCppBackend(InferenceBackend):
             temperature=temperature,
             top_p=top_p,
             stop=stop or [],
-            repeat_penalty=1.15,
+            repeat_penalty=1.2,
         )
         text = output["choices"][0]["text"]
         tokens = output["usage"]["completion_tokens"]

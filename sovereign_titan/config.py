@@ -140,6 +140,8 @@ CONFIG = {
 # ---------------------------------------------------------------------------
 KNOWN_APPS: dict[str, str] = {
     "rsi launcher": r"C:\Program Files\Roberts Space Industries\RSI Launcher\RSI Launcher.exe",
+    "rsi": r"C:\Program Files\Roberts Space Industries\RSI Launcher\RSI Launcher.exe",
+    "star citizen": r"C:\Program Files\Roberts Space Industries\RSI Launcher\RSI Launcher.exe",
     "chrome": r"C:\Program Files\Google\Chrome\Application\chrome.exe",
     "discord": r"C:\Users\treyd\AppData\Local\Discord\Update.exe",
     "steam": r"C:\Program Files (x86)\Steam\steam.exe",

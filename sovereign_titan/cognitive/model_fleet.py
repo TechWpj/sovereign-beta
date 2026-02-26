@@ -250,6 +250,14 @@ class ModelFleet:
         # Format prompt using the specialist's template
         formatted = specialist.formatter(prompt, system)
 
+        # Add role-specific stop sequences to prevent model quirks
+        effective_stop = list(stop_sequences or [])
+        if target_role == "reasoning":
+            # Phi-4-mini generates "Think Think" loops and re-echoes user prompts
+            effective_stop.extend(["\nuser", "\nUser", "<|im_end|>"])
+        elif target_role == "coding":
+            effective_stop.extend(["<|im_end|>", "<|im_end|>", "\nuser"])
+
         start_time = time.time()
         self.inference_count += 1
 
@@ -259,7 +267,7 @@ class ModelFleet:
                 max_tokens=max_tokens,
                 temperature=temperature,
                 top_p=top_p,
-                stop=stop_sequences,
+                stop=effective_stop or None,
             )
             text = raw["text"]
             tokens = raw["tokens_generated"]
@@ -275,6 +283,25 @@ class ModelFleet:
                 "ModelFleet",
                 f"[{specialist.role}] {tokens} tokens in {elapsed:.2f}s",
             )
+
+            # Strip reasoning artifacts (Phi-4-mini "Think Think" / meta-commentary)
+            if target_role == "reasoning" and text:
+                import re as _re
+                # Cut at first "Think Think" or meta reasoning block
+                text = _re.sub(r'Think Think\b.*', '', text, flags=_re.DOTALL).strip()
+                text = _re.sub(
+                    r'Thought Reasoning Checklist:.*', '', text, flags=_re.DOTALL,
+                ).strip()
+                # Cut "twin observations" / role-play tangents
+                text = _re.sub(
+                    r'\d+\s*twin observations\b.*', '', text, flags=_re.DOTALL,
+                ).strip()
+                # Cut meta-commentary about "my user role" / "my training"
+                text = _re.sub(
+                    r'(?:Relevant|Technical)\s+(?:technical\s+)?(?:details?|knowledge|observation).*?(?:perspective|expectations?|role)\s*[:.].*',
+                    '', text, flags=_re.DOTALL,
+                ).strip()
+
             return text
 
         except Exception as e:

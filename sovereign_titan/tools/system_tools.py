@@ -1,6 +1,7 @@
-"""System hardware mapping and screen capture tools."""
+"""System hardware mapping, screen capture, and clock tools."""
 from __future__ import annotations
 
+import datetime
 import tempfile
 import time
 from typing import Any, Dict, Optional
@@ -199,3 +200,27 @@ class ScreenCaptureTool(BaseTool):
 
         except Exception as exc:
             return ToolResult(False, None, f"Screen capture error: {exc}")
+
+
+class ClockTool(BaseTool):
+    """Lightweight tool that returns the current date and time."""
+
+    name = "clock"
+    description = (
+        "Get the current date and time. Use this for any question about "
+        "the current time, date, day of the week, or timezone."
+    )
+    parameters = {}
+
+    def execute(self) -> ToolResult:
+        now = datetime.datetime.now()
+        utc_now = datetime.datetime.utcnow()
+        return ToolResult(True, {
+            "local": now.strftime("%Y-%m-%d %I:%M:%S %p"),
+            "date": now.strftime("%A, %B %d, %Y"),
+            "time": now.strftime("%I:%M %p"),
+            "day_of_week": now.strftime("%A"),
+            "timezone": time.tzname[0],
+            "utc": utc_now.strftime("%Y-%m-%d %H:%M:%S UTC"),
+            "unix": int(now.timestamp()),
+        })
