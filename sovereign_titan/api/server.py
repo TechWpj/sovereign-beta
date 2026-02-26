@@ -100,6 +100,7 @@ if FASTAPI_AVAILABLE:
         max_tokens: int = 2048
         stream: bool = False
         tools: Optional[List[Dict]] = None
+        verbosity: Optional[str] = None  # terminal | assistant | debug
 
     class ChatCompletionChoice(BaseModel):
         index: int
@@ -140,6 +141,26 @@ _PUBLIC_PATHS = frozenset({"/", "/health", "/docs", "/openapi.json", "/redoc", "
 _PUBLIC_PREFIXES = ("/assets/",)
 
 
+def _build_server_hud() -> str:
+    """Build a lightweight HUD context header for non-agent code paths."""
+    parts = []
+    try:
+        from datetime import datetime
+        parts.append(f"Time: {datetime.now().strftime('%H:%M')}")
+    except Exception:
+        pass
+    try:
+        import psutil
+        parts.append(f"CPU: {psutil.cpu_percent(interval=0)}%")
+        mem = psutil.virtual_memory()
+        parts.append(f"RAM: {mem.percent}%")
+    except Exception:
+        pass
+    if parts:
+        return "[SYSTEM CONTEXT: " + " | ".join(parts) + "]"
+    return ""
+
+
 class TitanAPIServer:
     """
     REST API Server for Sovereign Titan.
@@ -172,6 +193,14 @@ class TitanAPIServer:
         # Fallback: initialize own components if titan doesn't have them yet
         self._initialize_fallback_components()
 
+        # Notification queue for async background task completions
+        self._notification_queue: List[str] = []
+        self._ws_clients: List[Any] = []  # Active WebSocket connections
+
+        # Register completion callback on bg_manager
+        if self.bg_manager:
+            self.bg_manager.on_complete = self._on_task_complete
+
         self.app = self._create_app() if FASTAPI_AVAILABLE else None
 
         self._stats = {
@@ -179,6 +208,30 @@ class TitanAPIServer:
             "errors": 0,
             "start_time": time.time(),
         }
+
+    def _on_task_complete(self, task_name: str, result: str) -> None:
+        """Callback invoked when a background task completes."""
+        note = f"Background task '{task_name}' completed: {result[:200]}"
+        # Try WebSocket push first
+        if self._ws_clients:
+            for ws in list(self._ws_clients):
+                try:
+                    asyncio.get_event_loop().create_task(
+                        ws.send_json({"type": "notification", "content": note})
+                    )
+                except Exception:
+                    pass
+        else:
+            # Queue for next-turn prepend
+            self._notification_queue.append(note)
+
+    def _drain_notifications(self) -> str:
+        """Drain queued notifications into a prefix string, then clear."""
+        if not self._notification_queue:
+            return ""
+        notes = self._notification_queue[:]
+        self._notification_queue.clear()
+        return " ".join(f"[Note: {n}]" for n in notes)
 
     def _initialize_fallback_components(self):
         """Initialize components only if titan didn't provide them."""
@@ -528,11 +581,20 @@ class TitanAPIServer:
                     elif task_type == "analysis" and fleet:
                         fleet_role = "reasoning"
 
+                # Apply per-request verbosity override
+                if request.verbosity and self.react_agent:
+                    self.react_agent._verbosity_override = request.verbosity
+                elif self.react_agent:
+                    self.react_agent._verbosity_override = None
+
                 loop = asyncio.get_event_loop()
                 agent_metadata = None
 
                 if fleet_role and fleet:
                     # Direct fleet role routing (e.g. sovereign-titan-coding)
+                    hud = _build_server_hud()
+                    if hud:
+                        last_user_msg = f"{hud}\n{last_user_msg}"
                     fleet_system = system_prompt or ""
                     if cognitive_ctx:
                         fleet_system = (fleet_system + "\n" + cognitive_ctx).strip()
@@ -633,6 +695,11 @@ class TitanAPIServer:
                         response_text = result.get("response", "")
                     else:
                         response_text = "Cognitive core not available"
+
+                # Drain any queued notifications into the response
+                note_prefix = self._drain_notifications()
+                if note_prefix:
+                    response_text = f"{note_prefix} {response_text}"
 
                 # Strip <think>...</think> tags from reasoning model
                 response_text = re.sub(r'<think>.*?</think>\s*', '', response_text, flags=re.DOTALL)
@@ -1235,6 +1302,21 @@ class TitanAPIServer:
             if not result.get("success"):
                 raise HTTPException(status_code=500, detail=result.get("error", "Deployment failed"))
             return result
+
+        @app.websocket("/ws/notifications")
+        async def websocket_notifications(websocket: WebSocket):
+            """Real-time push notifications for background task completions."""
+            await websocket.accept()
+            self._ws_clients.append(websocket)
+            try:
+                while True:
+                    # Keep connection alive; client sends pings
+                    await websocket.receive_text()
+            except WebSocketDisconnect:
+                pass
+            finally:
+                if websocket in self._ws_clients:
+                    self._ws_clients.remove(websocket)
 
         @app.websocket("/ws/chat")
         async def websocket_chat(websocket: WebSocket):

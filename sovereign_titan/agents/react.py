@@ -157,6 +157,11 @@ RULES:
 - ANSWER must be plain natural language — never include THOUGHT/ACTION/ACTION_INPUT in your answer
 - If a tool fails, try a DIFFERENT tool or different parameters — do NOT repeat the same call
 - Do NOT add excessive browser flags (--disable-features, etc.) — just pass the URL
+
+COMMUNICATION RULES:
+- Say "I instructed the system to..." not "I have done..." — you are the translator, not the executor.
+- Translate JSON/structured data into natural sentences — never show raw JSON to the user.
+- If a tool failed, explain in plain language what went wrong and what you'll try next.
 """
 
     def __init__(self, model_nexus: ModelNexus, tool_registry: ToolRegistry,
@@ -188,6 +193,13 @@ RULES:
         except ImportError:
             pass
         self.logger = logging.getLogger("ReActAgent")
+
+        # Conversational layer state
+        self._last_error: Optional[str] = None
+        self._bg_manager = None  # Wired in entry.py
+        self._verbosity_override: Optional[str] = None
+        self._prompt_registry = None  # Wired in entry.py
+        self.distiller = None  # Wired in entry.py
 
         # Detect model role from FleetProxy for role-specific prompts
         self._model_role: Optional[str] = getattr(model_nexus, '_role', None)
@@ -238,6 +250,73 @@ RULES:
         except Exception:
             return ""
 
+    def _build_hud_header(self) -> str:
+        """Build an OS HUD context header with system state."""
+        parts = []
+
+        # Time
+        if self.inner_monologue:
+            tc = self.inner_monologue.get_time_context()
+            parts.append(f"Time: {tc.get('current_time', '?')}")
+        else:
+            try:
+                from datetime import datetime
+                parts.append(f"Time: {datetime.now().strftime('%H:%M')}")
+            except Exception:
+                pass
+
+        # CPU / RAM via psutil
+        try:
+            import psutil
+            parts.append(f"CPU: {psutil.cpu_percent(interval=0)}%")
+            mem = psutil.virtual_memory()
+            parts.append(f"RAM: {mem.percent}%")
+        except Exception:
+            pass
+
+        # Active background task
+        if self._bg_manager:
+            try:
+                stats = self._bg_manager.get_stats()
+                running = stats.get("running", 0)
+                if running > 0:
+                    parts.append(f"Active Tasks: {running}")
+            except Exception:
+                pass
+
+        # Last error
+        parts.append(f"Last Error: {self._last_error or 'None'}")
+
+        if parts:
+            return "[SYSTEM CONTEXT: " + " | ".join(parts) + "]"
+        return ""
+
+    _VERBOSITY_RULES = {
+        "terminal": (
+            "\nVERBOSITY MODE — TERMINAL:\n"
+            "- Max 2 sentences per response.\n"
+            "- Use bullet points for lists.\n"
+            "- No filler words or pleasantries.\n"
+            "- Skip greetings and sign-offs.\n"
+        ),
+        "assistant": "",  # Default — no extra rules
+        "debug": (
+            "\nVERBOSITY MODE — DEBUG:\n"
+            "- Show which deterministic path was considered and why.\n"
+            "- Include routing decisions (fast-launch, execution path, fast-answer).\n"
+            "- Report tool selection reasoning explicitly.\n"
+            "- Show confidence level for each decision.\n"
+        ),
+    }
+
+    def _build_verbosity_rules(self) -> str:
+        """Return style instructions for the current verbosity mode."""
+        from sovereign_titan import settings
+        mode = getattr(settings, 'TITAN_VERBOSITY_MODE', 'assistant')
+        if hasattr(self, '_verbosity_override') and self._verbosity_override:
+            mode = self._verbosity_override
+        return self._VERBOSITY_RULES.get(mode, "")
+
     def _build_system_prompt(self, override: Optional[str] = None,
                              query: str = "") -> str:
         # Use role-specific prompt when running in fleet mode
@@ -254,6 +333,23 @@ RULES:
             cognitive_context=self._build_cognitive_context(query),
             app_summary=self._build_app_summary(),
         )
+
+        # Append verbosity rules
+        verbosity = self._build_verbosity_rules()
+        if verbosity:
+            base += verbosity
+
+        # Append task-specific guidance from prompt registry
+        if hasattr(self, '_prompt_registry') and self._prompt_registry and query:
+            try:
+                from sovereign_titan.routing.classifier import TaskClassifier
+                category = TaskClassifier.classify(query)
+                guidance = self._prompt_registry.get_prompt(category)
+                if guidance:
+                    base += f"\n\nTASK-SPECIFIC GUIDANCE:\n{guidance}"
+            except Exception as exc:
+                self.logger.debug("Prompt registry lookup failed: %s", exc)
+
         if override:
             return override + "\n\n" + base
         return base
@@ -365,17 +461,27 @@ RULES:
     # Observation truncation
     # ------------------------------------------------------------------
 
-    def _truncate_observation(self, text: str) -> str:
+    def _truncate_observation(self, text: str, tool_name: str = "",
+                              task: str = "") -> str:
         """Cap observation length so small models don't choke or loop.
 
-        If the text contains JSON-like list data, try to keep the first
-        and last items with a count summary in between.
+        If a distiller is available and the text exceeds the threshold,
+        try intelligent extraction first, falling back to truncation.
         """
         limit = self.MAX_OBSERVATION_CHARS
         if len(text) <= limit:
             return text
 
-        # Try to give a useful truncation with a count hint
+        # Try distiller first (Improvement 7)
+        if self.distiller and len(text) > 3000:
+            try:
+                distilled = self.distiller.distill(text, tool_name=tool_name, task=task)
+                if distilled and len(distilled) <= limit:
+                    return distilled
+            except Exception as exc:
+                self.logger.debug("Distiller failed, falling back to truncation: %s", exc)
+
+        # Fallback: simple truncation
         truncated = text[:limit]
         # Find last newline to avoid cutting mid-line
         last_nl = truncated.rfind('\n')
@@ -1065,6 +1171,65 @@ RULES:
         return None
 
     # ------------------------------------------------------------------
+    # Clarification forcing
+    # ------------------------------------------------------------------
+
+    # Bare verb patterns: verb + optional whitespace, no meaningful object
+    _BARE_VERB_RE = re.compile(
+        r'^(?:please\s+)?'
+        r'(open|search|play|find|run|launch|start|close|kill|delete|install|download)\s*'
+        r'[.!?]?\s*$',
+        re.IGNORECASE,
+    )
+
+    # Ambiguous pronoun references
+    _AMBIGUOUS_PRONOUN_RE = re.compile(
+        r'^(?:please\s+)?'
+        r'(do|run|open|play|search|close|delete|fix|change|update|set|move)\s+'
+        r'(it|that|this|them|those|the thing|the one)\s*[.!?]?\s*$',
+        re.IGNORECASE,
+    )
+
+    _CLARIFICATION_TEMPLATES = {
+        "open": "What would you like me to open?",
+        "search": "What would you like me to search for?",
+        "play": "What would you like me to play?",
+        "find": "What would you like me to find?",
+        "run": "What would you like me to run?",
+        "launch": "What would you like me to launch?",
+        "start": "What would you like me to start?",
+        "close": "What would you like me to close?",
+        "kill": "What process would you like me to kill?",
+        "delete": "What would you like me to delete?",
+        "install": "What would you like me to install?",
+        "download": "What would you like me to download?",
+    }
+
+    def _needs_clarification(self, task: str) -> Optional[str]:
+        """Check if the task is too vague and needs clarification.
+
+        Returns a clarification question string, or None if the task is clear.
+        """
+        stripped = task.strip()
+
+        # Check bare verbs with no object
+        bare_match = self._BARE_VERB_RE.match(stripped)
+        if bare_match:
+            verb = bare_match.group(1).lower()
+            return self._CLARIFICATION_TEMPLATES.get(
+                verb, f"Could you be more specific about what you'd like me to {verb}?"
+            )
+
+        # Check ambiguous pronoun references
+        pronoun_match = self._AMBIGUOUS_PRONOUN_RE.match(stripped)
+        if pronoun_match:
+            verb = pronoun_match.group(1).lower()
+            pronoun = pronoun_match.group(2).lower()
+            return f"What does '{pronoun}' refer to? Could you specify what you'd like me to {verb}?"
+
+        return None
+
+    # ------------------------------------------------------------------
     # Execution path routing
     # ------------------------------------------------------------------
 
@@ -1146,6 +1311,18 @@ RULES:
             self.logger.info("Execution path for: %s", task[:60])
             return path_result
 
+        # Clarification check: reject vague commands
+        clarification = self._needs_clarification(task)
+        if clarification:
+            self.logger.info("Clarification needed for: %s", task[:60])
+            return {
+                "answer": clarification,
+                "reasoning_trace": [],
+                "tools_used": [],
+                "iterations": 0,
+                "clarification": True,
+            }
+
         # Fast path: deterministic answers without model involvement
         fast = self._try_fast_answer(task)
         if fast:
@@ -1164,7 +1341,12 @@ RULES:
         if context:
             messages.append(f"Context: {context}\n")
 
-        messages.append(f"Task: {task}")
+        # Prepend HUD header to task
+        hud = self._build_hud_header()
+        if hud:
+            messages.append(f"{hud}\nTask: {task}")
+        else:
+            messages.append(f"Task: {task}")
 
         # Lightweight planning for multi-step tasks
         plan = self._generate_plan(task, system_prompt, context)
@@ -1332,6 +1514,10 @@ RULES:
                     str(result.error or "Unknown error") if not result.success else "",
                 )
 
+                # Track last error for HUD
+                if not result.success:
+                    self._last_error = str(result.error)[:120] if result.error else "Unknown"
+
                 # Track consecutive failures of the same tool
                 if not result.success:
                     if tool_name == last_failed_tool:
@@ -1388,7 +1574,9 @@ RULES:
                     enhanced_obs = self._auto_verify_ui_action(
                         enhanced_obs, tool_name, tool_input, pre_titles,
                     )
-                    enhanced_obs = self._truncate_observation(enhanced_obs)
+                    enhanced_obs = self._truncate_observation(
+                        enhanced_obs, tool_name=tool_name, task=task,
+                    )
                     messages.append(f"OBSERVATION: {enhanced_obs}")
 
                     # Plan progress tracking
@@ -1573,6 +1761,13 @@ RULES:
                 )
                 return
 
+        # Clarification check: reject vague commands
+        clarification = self._needs_clarification(task)
+        if clarification:
+            self.logger.info("Clarification needed (streaming) for: %s", task[:60])
+            yield {"type": "answer", "content": clarification, "clarification": True}
+            return
+
         # Fast path: deterministic answers without model involvement
         fast = self._try_fast_answer(task)
         if fast:
@@ -1587,7 +1782,12 @@ RULES:
         if context:
             messages.append(f"Context: {context}\n")
 
-        messages.append(f"Task: {task}")
+        # Prepend HUD header to task
+        hud = self._build_hud_header()
+        if hud:
+            messages.append(f"{hud}\nTask: {task}")
+        else:
+            messages.append(f"Task: {task}")
 
         # Lightweight planning for multi-step tasks
         plan = self._generate_plan(task, system_prompt, context)
@@ -1754,6 +1954,10 @@ RULES:
                     str(result.error or "Unknown error") if not result.success else "",
                 )
 
+                # Track last error for HUD
+                if not result.success:
+                    self._last_error = str(result.error)[:120] if result.error else "Unknown"
+
                 # Track consecutive failures
                 if not result.success:
                     if tool_name == last_failed_tool:
@@ -1807,7 +2011,9 @@ RULES:
                     enhanced_obs = self._auto_verify_ui_action(
                         enhanced_obs, tool_name, tool_input, pre_titles,
                     )
-                    enhanced_obs = self._truncate_observation(enhanced_obs)
+                    enhanced_obs = self._truncate_observation(
+                        enhanced_obs, tool_name=tool_name, task=task,
+                    )
                     messages.append(f"OBSERVATION: {enhanced_obs}")
 
                     # Plan progress tracking

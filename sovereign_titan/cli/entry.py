@@ -219,6 +219,30 @@ def create_enhanced_titan(config: Optional[Dict] = None):
     # Background Task Manager
     titan.bg_manager = BackgroundTaskManager()
 
+    # Wire bg_manager into react_agent for HUD header
+    if hasattr(titan, 'react_agent') and titan.react_agent:
+        titan.react_agent._bg_manager = titan.bg_manager
+
+    # Wire PromptRegistry into react_agent (Improvement 6)
+    try:
+        from sovereign_titan.prompts.registry import PromptRegistry
+        if hasattr(titan, 'react_agent') and titan.react_agent:
+            titan.react_agent._prompt_registry = PromptRegistry()
+    except Exception as exc:
+        import logging
+        logging.getLogger("entry").debug("PromptRegistry init failed: %s", exc)
+
+    # Wire ObservationDistiller into react_agent (Improvement 7)
+    try:
+        from sovereign_titan.agents.distiller import ObservationDistiller
+        if hasattr(titan, 'react_agent') and titan.react_agent:
+            # Reuse the coding model if available (no extra VRAM)
+            coding_mdl = getattr(titan.react_agent, 'coding_model', None)
+            titan.react_agent.distiller = ObservationDistiller(model=coding_mdl)
+    except Exception as exc:
+        import logging
+        logging.getLogger("entry").debug("ObservationDistiller init failed: %s", exc)
+
     # Wire consciousness into agents created before inner_monologue existed
     if hasattr(titan, 'react_agent') and titan.react_agent and titan.inner_monologue:
         titan.react_agent.inner_monologue = titan.inner_monologue

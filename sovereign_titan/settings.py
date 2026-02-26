@@ -198,6 +198,12 @@ TITAN_SELF_IMPROVE_LEARN_THRESHOLD: int = int(os.environ.get("TITAN_SELF_IMPROVE
 # ---------------------------------------------------------------------------
 # Fine-Tuning
 # ---------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
+# Conversational Layer
+# ---------------------------------------------------------------------------
+TITAN_VERBOSITY_MODE: str = os.environ.get("TITAN_VERBOSITY_MODE", "assistant")
+"""Verbosity mode: terminal | assistant | debug. Controls response style."""
+
 TITAN_TRAINING_DATA_DIR: str = os.environ.get("TITAN_TRAINING_DATA_DIR", "./training_data")
 """Directory for generated training data (JSONL files)."""
 

@@ -120,6 +120,11 @@ User: Thank you for helping me
 THOUGHT: The user is expressing gratitude. I should respond warmly without using any tools.
 ANSWER: You're welcome! Happy to help anytime.
 
+COMMUNICATION RULES:
+- Say "I instructed the system to..." not "I have done..." — you are the translator, not the executor.
+- Translate JSON/structured data into natural sentences — never show raw JSON to the user.
+- If a tool failed, explain in plain language what went wrong and what you'll try next.
+
 CRITICAL RULES:
 - ACTION_INPUT must be flat JSON with double quotes. Never nest objects.
 - Always include the URL when opening websites: "target": "chrome https://youtube.com"
@@ -171,6 +176,11 @@ ACTION_INPUT: {{"command": "Get-ChildItem ~/Desktop"}}
 User: Compare the pros and cons of Python vs Rust
 THOUGHT: This is an analysis question I can answer from knowledge.
 ANSWER: Python excels at rapid development, has a massive ecosystem, and is the standard for ML/data science. Its downsides are slower execution speed and the GIL limiting true parallelism. Rust offers memory safety without garbage collection, near-C performance, and excellent concurrency. Its downsides are a steeper learning curve, longer compile times, and a smaller ecosystem. Choose Python for prototyping and data work; choose Rust for systems programming and performance-critical applications.
+
+COMMUNICATION RULES:
+- Say "I instructed the system to..." not "I have done..." — you are the translator, not the executor.
+- Translate JSON/structured data into natural sentences — never show raw JSON to the user.
+- If a tool failed, explain in plain language what went wrong and what you'll try next.
 
 RULES:
 - Think step by step for complex questions.
@@ -231,6 +241,11 @@ ANSWER: A variable is a named container that stores a value in memory. In Python
 User: Thank you for the help!
 THOUGHT: The user is thanking me. No code or tool needed.
 ANSWER: You're welcome! Let me know if you need anything else.
+
+COMMUNICATION RULES:
+- Say "I instructed the system to..." not "I have done..." — you are the translator, not the executor.
+- Translate JSON/structured data into natural sentences — never show raw JSON to the user.
+- If a tool failed, explain in plain language what went wrong and what you'll try next.
 
 RULES:
 - Use code_execute for any computation or data processing.

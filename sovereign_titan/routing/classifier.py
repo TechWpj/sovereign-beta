@@ -42,6 +42,36 @@ class TaskClassifier:
             (r'\b(define|meaning|explain|tell me about|what does)\b', 1),
             (r'^(hi|hello|hey|thanks|thank you|good morning|good night|bye)\b', 2),
         ],
+        "medical": [
+            (r'\b(health|symptom|diagnosis|medication|treatment|disease|doctor|medical)\b', 1),
+            (r'\b(vaccine|surgery|prescription|dosage|therapy|chronic|acute)\b', 1),
+        ],
+        "legal": [
+            (r'\b(contract|legal|lawsuit|attorney|court|liability|clause|agreement)\b', 1),
+            (r'\b(jurisdiction|plaintiff|defendant|statute|regulation|compliance)\b', 1),
+        ],
+        "professional_doc": [
+            (r'\b(memo|proposal|resume|cover\s+letter|business\s+plan|executive\s+summary)\b', 1),
+            (r'\b(report)\b.+\b(write|draft|create|generate)\b', 2),
+            (r'\b(write|draft|create)\b.+\b(memo|report|proposal|resume|cover\s+letter)\b', 2),
+        ],
+        "email": [
+            (r'\b(email|e-mail)\b', 1),
+            (r'\b(reply\s+to|draft\s+a|subject\s+line|correspondence)\b', 1),
+            (r'\b(write|draft|compose)\b.+\b(email|message|reply)\b', 2),
+        ],
+        "research": [
+            (r'\b(verify|credible|citation|fact[- ]check|peer[- ]reviewed|evidence)\b', 1),
+            (r'\b(source|reference)\b.+\b(reliable|credible|check)\b', 2),
+        ],
+        "education": [
+            (r'\b(explain|teach|tutor|learn|understand)\b.+\b(how|why|what|concept)\b', 1),
+            (r'\b(how\s+does|why\s+does|how\s+do|why\s+do)\b', 1),
+        ],
+        "technical_writing": [
+            (r'\b(documentation|readme|guide|tutorial|how[- ]to)\b', 1),
+            (r'\b(write|create|generate)\b.+\b(documentation|api\s+docs|readme|guide)\b', 2),
+        ],
         "tool_use": [
             # Explicit program/process control verbs with a target (2 words minimum context)
             (r'\b(open|launch|start|run)\b.+\b(app|program|calculator|notepad|chrome|firefox|'
