@@ -256,10 +256,19 @@ class ModelFleet:
             # Phi-4-mini generates "Think Think" loops and re-echoes user prompts
             effective_stop.extend(["\nuser", "\nUser", "<|im_end|>"])
         elif target_role == "coding":
-            effective_stop.extend(["<|im_end|>", "<|im_end|>", "\nuser"])
+            effective_stop.extend(["<|im_end|>", "\nuser"])
+            # Coding model needs lower temperature and capped output to
+            # prevent repetitive/verbose generation.
+            temperature = min(temperature, 0.4)
+            max_tokens = min(max_tokens, 768)
 
         start_time = time.time()
         self.inference_count += 1
+
+        # Higher repeat_penalty for coding to suppress repetitive blocks
+        extra_kwargs: Dict[str, Any] = {}
+        if target_role == "coding":
+            extra_kwargs["repeat_penalty"] = 1.5
 
         try:
             raw = specialist.backend.generate(
@@ -268,6 +277,7 @@ class ModelFleet:
                 temperature=temperature,
                 top_p=top_p,
                 stop=effective_stop or None,
+                **extra_kwargs,
             )
             text = raw["text"]
             tokens = raw["tokens_generated"]

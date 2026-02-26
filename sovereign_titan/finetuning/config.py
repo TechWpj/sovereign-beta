@@ -124,16 +124,17 @@ class FineTuningConfig:
     def coding_preset(cls) -> "FineTuningConfig":
         """Preset optimized for coding / code-execution fine-tuning.
 
-        Uses DeepSeek-Coder 1.3B — smallest model, fastest training.
+        Uses Qwen2.5-Coder-3B-Instruct — same architecture as tool_calling
+        model but specialized for code generation. Q4_K_M quantization.
         LoRA r=32 with constant LR and MLP targets for format learning.
         """
         return cls(
             method="lora",
-            base_model="deepseek-ai/deepseek-coder-1.3b-instruct",
+            base_model="Qwen/Qwen2.5-Coder-3B-Instruct",
             output_dir="./finetuned_models/coding",
             epochs=10,
-            batch_size=4,
-            learning_rate=5e-4,
+            batch_size=2,
+            learning_rate=3e-4,
             warmup_steps=20,
             max_length=1024,
             weight_decay=0.01,
@@ -141,7 +142,7 @@ class FineTuningConfig:
             early_stopping_patience=5,
             eval_steps=20,
             val_ratio=0.10,
-            gradient_accumulation_steps=2,
+            gradient_accumulation_steps=4,
             lora_r=32,
             lora_alpha=64,
             lora_dropout=0.05,

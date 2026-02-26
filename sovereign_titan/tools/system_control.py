@@ -193,6 +193,25 @@ class SystemControlTool(BaseTool):
                     action = action_m.group(1).strip()
 
         action = action.lower().strip()
+
+        # Normalize common model-generated aliases
+        _ACTION_ALIASES = {
+            "start_process": "start_program",
+            "launch": "start_program",
+            "launch_program": "start_program",
+            "open": "start_program",
+            "open_program": "start_program",
+            "run": "start_program",
+            "run_program": "start_program",
+            "stop_process": "kill_process",
+            "end_process": "kill_process",
+            "terminate": "kill_process",
+            "kill": "kill_process",
+            "reboot": "restart_computer",
+            "hibernate": "sleep",
+        }
+        action = _ACTION_ALIASES.get(action, action)
+
         extra = self._parse_params(params)
 
         try:

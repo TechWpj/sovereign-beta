@@ -151,13 +151,24 @@ class ScreenInteractTool(BaseTool):
                 return ToolResult(False, None, analysis.get("error", "Screen analysis failed"))
 
             screen_size = analysis.get("screen_size", (0, 0))
-            vision_result = analysis.get("analysis", {})
+            vision_result = analysis.get("analysis")
 
-            # Extract the text description from the vision result
-            if isinstance(vision_result, dict):
-                description = vision_result.get("analysis", vision_result.get("description", str(vision_result)))
-            else:
-                description = str(vision_result)
+            description = ""
+            if vision_result:
+                # Extract the text description from the vision result
+                if isinstance(vision_result, dict):
+                    description = vision_result.get(
+                        "analysis",
+                        vision_result.get("description", str(vision_result)),
+                    )
+                else:
+                    description = str(vision_result)
+
+            # Fallback: when no vision engine or simulation mode
+            if (not description
+                    or description in ("{}", "None", "{}")
+                    or "SIMULATION" in description.upper()):
+                description = self._look_fallback(screen_size)
 
             output = (
                 f"Screen ({screen_size[0]}x{screen_size[1]}):\n{description}"
@@ -165,6 +176,49 @@ class ScreenInteractTool(BaseTool):
             return ToolResult(True, output)
         except Exception as exc:
             return ToolResult(False, None, f"Look failed: {exc}")
+
+    @staticmethod
+    def _look_fallback(screen_size: tuple) -> str:
+        """Build a screen description from window titles when vision is unavailable."""
+        import subprocess
+        parts = []
+        try:
+            ps = subprocess.run(
+                ["powershell", "-NoProfile", "-Command",
+                 "Get-Process | Where-Object {$_.MainWindowTitle -ne ''} "
+                 "| Select-Object ProcessName, MainWindowTitle "
+                 "| Format-Table -AutoSize -HideTableHeaders"],
+                capture_output=True, text=True, timeout=5,
+            )
+            lines = [ln.strip() for ln in ps.stdout.strip().splitlines() if ln.strip()]
+            if lines:
+                parts.append("Visible windows:")
+                for ln in lines[:15]:
+                    parts.append(f"  - {ln}")
+        except Exception:
+            pass
+
+        # Get foreground window
+        try:
+            fg = subprocess.run(
+                ["powershell", "-NoProfile", "-Command",
+                 "[void][System.Reflection.Assembly]::LoadWithPartialName('System.Windows.Forms');"
+                 "$p = [System.Diagnostics.Process]::GetProcessById("
+                 "(Add-Type -MemberDefinition '"
+                 "[DllImport(\"user32.dll\")] public static extern IntPtr GetForegroundWindow();' "
+                 "-Name WinAPI -PassThru)::GetForegroundWindow().ToInt32()); "
+                 "if($p){$p.MainWindowTitle}"],
+                capture_output=True, text=True, timeout=5,
+            )
+            title = fg.stdout.strip()
+            if title:
+                parts.insert(0, f"Active window: {title}")
+        except Exception:
+            pass
+
+        if not parts:
+            parts.append("Desktop is visible. No windows with titles detected.")
+        return "\n".join(parts)
 
     def _do_click(self, x: int, y: int) -> ToolResult:
         """Click at the given screen coordinates."""

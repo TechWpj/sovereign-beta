@@ -89,7 +89,7 @@ class SystemMapTool(BaseTool):
                         lines.append(f"  - {name}" + (f" v{ver}" if ver else ""))
                     return ToolResult(True, "\n".join(lines))
                 if query_type == "processes" and isinstance(result, dict):
-                    procs = result.get("processes", [])
+                    procs = result.get("top_processes", result.get("processes", []))
                     lines = [f"Running processes ({len(procs)}):"]
                     for p in procs[:30]:
                         lines.append(

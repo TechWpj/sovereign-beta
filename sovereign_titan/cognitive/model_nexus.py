@@ -110,14 +110,15 @@ class LlamaCppBackend(InferenceBackend):
             return None
 
     def generate(self, prompt: str, max_tokens: int, temperature: float,
-                 top_p: float, stop: Optional[List[str]]) -> Dict[str, Any]:
+                 top_p: float, stop: Optional[List[str]],
+                 repeat_penalty: float = 1.2) -> Dict[str, Any]:
         output = self._llm(
             prompt,
             max_tokens=max_tokens,
             temperature=temperature,
             top_p=top_p,
             stop=stop or [],
-            repeat_penalty=1.2,
+            repeat_penalty=repeat_penalty,
         )
         text = output["choices"][0]["text"]
         tokens = output["usage"]["completion_tokens"]

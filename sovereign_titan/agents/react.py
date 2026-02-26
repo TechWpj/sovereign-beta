@@ -407,6 +407,81 @@ RULES:
             except Exception as exc:
                 self.logger.debug("Self-improvement feedback failed: %s", exc)
 
+    def _build_success_nudge(self, tool_name: str, tool_input: dict,
+                             result) -> Optional[str]:
+        """Build a nudge message after a successful tool call.
+
+        Helps small models know to ANSWER instead of looping.
+        Returns None if no nudge is needed.
+        """
+        if tool_name == "system_control" and tool_input.get("action") == "start_program":
+            target = tool_input.get("target", "the program")
+            return (
+                f"The program launched successfully. "
+                f"Now respond with ANSWER: confirming you opened {target}."
+            )
+        if tool_name == "window_control" and tool_input.get("action") == "list":
+            # Extract actual window titles from result to anchor the model
+            titles_hint = ""
+            try:
+                data = result.output if hasattr(result, "output") else result
+                if isinstance(data, dict) and "windows" in data:
+                    names = [w.get("title", w.get("name", "?"))
+                             for w in data["windows"][:15]]
+                    titles_hint = (
+                        f" The windows are: {', '.join(names)}."
+                    )
+                elif isinstance(data, list):
+                    names = [
+                        (w.get("title", w.get("name", "?"))
+                         if isinstance(w, dict) else str(w))
+                        for w in data[:15]
+                    ]
+                    titles_hint = (
+                        f" The windows are: {', '.join(names)}."
+                    )
+            except Exception:
+                pass
+            return (
+                "You now have the list of open windows."
+                f"{titles_hint} "
+                "Respond with ANSWER: listing ONLY the actual window titles "
+                "shown above. Do NOT invent descriptions or guess what the "
+                "user was doing — just list the window names."
+            )
+        if tool_name == "clock":
+            return (
+                "You now have the current time. "
+                "Respond with ANSWER: telling the user the time and date."
+            )
+        if tool_name == "audio_control":
+            return (
+                "Audio action completed. "
+                "Respond with ANSWER: confirming what you did."
+            )
+        if tool_name == "screen_interact" and tool_input.get("action") == "look":
+            return (
+                "You now have a description of what's on screen. "
+                "Respond with ANSWER: describing what you see using "
+                "ONLY what was reported above."
+            )
+        if tool_name == "shell":
+            return (
+                "The shell command has completed. "
+                "Respond with ANSWER: reporting the result to the user."
+            )
+        if tool_name == "web_search":
+            return (
+                "You have the search results. "
+                "Respond with ANSWER: summarizing the relevant findings."
+            )
+        if tool_name == "clipboard":
+            return (
+                "Clipboard operation completed. "
+                "Respond with ANSWER: confirming the action."
+            )
+        return None
+
     def _build_failure_hint(self, action_type: str, tool_name: str,
                             tried_tools: List[str], error: str) -> str:
         """Build an informative failure message with alternative suggestions."""
@@ -535,6 +610,47 @@ RULES:
         re.IGNORECASE,
     )
 
+    _SCREEN_QUERY_RE = re.compile(
+        r'\b(what.s on.*(screen|display|monitor)|'
+        r'(describe|show).*(screen|display|desktop)|'
+        r'what.*see on.*screen|'
+        r'what.*(is|are) on my screen)\b',
+        re.IGNORECASE,
+    )
+
+    _APP_INSTALLED_RE = re.compile(
+        r'\b(what apps?.*(installed|have)|'
+        r'(list|show).*(installed|available).*(app|program|software)|'
+        r'what.*(program|software)s?.*(installed|have|on my)|'
+        r'installed.*(app|program|software)s?)\b',
+        re.IGNORECASE,
+    )
+
+    def _pre_call_app_discovery(self) -> Optional[str]:
+        """Return installed apps summary from app discovery."""
+        if not self.app_discovery:
+            return None
+        try:
+            summary = self.app_discovery.get_app_summary(max_apps=50)
+            if summary:
+                return summary
+        except Exception:
+            pass
+        return None
+
+    def _pre_call_screen(self) -> Optional[str]:
+        """Call screen_interact(look) and return screen description."""
+        screen_tool = self.tools.get("screen_interact")
+        if not screen_tool:
+            return None
+        try:
+            result = screen_tool.execute(action="look")
+            if result.success and result.output:
+                return str(result.output)
+        except Exception:
+            pass
+        return None
+
     def _pre_call_clock(self) -> Optional[str]:
         """Call the clock tool and return a context string with current time."""
         clock_tool = self.tools.get("clock")
@@ -545,11 +661,10 @@ RULES:
             if result.success and isinstance(result.output, dict):
                 d = result.output
                 return (
-                    f"SYSTEM FACT — Current time: {d.get('time', '?')}, "
+                    f"Current time: {d.get('time', '?')}, "
                     f"Date: {d.get('date', '?')}, "
                     f"Timezone: {d.get('timezone', '?')}, "
-                    f"UTC: {d.get('utc', '?')}. "
-                    f"Use this data to answer — do NOT guess."
+                    f"UTC: {d.get('utc', '?')}."
                 )
         except Exception:
             pass
@@ -567,11 +682,43 @@ RULES:
                 if len(text) > 1500:
                     text = text[:1500] + "..."
                 return (
-                    f"SYSTEM FACT — Current running processes:\n{text}\n"
-                    f"Use this data to answer — do NOT guess."
+                    f"Running processes:\n{text}"
                 )
         except Exception:
             pass
+        return None
+
+    def _try_fast_answer(self, task: str) -> Optional[str]:
+        """Bypass the ReAct loop for simple factual queries.
+
+        Small models ignore pre-injected context and call tools anyway,
+        wasting iterations.  For queries with deterministic answers we
+        call the tool directly and return a formatted answer.
+        """
+        # Time queries
+        if self._TIME_QUERY_RE.search(task):
+            ctx = self._pre_call_clock()
+            if ctx:
+                return ctx
+
+        # Screen description queries
+        if self._SCREEN_QUERY_RE.search(task):
+            ctx = self._pre_call_screen()
+            if ctx:
+                return ctx
+
+        # Process / memory queries
+        if self._PROCESS_QUERY_RE.search(task):
+            ctx = self._pre_call_processes()
+            if ctx:
+                return ctx
+
+        # Installed apps queries
+        if self._APP_INSTALLED_RE.search(task):
+            ctx = self._pre_call_app_discovery()
+            if ctx:
+                return ctx
+
         return None
 
     def run(self, task: str, context: Optional[str] = None) -> Dict[str, Any]:
@@ -585,24 +732,23 @@ RULES:
         Returns:
             Dictionary with 'answer', 'reasoning_trace', and 'tools_used'
         """
+        # Fast path: deterministic answers without model involvement
+        fast = self._try_fast_answer(task)
+        if fast:
+            self.logger.info("Fast-path answer for: %s", task[:60])
+            return {
+                "answer": fast,
+                "reasoning_trace": [],
+                "tools_used": [],
+                "iterations": 0,
+            }
+
         system_prompt = self._build_system_prompt(query=task)
         action_type = self._classify_task(task)
 
         messages = []
         if context:
             messages.append(f"Context: {context}\n")
-
-        # Pre-inject factual data for queries the model tends to hallucinate
-        if self._TIME_QUERY_RE.search(task):
-            clock_ctx = self._pre_call_clock()
-            if clock_ctx:
-                messages.append(clock_ctx)
-                self.logger.info("Pre-injected clock data for time query")
-        if self._PROCESS_QUERY_RE.search(task):
-            proc_ctx = self._pre_call_processes()
-            if proc_ctx:
-                messages.append(proc_ctx)
-                self.logger.info("Pre-injected process data for process query")
 
         messages.append(f"Task: {task}")
 
@@ -776,20 +922,58 @@ RULES:
                     enhanced_obs = self._truncate_observation(enhanced_obs)
                     messages.append(f"OBSERVATION: {enhanced_obs}")
 
-                    # For simple launch tasks, nudge the model to confirm
-                    if (tool_name == "system_control"
-                            and tool_input.get("action") == "start_program"
-                            and result.success):
-                        target_name = tool_input.get("target", "the program")
-                        messages.append(
-                            f"The program launched successfully. "
-                            f"Now respond with ANSWER: confirming "
-                            f"you opened {target_name}."
-                        )
+                    # Nudge model to ANSWER after successful one-shot tools
+                    nudge = self._build_success_nudge(
+                        tool_name, tool_input, result,
+                    )
+                    if nudge:
+                        messages.append(nudge)
 
                 reasoning_trace[-1]['observation'] = str(result)
 
             else:
+                # Check if the model hallucinated an OBSERVATION (starts with
+                # "OBSERVATION:") — extract useful text and treat as answer
+                obs_match = re.match(
+                    r'^OBSERVATION:\s*(.+)', response, re.IGNORECASE | re.DOTALL,
+                )
+                if obs_match and iteration > 0:
+                    # Model parroted/extended the observation — extract as answer
+                    self.logger.warning(
+                        "Model hallucinated OBSERVATION; extracting as answer."
+                    )
+                    answer_text = obs_match.group(1).strip()
+                    # Remove any nested THOUGHT/ACTION fragments
+                    answer_text = re.split(
+                        r'\n(?:THOUGHT|ACTION|ACTION_INPUT):', answer_text,
+                    )[0].strip()
+                    if answer_text:
+                        return {
+                            "answer": self._sanitize_answer(answer_text),
+                            "reasoning_trace": reasoning_trace,
+                            "tools_used": tools_used,
+                            "iterations": iteration + 1,
+                        }
+
+                # After a successful tool call (iteration > 0), if the model
+                # produces a natural-language response without ANSWER: prefix,
+                # treat it as the answer rather than nudging for format.
+                if iteration > 0 and tools_used:
+                    clean = self._sanitize_answer(response)
+                    # Heuristic: response is long enough, starts with a letter,
+                    # and doesn't look like garbled tokens.
+                    if len(clean) >= 10 and clean[0].isalpha():
+                        self.logger.info(
+                            "Treating unprefixed response as answer after "
+                            "successful tool call."
+                        )
+                        return {
+                            "answer": clean,
+                            "reasoning_trace": reasoning_trace,
+                            "tools_used": tools_used,
+                            "iterations": iteration + 1,
+                        }
+
                 format_failures += 1
                 if format_failures >= 2:
                     self.logger.info(
@@ -838,24 +1022,19 @@ RULES:
             {"type": "tool_result", "tool": "...", "output": "...", "success": bool}
             {"type": "answer", "content": "..."}
         """
+        # Fast path: deterministic answers without model involvement
+        fast = self._try_fast_answer(task)
+        if fast:
+            self.logger.info("Fast-path answer (streaming) for: %s", task[:60])
+            yield {"type": "answer", "content": fast}
+            return
+
         system_prompt = self._build_system_prompt(override=system_prompt_override, query=task)
         action_type = self._classify_task(task)
 
         messages: List[str] = []
         if context:
             messages.append(f"Context: {context}\n")
-
-        # Pre-inject factual data for queries the model tends to hallucinate
-        if self._TIME_QUERY_RE.search(task):
-            clock_ctx = self._pre_call_clock()
-            if clock_ctx:
-                messages.append(clock_ctx)
-                self.logger.info("Pre-injected clock data for time query (streaming)")
-        if self._PROCESS_QUERY_RE.search(task):
-            proc_ctx = self._pre_call_processes()
-            if proc_ctx:
-                messages.append(proc_ctx)
-                self.logger.info("Pre-injected process data for process query (streaming)")
 
         messages.append(f"Task: {task}")
 
@@ -1029,17 +1208,44 @@ RULES:
                     enhanced_obs = self._truncate_observation(enhanced_obs)
                     messages.append(f"OBSERVATION: {enhanced_obs}")
 
-                    if (tool_name == "system_control"
-                            and tool_input.get("action") == "start_program"
-                            and result.success):
-                        target_name = tool_input.get("target", "the program")
-                        messages.append(
-                            f"The program launched successfully. "
-                            f"Now respond with ANSWER: confirming "
-                            f"you opened {target_name}."
-                        )
+                    # (screen_interact short-circuit removed — nudge only)
+
+                    # Nudge model to ANSWER after successful one-shot tools
+                    nudge = self._build_success_nudge(
+                        tool_name, tool_input, result,
+                    )
+                    if nudge:
+                        messages.append(nudge)
 
             else:
+                # Check if the model hallucinated an OBSERVATION
+                obs_match = re.match(
+                    r'^OBSERVATION:\s*(.+)', response, re.IGNORECASE | re.DOTALL,
+                )
+                if obs_match and iteration > 0:
+                    self.logger.warning(
+                        "Model hallucinated OBSERVATION; extracting as answer."
+                    )
+                    answer_text = obs_match.group(1).strip()
+                    answer_text = re.split(
+                        r'\n(?:THOUGHT|ACTION|ACTION_INPUT):', answer_text,
+                    )[0].strip()
+                    if answer_text:
+                        yield {"type": "answer", "content": self._sanitize_answer(answer_text)}
+                        return
+
+                # After successful tool call, treat unprefixed natural language
+                # as the answer
+                if iteration > 0 and tried_tools:
+                    clean = self._sanitize_answer(response)
+                    if len(clean) >= 10 and clean[0].isalpha():
+                        self.logger.info(
+                            "Treating unprefixed response as answer after "
+                            "successful tool call (streaming)."
+                        )
+                        yield {"type": "answer", "content": clean}
+                        return
+
                 format_failures += 1
                 if format_failures >= 2:
                     self.logger.info(
@@ -1601,13 +1807,15 @@ RULES:
         }
         first_word = cmd.split()[0].lower().strip('"\'') if cmd.strip() else ""
         bare = first_word.rsplit(".exe", 1)[0]
-        if bare in _launchers or ReActAgent._SHELL_TO_SYSCTL_RE.match(cmd):
+        if bare in _launchers:
             return "system_control", {"action": "start_program", "target": cmd}
 
-        # Pattern 2: "start <program>" PowerShell-style
-        if cmd.lower().startswith("start "):
-            target = cmd[6:].strip()
-            return "system_control", {"action": "start_program", "target": target}
+        # Pattern 2: "start/launch/open/run <program>" shell-style
+        shell_launch_match = ReActAgent._SHELL_TO_SYSCTL_RE.match(cmd)
+        if shell_launch_match:
+            target = cmd[shell_launch_match.end():].strip()
+            if target:
+                return "system_control", {"action": "start_program", "target": target}
 
         # Pattern 3: taskkill / kill commands
         if cmd.lower().startswith(("taskkill", "kill ")):

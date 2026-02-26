@@ -231,6 +231,22 @@ class AppDiscovery:
             self.scan()
         return [{"name": name, "path": path} for name, path in sorted(self._cache.items())]
 
+    # Well-known user-facing apps to prioritize in the summary
+    _PRIORITY_APPS = {
+        "chrome", "firefox", "microsoft edge", "brave", "opera",
+        "discord", "slack", "spotify", "steam", "epic games launcher",
+        "notepad", "notepad++", "word", "excel", "powerpoint",
+        "visual studio code", "code", "sublime text",
+        "obs studio", "obs64", "vlc", "7-zip", "winrar",
+        "git", "python", "node", "docker", "powershell",
+        "file explorer", "task manager", "calculator",
+        "paint", "snipping tool", "terminal",
+        "zoom", "teams", "outlook", "onenote",
+        "adobe acrobat", "photoshop", "illustrator",
+        "blender", "gimp", "audacity", "handbrake",
+        "rsi launcher", "star citizen",
+    }
+
     def get_app_summary(self, max_apps: int = 40) -> str:
         """Return a short summary string of installed apps for the system prompt."""
         if time.time() - self._last_scan > self._cache_ttl:
@@ -239,12 +255,35 @@ class AppDiscovery:
         if not self._cache:
             return ""
 
-        # Sort by name, take top N
-        names = sorted(self._cache.keys())[:max_apps]
-        app_list = ", ".join(names)
+        # Filter: prioritize known user-facing apps, skip internal tools
+        priority = []
+        others = []
+        for name in sorted(self._cache.keys()):
+            lower = name.lower()
+            # Skip names that are clearly internal tools
+            if (len(name) <= 2
+                    or lower.startswith("aacsetup")
+                    or lower.startswith("accelerate")
+                    or "_" in name and not any(
+                        k in lower for k in ("studio", "code", "launcher")
+                    )):
+                continue
+            if lower in self._PRIORITY_APPS:
+                priority.append(name)
+            else:
+                # Only include names with spaces or capitals (human-readable)
+                if " " in name or name[0].isupper():
+                    others.append(name)
+
+        # Combine: priority first, then fill with others
+        selected = priority[:max_apps]
+        remaining = max_apps - len(selected)
+        if remaining > 0:
+            selected.extend(others[:remaining])
+
+        app_list = ", ".join(selected)
         total = len(self._cache)
-        suffix = f" (and {total - max_apps} more)" if total > max_apps else ""
-        return f"\nInstalled apps ({total} discovered): {app_list}{suffix}\n"
+        return f"Installed apps ({total} total): {app_list}"
 
     # ------------------------------------------------------------------
     # Discovery sources
