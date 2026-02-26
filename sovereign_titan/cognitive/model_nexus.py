@@ -286,6 +286,9 @@ class ModelNexus:
         self.context_buffer: Deque[Dict[str, str]] = deque(maxlen=100)
         self.max_context = settings.TITAN_CONTEXT_LENGTH
 
+        # Inference cache (wired in entry.py or set manually)
+        self._cache = None  # InferenceCache instance
+
         # Statistics
         self._stats = {
             "total_generations": 0,
@@ -357,7 +360,19 @@ class ModelNexus:
                  max_tokens: int = 2048, system: Optional[str] = None,
                  top_p: float = 0.9, stop_sequences: Optional[List[str]] = None) -> str:
         """Generate text. Returns generated string."""
+        # Check cache first
+        if self._cache and self._cache.should_cache(system):
+            cached = self._cache.get(prompt, system, temperature, max_tokens)
+            if cached is not None:
+                return cached.get("text", "")
+
         result = self._generate_internal(prompt, system, max_tokens, temperature, top_p, stop_sequences)
+
+        # Store in cache
+        if self._cache and self._cache.should_cache(system):
+            ttl = self._cache.get_ttl()
+            self._cache.put(prompt, system, temperature, max_tokens, result, ttl)
+
         return result.get("text", "")
 
     def _generate_internal(self,

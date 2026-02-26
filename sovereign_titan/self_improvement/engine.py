@@ -300,6 +300,101 @@ Output only the improved response."""
             "output_path": output_path
         }
 
+    # ------------------------------------------------------------------
+    # Closed-loop inference integration
+    # ------------------------------------------------------------------
+
+    def get_response_guidance(self, query: str) -> Optional[str]:
+        """Fast pattern lookup for response guidance during inference.
+
+        Searches learned patterns for matching triggers. Returns a guidance
+        string if a high-confidence match is found, None otherwise.
+        No model call — pure pattern matching for zero latency.
+        """
+        if not self.patterns:
+            return None
+
+        query_lower = query.lower()
+        matches = []
+
+        for pattern in self.patterns.values():
+            if pattern.confidence < 0.7:
+                continue
+            if pattern.trigger.lower() in query_lower:
+                matches.append(pattern)
+                pattern.usage_count += 1
+
+        if not matches:
+            return None
+
+        # Return the highest-confidence match
+        best = max(matches, key=lambda p: p.confidence)
+        return best.preferred_response
+
+    def record_outcome(self, query: str, response: str,
+                       success: bool, task_type: str = "") -> None:
+        """Record an inference outcome for the self-improvement loop.
+
+        Called after each agent response. Tracks outcomes and accumulates
+        data for pattern extraction and fine-tuning triggers.
+        """
+        rating = 1.0 if success else 0.3
+        self.add_feedback(
+            query=query[:500],
+            response=response[:500],
+            rating=rating,
+            feedback_text=f"auto:{task_type}:{'success' if success else 'failure'}",
+        )
+
+    def should_retrain(self, threshold: int = 50) -> bool:
+        """Check if enough patterns have accumulated to justify retraining.
+
+        Returns True when the number of learned patterns exceeds the threshold.
+        """
+        return len(self.patterns) >= threshold
+
+    def trigger_retrain(self, bg_manager=None) -> Optional[str]:
+        """Export training data and optionally submit a retrain background task.
+
+        Args:
+            bg_manager: Optional BackgroundTaskManager to submit async retrain.
+
+        Returns:
+            Path to the exported training data, or None on failure.
+        """
+        import os
+        import time as _time
+
+        output_dir = settings.TITAN_TRAINING_DATA_DIR
+        os.makedirs(output_dir, exist_ok=True)
+        output_path = os.path.join(
+            output_dir,
+            f"self_improve_{int(_time.time())}.jsonl",
+        )
+
+        try:
+            result = self.export_training_data(output_path, min_rating=0.7)
+            if result.get("examples_exported", 0) == 0:
+                return None
+
+            self.logger.info(
+                "Exported %d training examples to %s",
+                result["examples_exported"], output_path,
+            )
+
+            # Submit background retrain task if manager available
+            if bg_manager:
+                bg_manager.submit(
+                    f"Fine-tune models with {result['examples_exported']} "
+                    f"self-improvement examples from {output_path}"
+                )
+
+            return output_path
+
+        except Exception as exc:
+            self.logger.error("Training data export failed: %s", exc)
+            return None
+
     def get_improvement_summary(self) -> str:
         """Summarize recent learned patterns for consciousness reflection."""
         if not self.patterns:

@@ -223,6 +223,40 @@ def create_enhanced_titan(config: Optional[Dict] = None):
     if hasattr(titan, 'react_agent') and titan.react_agent:
         titan.react_agent._bg_manager = titan.bg_manager
 
+    # Wire InferenceCache into model nexus
+    try:
+        from sovereign_titan.cognitive.inference_cache import InferenceCache
+        if titan.cognitive_core and hasattr(titan.cognitive_core, 'model_nexus'):
+            titan.cognitive_core.model_nexus._cache = InferenceCache()
+    except Exception as exc:
+        import logging
+        logging.getLogger("entry").debug("InferenceCache init failed: %s", exc)
+
+    # Wire ConversationSession into react_agent (multi-turn memory pipeline)
+    try:
+        from sovereign_titan.memory.session import ConversationSession
+        if hasattr(titan, 'react_agent') and titan.react_agent:
+            titan.react_agent._session = ConversationSession(
+                conversation_memory=titan.conversation_memory,
+                vector_store=titan.vector_store,
+            )
+    except Exception as exc:
+        import logging
+        logging.getLogger("entry").debug("ConversationSession init failed: %s", exc)
+
+    # Wire PromptCompiler into react_agent (adaptive token budgeting)
+    try:
+        from sovereign_titan.agents.prompt_compiler import PromptCompiler
+        if hasattr(titan, 'react_agent') and titan.react_agent:
+            ctx_len = settings.TITAN_CONTEXT_LENGTH
+            titan.react_agent._prompt_compiler = PromptCompiler(
+                max_context=ctx_len,
+                reserve=settings.TITAN_PROMPT_BUDGET_RESERVE,
+            )
+    except Exception as exc:
+        import logging
+        logging.getLogger("entry").debug("PromptCompiler init failed: %s", exc)
+
     # Wire PromptRegistry into react_agent (Improvement 6)
     try:
         from sovereign_titan.prompts.registry import PromptRegistry

@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, TYPE_CHECKING
 
 from sovereign_titan import settings
-from sovereign_titan.cognitive.model_lock import model_lock
+from sovereign_titan.cognitive.gpu_scheduler import gpu_scheduler, P1_NORMAL
 
 if TYPE_CHECKING:
     from sovereign_titan.models.nexus import ModelNexus
@@ -238,8 +238,8 @@ class BackgroundTaskManager:
             async def _run_agent():
                 answer_text = ""
                 while True:
-                    # Acquire model_lock for each generator step (each LLM call)
-                    async with model_lock:
+                    # Acquire GPU at P1 (normal) priority for background tasks
+                    async with gpu_scheduler.acquire(P1_NORMAL):
                         step = await loop.run_in_executor(None, _next, gen)
 
                     if step is None:

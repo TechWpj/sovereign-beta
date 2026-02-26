@@ -200,6 +200,8 @@ COMMUNICATION RULES:
         self._verbosity_override: Optional[str] = None
         self._prompt_registry = None  # Wired in entry.py
         self.distiller = None  # Wired in entry.py
+        self._session = None  # ConversationSession — wired in entry.py
+        self._prompt_compiler = None  # PromptCompiler — wired in entry.py
 
         # Detect model role from FleetProxy for role-specific prompts
         self._model_role: Optional[str] = getattr(model_nexus, '_role', None)
@@ -326,29 +328,72 @@ COMMUNICATION RULES:
         else:
             template = self.REACT_SYSTEM_PROMPT
 
+        tools_desc = self.tools.get_tools_description()
+        time_ctx = self._build_time_context()
+        tool_hints = self._build_tool_history_hints()
+        cognitive_ctx = self._build_cognitive_context(query)
+        app_summary = self._build_app_summary()
+
         base = template.format(
-            tools_description=self.tools.get_tools_description(),
-            time_context=self._build_time_context(),
-            tool_history_hints=self._build_tool_history_hints(),
-            cognitive_context=self._build_cognitive_context(query),
-            app_summary=self._build_app_summary(),
+            tools_description=tools_desc,
+            time_context=time_ctx,
+            tool_history_hints=tool_hints,
+            cognitive_context=cognitive_ctx,
+            app_summary=app_summary,
         )
 
-        # Append verbosity rules
+        # Gather optional sections
         verbosity = self._build_verbosity_rules()
-        if verbosity:
-            base += verbosity
-
-        # Append task-specific guidance from prompt registry
+        task_guidance = ""
         if hasattr(self, '_prompt_registry') and self._prompt_registry and query:
             try:
                 from sovereign_titan.routing.classifier import TaskClassifier
                 category = TaskClassifier.classify(query)
                 guidance = self._prompt_registry.get_prompt(category)
                 if guidance:
-                    base += f"\n\nTASK-SPECIFIC GUIDANCE:\n{guidance}"
+                    task_guidance = f"TASK-SPECIFIC GUIDANCE:\n{guidance}"
             except Exception as exc:
                 self.logger.debug("Prompt registry lookup failed: %s", exc)
+
+        # Inject learned behavior from self-improvement
+        si_guidance = ""
+        if self.self_improvement and query:
+            try:
+                guidance = self.self_improvement.get_response_guidance(query)
+                if guidance:
+                    si_guidance = f"LEARNED BEHAVIOR:\n{guidance}"
+            except Exception as exc:
+                self.logger.debug("Self-improvement guidance failed: %s", exc)
+
+        # If PromptCompiler is available, use it for token budgeting
+        if self._prompt_compiler:
+            try:
+                # Combine task guidance with learned behavior
+                combined_guidance = task_guidance
+                if si_guidance:
+                    combined_guidance = (
+                        (task_guidance + "\n\n" + si_guidance)
+                        if task_guidance else si_guidance
+                    )
+                sections = self._prompt_compiler.build_sections(
+                    identity_and_format=base,
+                    task_guidance=combined_guidance,
+                    verbosity_rules=verbosity,
+                )
+                compiled = self._prompt_compiler.compile(sections)
+                if override:
+                    return override + "\n\n" + compiled
+                return compiled
+            except Exception as exc:
+                self.logger.debug("PromptCompiler failed, falling back: %s", exc)
+
+        # Fallback: direct concatenation (pre-compiler behavior)
+        if verbosity:
+            base += verbosity
+        if task_guidance:
+            base += f"\n\n{task_guidance}"
+        if si_guidance:
+            base += f"\n\n{si_guidance}"
 
         if override:
             return override + "\n\n" + base
@@ -985,6 +1030,16 @@ COMMUNICATION RULES:
             "went wrong honestly and suggest an alternative."
         )
 
+    def _record_session_turn(self, task: str, answer: str) -> None:
+        """Record a user→assistant turn in the conversation session."""
+        if not self._session:
+            return
+        try:
+            self._session.record_turn("user", task)
+            self._session.record_turn("assistant", answer)
+        except Exception:
+            pass
+
     # ------------------------------------------------------------------
     # Main run loop (non-streaming)
     # ------------------------------------------------------------------
@@ -1303,18 +1358,21 @@ COMMUNICATION RULES:
         fast_launch = self._try_fast_launch(task)
         if fast_launch:
             self.logger.info("Fast-path app launch for: %s", task[:60])
+            self._record_session_turn(task, fast_launch.get("answer", ""))
             return fast_launch
 
         # Fast path: execution path router (deterministic multi-step workflows)
         path_result = self._try_execution_path(task)
         if path_result:
             self.logger.info("Execution path for: %s", task[:60])
+            self._record_session_turn(task, path_result.get("answer", ""))
             return path_result
 
         # Clarification check: reject vague commands
         clarification = self._needs_clarification(task)
         if clarification:
             self.logger.info("Clarification needed for: %s", task[:60])
+            self._record_session_turn(task, clarification)
             return {
                 "answer": clarification,
                 "reasoning_trace": [],
@@ -1327,6 +1385,7 @@ COMMUNICATION RULES:
         fast = self._try_fast_answer(task)
         if fast:
             self.logger.info("Fast-path answer for: %s", task[:60])
+            self._record_session_turn(task, fast)
             return {
                 "answer": fast,
                 "reasoning_trace": [],
@@ -1338,6 +1397,16 @@ COMMUNICATION RULES:
         action_type = self._classify_task(task)
 
         messages = []
+
+        # Inject conversation history from session (multi-turn memory)
+        if self._session:
+            try:
+                conv_ctx = self._session.get_augmented_context(task)
+                if conv_ctx:
+                    messages.append(conv_ctx)
+            except Exception as exc:
+                self.logger.debug("Session context failed: %s", exc)
+
         if context:
             messages.append(f"Context: {context}\n")
 
@@ -1697,11 +1766,19 @@ COMMUNICATION RULES:
 
         # Max iterations reached — report all failures honestly
         tried_summary = ", ".join(tried_tools) if tried_tools else "none"
+        answer = (
+            f"I was unable to complete the task within the allowed iterations. "
+            f"Tools tried: {tried_summary}."
+        )
+        # Record turn in session
+        if self._session:
+            try:
+                self._session.record_turn("user", task)
+                self._session.record_turn("assistant", answer)
+            except Exception:
+                pass
         return {
-            "answer": (
-                f"I was unable to complete the task within the allowed iterations. "
-                f"Tools tried: {tried_summary}."
-            ),
+            "answer": answer,
             "reasoning_trace": reasoning_trace,
             "tools_used": tools_used,
             "iterations": self.max_iterations,
@@ -1779,6 +1856,16 @@ COMMUNICATION RULES:
         action_type = self._classify_task(task)
 
         messages: List[str] = []
+
+        # Inject conversation history from session (multi-turn memory)
+        if self._session:
+            try:
+                conv_ctx = self._session.get_augmented_context(task)
+                if conv_ctx:
+                    messages.append(conv_ctx)
+            except Exception as exc:
+                self.logger.debug("Session context failed (streaming): %s", exc)
+
         if context:
             messages.append(f"Context: {context}\n")
 

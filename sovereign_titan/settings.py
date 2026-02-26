@@ -204,6 +204,18 @@ TITAN_SELF_IMPROVE_LEARN_THRESHOLD: int = int(os.environ.get("TITAN_SELF_IMPROVE
 TITAN_VERBOSITY_MODE: str = os.environ.get("TITAN_VERBOSITY_MODE", "assistant")
 """Verbosity mode: terminal | assistant | debug. Controls response style."""
 
+TITAN_PROMPT_BUDGET_RESERVE: int = int(os.environ.get("TITAN_PROMPT_BUDGET_RESERVE", "4096"))
+"""Tokens reserved for user prompt + model output in the prompt compiler budget."""
+
+# ---------------------------------------------------------------------------
+# Rate Limiting
+# ---------------------------------------------------------------------------
+TITAN_RATE_LIMIT_PER_IP: int = int(os.environ.get("TITAN_RATE_LIMIT_PER_IP", "60"))
+"""Maximum requests per minute per IP address."""
+
+TITAN_RATE_LIMIT_PER_KEY: int = int(os.environ.get("TITAN_RATE_LIMIT_PER_KEY", "120"))
+"""Maximum requests per minute per API key."""
+
 TITAN_TRAINING_DATA_DIR: str = os.environ.get("TITAN_TRAINING_DATA_DIR", "./training_data")
 """Directory for generated training data (JSONL files)."""
 

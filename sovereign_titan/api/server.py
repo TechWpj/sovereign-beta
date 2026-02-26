@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 from sovereign_titan import settings
 from sovereign_titan.cognitive.model_lock import model_lock
+from sovereign_titan.cognitive.gpu_scheduler import gpu_scheduler, P0_CRITICAL
 
 # FastAPI (optional)
 try:
@@ -161,6 +162,42 @@ def _build_server_hud() -> str:
     return ""
 
 
+class _TokenBucket:
+    """Simple in-memory token bucket for rate limiting."""
+
+    def __init__(self, rate: int, per: float = 60.0):
+        self.rate = rate            # tokens per period
+        self.per = per              # period in seconds
+        self._buckets: Dict[str, list] = {}  # key -> [tokens, last_refill]
+
+    def allow(self, key: str) -> bool:
+        """Return True if the request is allowed, False if rate-limited."""
+        now = time.time()
+        if key not in self._buckets:
+            self._buckets[key] = [self.rate - 1, now]
+            return True
+
+        tokens, last_refill = self._buckets[key]
+        elapsed = now - last_refill
+        # Refill tokens based on elapsed time
+        tokens = min(self.rate, tokens + elapsed * (self.rate / self.per))
+        self._buckets[key] = [tokens, now]
+
+        if tokens >= 1:
+            self._buckets[key][0] = tokens - 1
+            return True
+        return False
+
+    def retry_after(self, key: str) -> float:
+        """Seconds until a new token is available."""
+        if key not in self._buckets:
+            return 0.0
+        tokens, last_refill = self._buckets[key]
+        if tokens >= 1:
+            return 0.0
+        return self.per / self.rate
+
+
 class TitanAPIServer:
     """
     REST API Server for Sovereign Titan.
@@ -202,6 +239,10 @@ class TitanAPIServer:
             self.bg_manager.on_complete = self._on_task_complete
 
         self.app = self._create_app() if FASTAPI_AVAILABLE else None
+
+        # Rate limiters
+        self._ip_limiter = _TokenBucket(rate=settings.TITAN_RATE_LIMIT_PER_IP)
+        self._key_limiter = _TokenBucket(rate=settings.TITAN_RATE_LIMIT_PER_KEY)
 
         self._stats = {
             "requests": 0,
@@ -332,7 +373,7 @@ class TitanAPIServer:
             allow_headers=["Authorization", "Content-Type", "X-API-Key"],
         )
 
-        # --- Auth middleware (3b fix) ---
+        # --- Auth + Rate Limiting middleware ---
         @app.middleware("http")
         async def auth_middleware(request: Request, call_next):
             path = request.url.path
@@ -344,6 +385,27 @@ class TitanAPIServer:
                         status_code=401,
                         content={"detail": "Invalid or missing API key"},
                     )
+
+            # Rate limiting (skip for health and public paths)
+            if not is_public:
+                client_ip = request.client.host if request.client else "unknown"
+                api_key = self._extract_api_key(request) or client_ip
+
+                if not self._ip_limiter.allow(client_ip):
+                    retry = self._ip_limiter.retry_after(client_ip)
+                    return JSONResponse(
+                        status_code=429,
+                        content={"detail": "Rate limit exceeded"},
+                        headers={"Retry-After": str(int(retry + 1))},
+                    )
+                if api_key != client_ip and not self._key_limiter.allow(api_key):
+                    retry = self._key_limiter.retry_after(api_key)
+                    return JSONResponse(
+                        status_code=429,
+                        content={"detail": "Rate limit exceeded for API key"},
+                        headers={"Retry-After": str(int(retry + 1))},
+                    )
+
             response = await call_next(request)
             return response
 
@@ -600,7 +662,7 @@ class TitanAPIServer:
                         fleet_system = (fleet_system + "\n" + cognitive_ctx).strip()
                     if conv_ctx:
                         fleet_system = (fleet_system + "\n" + conv_ctx).strip()
-                    async with model_lock:
+                    async with gpu_scheduler.acquire(P0_CRITICAL):
                         response_text = await loop.run_in_executor(
                             None,
                             lambda: fleet.generate(
@@ -651,7 +713,7 @@ class TitanAPIServer:
                     agent_context = system_prompt or ""
                     if conv_ctx:
                         agent_context = (agent_context + "\n" + conv_ctx).strip()
-                    async with model_lock:
+                    async with gpu_scheduler.acquire(P0_CRITICAL):
                         result = await loop.run_in_executor(
                             None,
                             lambda: self.react_agent.run(last_user_msg, context=agent_context or None),
@@ -676,7 +738,7 @@ class TitanAPIServer:
                             effective_system = (effective_system + "\n" + cognitive_ctx).strip()
                         if conv_ctx:
                             effective_system = (effective_system + "\n" + conv_ctx).strip()
-                        async with model_lock:
+                        async with gpu_scheduler.acquire(P0_CRITICAL):
                             response_text = await loop.run_in_executor(
                                 None,
                                 lambda: model_nexus.generate(
@@ -687,7 +749,7 @@ class TitanAPIServer:
                                 ),
                             )
                     elif self.titan.cognitive_core:
-                        async with model_lock:
+                        async with gpu_scheduler.acquire(P0_CRITICAL):
                             result = await loop.run_in_executor(
                                 None,
                                 lambda: self.titan.process(last_user_msg),
@@ -1184,6 +1246,27 @@ class TitanAPIServer:
                 "stats": si.get_stats(),
             }
 
+        @app.post("/v1/self-improvement/feedback")
+        async def self_improvement_feedback(request: Request):
+            """Submit feedback for the self-improvement loop."""
+            si = getattr(self.titan, 'self_improve', None)
+            if not si:
+                raise HTTPException(status_code=503, detail="Self-improvement engine not available")
+            body = await request.json()
+            query = body.get("query", "")
+            response_text = body.get("response", "")
+            rating = float(body.get("rating", 0.5))
+            feedback_text = body.get("feedback", "")
+            if not query:
+                raise HTTPException(status_code=400, detail="'query' field is required")
+            entry = si.add_feedback(query, response_text, rating, feedback_text)
+            return {
+                "id": entry.id,
+                "rating": rating,
+                "patterns_learned": si.get_stats().get("patterns_learned", 0),
+                "should_retrain": si.should_retrain(),
+            }
+
         @app.get("/v1/autonomy/goals")
         async def autonomy_goals():
             """Get active and completed goals."""
@@ -1411,7 +1494,7 @@ class TitanAPIServer:
 
         try:
             while True:
-                async with model_lock:
+                async with gpu_scheduler.acquire(P0_CRITICAL):
                     step = await loop.run_in_executor(None, _next, gen)
                 if step is None:
                     break
@@ -1521,7 +1604,7 @@ class TitanAPIServer:
 
         try:
             while True:
-                async with model_lock:
+                async with gpu_scheduler.acquire(P0_CRITICAL):
                     step = await loop.run_in_executor(None, _next, gen)
                 if step is None:
                     break

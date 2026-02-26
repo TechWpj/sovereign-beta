@@ -32,7 +32,7 @@ from datetime import datetime
 from typing import Any, Callable, Deque, Dict, List, Optional, Tuple, TYPE_CHECKING
 
 from sovereign_titan import settings
-from sovereign_titan.cognitive.model_lock import model_lock
+from sovereign_titan.cognitive.gpu_scheduler import gpu_scheduler, P2_LOW
 
 if TYPE_CHECKING:
     from sovereign_titan.models.nexus import ModelNexus
@@ -603,7 +603,7 @@ class InnerMonologue:
                     break
 
                 # Skip if model is already busy
-                if model_lock.locked():
+                if gpu_scheduler.skip_if_busy():
                     logger.debug("Model busy, skipping consciousness cycle")
                     continue
 
@@ -977,7 +977,7 @@ class InnerMonologue:
             except Exception as exc:
                 logger.debug("Tool-augmented THINK failed, falling back: %s", exc)
 
-        async with model_lock:
+        async with gpu_scheduler.acquire(P2_LOW):
             thought_text: str = await loop.run_in_executor(
                 None,
                 lambda: self._model.generate(
@@ -1062,7 +1062,7 @@ class InnerMonologue:
         )
 
         try:
-            async with model_lock:
+            async with gpu_scheduler.acquire(P2_LOW):
                 raw: str = await loop.run_in_executor(
                     None,
                     lambda: self._model.generate(
@@ -1198,7 +1198,7 @@ class InnerMonologue:
         )
 
         try:
-            async with model_lock:
+            async with gpu_scheduler.acquire(P2_LOW):
                 raw: str = await loop.run_in_executor(
                     None,
                     lambda: self._model.generate(
@@ -1304,7 +1304,7 @@ class InnerMonologue:
         )
 
         try:
-            async with model_lock:
+            async with gpu_scheduler.acquire(P2_LOW):
                 reflection: str = await loop.run_in_executor(
                     None,
                     lambda: self._model.generate(
@@ -1437,7 +1437,7 @@ class InnerMonologue:
         )
 
         try:
-            async with model_lock:
+            async with gpu_scheduler.acquire(P2_LOW):
                 raw: str = await loop.run_in_executor(
                     None,
                     lambda: self._model.generate(
@@ -1566,7 +1566,7 @@ class InnerMonologue:
         )
 
         try:
-            async with model_lock:
+            async with gpu_scheduler.acquire(P2_LOW):
                 raw: str = await loop.run_in_executor(
                     None,
                     lambda: self._model.generate(
@@ -1667,7 +1667,7 @@ class InnerMonologue:
         )
 
         try:
-            async with model_lock:
+            async with gpu_scheduler.acquire(P2_LOW):
                 raw: str = await loop.run_in_executor(
                     None,
                     lambda: self._model.generate(
@@ -1845,7 +1845,7 @@ class InnerMonologue:
         for step_i in range(max_steps):
             full_prompt = "\n\n".join(messages)
 
-            async with model_lock:
+            async with gpu_scheduler.acquire(P2_LOW):
                 response: str = await loop.run_in_executor(
                     None,
                     lambda: self._model.generate(
