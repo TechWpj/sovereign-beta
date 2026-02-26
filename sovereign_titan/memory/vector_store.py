@@ -86,6 +86,7 @@ class VectorMemoryStore:
             "permanent": None,        # No expiry (user preferences, core knowledge)
         }
         self.SIMILARITY_FLOOR = 0.78  # Below this, result is noise
+        self.MAX_RAG_RESULT_CHARS = 1800  # ~450 tokens at 4 chars/token (15% of 3B context)
 
     def _get_collection(self, name: str):
         """Get or create a collection."""
@@ -139,6 +140,26 @@ class VectorMemoryStore:
         if pruned > 0:
             self.logger.debug("Pruned %d expired entries from '%s'", pruned, collection)
         return pruned
+
+    def _apply_token_budget(self, results: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """Trim results to fit within the RAG token budget.
+
+        Ensures memory search results don't consume more than 15% of
+        the 3B model's effective context window. Always returns at
+        least one result if any exist.
+        """
+        if not results:
+            return results
+        budget = self.MAX_RAG_RESULT_CHARS
+        kept: List[Dict[str, Any]] = []
+        chars_used = 0
+        for r in results:
+            text_len = len(r.get("text", ""))
+            if kept and chars_used + text_len > budget:
+                break
+            kept.append(r)
+            chars_used += text_len
+        return kept
 
     def add(self, text: str, metadata: Optional[Dict] = None,
             collection: str = "default", doc_id: Optional[str] = None) -> str:
@@ -197,9 +218,14 @@ class VectorMemoryStore:
         doc_ids = [f"doc_{int(time.time() * 1000)}_{i}" for i in range(len(texts))]
         metadatas = metadatas or [{}] * len(texts)
 
-        # Add timestamp to all metadata
+        # Add timestamp and TTL to all metadata
         for m in metadatas:
             m['timestamp'] = time.time()
+            if 'ttl_category' not in m:
+                m['ttl_category'] = 'session'
+            ttl_seconds = self.TTL_CATEGORIES.get(m['ttl_category'])
+            if ttl_seconds is not None:
+                m['expires_at'] = time.time() + ttl_seconds
 
         embeddings = self._embed_batch(texts)
 
@@ -270,6 +296,7 @@ class VectorMemoryStore:
 
             # Enforce similarity floor
             formatted = [r for r in formatted if r['score'] >= self.SIMILARITY_FLOOR]
+            formatted = self._apply_token_budget(formatted)
             return formatted
         else:
             # In-memory search
@@ -313,7 +340,8 @@ class VectorMemoryStore:
             scored.sort(key=lambda x: x['score'], reverse=True)
             # Enforce similarity floor — below this, results are noise
             scored = [r for r in scored if r['score'] >= self.SIMILARITY_FLOOR]
-            return scored[:n_results]
+            scored = self._apply_token_budget(scored[:n_results])
+            return scored
 
     def _cosine_similarity(self, a: List[float], b: List[float]) -> float:
         """Calculate cosine similarity between two vectors."""

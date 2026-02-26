@@ -220,3 +220,204 @@ class TestKnowledgeGraphDedup:
         # union = {"python", "language", "framework"} = 3
         # Jaccard = 1/3
         assert abs(sim - 1 / 3) < 0.01
+
+
+# ---------------------------------------------------------------------------
+# Token budget tests
+# ---------------------------------------------------------------------------
+
+class TestTokenBudget:
+
+    def _make_store(self, tmp_path):
+        from sovereign_titan.memory.vector_store import VectorMemoryStore
+        return VectorMemoryStore(persist_directory=str(tmp_path / "mem"))
+
+    def test_max_rag_result_chars_exists(self, tmp_path):
+        """MAX_RAG_RESULT_CHARS attribute exists and equals 1800."""
+        store = self._make_store(tmp_path)
+        assert hasattr(store, 'MAX_RAG_RESULT_CHARS')
+        assert store.MAX_RAG_RESULT_CHARS == 1800
+
+    def test_search_respects_token_budget(self, tmp_path):
+        """Search returns subset fitting within 1800 char budget."""
+        store = self._make_store(tmp_path)
+        store.SIMILARITY_FLOOR = 0.0  # Disable floor for this test
+        # Add 10 docs of 500 chars each (5000 total > 1800 budget)
+        for i in range(10):
+            text = f"document number {i} " + ("x" * 480)
+            store.add(text, metadata={"ttl_category": "permanent"}, collection="test")
+        results = store.search("document", n_results=10, collection="test")
+        total_chars = sum(len(r["text"]) for r in results)
+        # Budget is 1800; first result always included, then budget checked
+        assert total_chars <= 1800 + 500  # At most 1 result over budget (first)
+        assert len(results) < 10  # Not all 10 returned
+
+    def test_single_large_result_still_returned(self, tmp_path):
+        """A single doc exceeding budget is still returned (at-least-1 guarantee)."""
+        store = self._make_store(tmp_path)
+        store.SIMILARITY_FLOOR = 0.0
+        big_text = "oversized document " + ("y" * 3000)
+        store.add(big_text, metadata={"ttl_category": "permanent"}, collection="test")
+        results = store.search("oversized", collection="test")
+        assert len(results) >= 1
+        assert results[0]["text"] == big_text
+
+    def test_small_results_unaffected(self, tmp_path):
+        """Short docs that all fit within budget are all returned."""
+        store = self._make_store(tmp_path)
+        store.SIMILARITY_FLOOR = 0.0
+        for i in range(3):
+            store.add(f"short doc {i}", metadata={"ttl_category": "permanent"}, collection="test")
+        results = store.search("short doc", n_results=5, collection="test")
+        # 3 short docs (~12 chars each) easily fit in 1800 budget
+        assert len(results) == 3
+
+    def test_token_budget_with_empty_results(self, tmp_path):
+        """Empty results pass through _apply_token_budget without crash."""
+        store = self._make_store(tmp_path)
+        result = store._apply_token_budget([])
+        assert result == []
+
+
+# ---------------------------------------------------------------------------
+# Similarity floor verification tests
+# ---------------------------------------------------------------------------
+
+class TestSimilarityFloorVerification:
+
+    def _make_store(self, tmp_path):
+        from sovereign_titan.memory.vector_store import VectorMemoryStore
+        return VectorMemoryStore(persist_directory=str(tmp_path / "mem"))
+
+    def test_search_returns_list_type(self, tmp_path):
+        """Search always returns a list."""
+        store = self._make_store(tmp_path)
+        store.add("test document", metadata={"ttl_category": "permanent"}, collection="test")
+        results = store.search("test", collection="test")
+        assert isinstance(results, list)
+
+    def test_search_results_have_score_field(self, tmp_path):
+        """All results have a 'score' key."""
+        store = self._make_store(tmp_path)
+        store.SIMILARITY_FLOOR = 0.0  # Allow all results through
+        store.add("some content here", metadata={"ttl_category": "permanent"}, collection="test")
+        results = store.search("some content", collection="test")
+        for r in results:
+            assert "score" in r
+
+    def test_search_results_sorted_descending(self, tmp_path):
+        """Results are sorted by score descending."""
+        store = self._make_store(tmp_path)
+        store.SIMILARITY_FLOOR = 0.0
+        store.add("alpha bravo charlie", metadata={"ttl_category": "permanent"}, collection="test")
+        store.add("delta echo foxtrot", metadata={"ttl_category": "permanent"}, collection="test")
+        store.add("alpha bravo delta", metadata={"ttl_category": "permanent"}, collection="test")
+        results = store.search("alpha bravo", n_results=5, collection="test")
+        scores = [r["score"] for r in results]
+        assert scores == sorted(scores, reverse=True)
+
+
+# ---------------------------------------------------------------------------
+# TTL lifecycle with time mocking
+# ---------------------------------------------------------------------------
+
+class TestTTLLifecycle:
+
+    def _make_store(self, tmp_path):
+        from sovereign_titan.memory.vector_store import VectorMemoryStore
+        return VectorMemoryStore(persist_directory=str(tmp_path / "mem"))
+
+    def test_ttl_lifecycle_ephemeral_with_mock(self, tmp_path):
+        """Ephemeral entry disappears after 2 hours (mocked)."""
+        store = self._make_store(tmp_path)
+        store.SIMILARITY_FLOOR = 0.0
+        base_time = 1000000.0
+        with patch("sovereign_titan.memory.vector_store.time") as mock_time:
+            mock_time.time.return_value = base_time
+            store.add("ephemeral note", metadata={"ttl_category": "ephemeral"}, collection="test")
+            # Advance 2 hours (7200s > 3600s TTL)
+            mock_time.time.return_value = base_time + 7200
+            store._prune_expired("test")
+        assert len(store._memory_store.get("test", [])) == 0
+
+    def test_ttl_lifecycle_session_survives_12h(self, tmp_path):
+        """Session entry still present after 12 hours (< 24h TTL)."""
+        store = self._make_store(tmp_path)
+        store.SIMILARITY_FLOOR = 0.0
+        base_time = 1000000.0
+        with patch("sovereign_titan.memory.vector_store.time") as mock_time:
+            mock_time.time.return_value = base_time
+            store.add("session note", metadata={"ttl_category": "session"}, collection="test")
+            # Advance 12 hours (43200s < 86400s TTL)
+            mock_time.time.return_value = base_time + 43200
+            store._prune_expired("test")
+        assert len(store._memory_store.get("test", [])) == 1
+
+    def test_learned_entry_expires_after_7_days(self, tmp_path):
+        """Learned entry is gone after 8 days (mocked)."""
+        store = self._make_store(tmp_path)
+        store.SIMILARITY_FLOOR = 0.0
+        base_time = 1000000.0
+        with patch("sovereign_titan.memory.vector_store.time") as mock_time:
+            mock_time.time.return_value = base_time
+            store.add("learned insight", metadata={"ttl_category": "learned"}, collection="test")
+            # Advance 8 days (691200s > 604800s TTL)
+            mock_time.time.return_value = base_time + 691200
+            store._prune_expired("test")
+        assert len(store._memory_store.get("test", [])) == 0
+
+    def test_prune_preserves_non_expired_mix(self, tmp_path):
+        """Prune removes only expired entries in a mixed collection."""
+        store = self._make_store(tmp_path)
+        store.SIMILARITY_FLOOR = 0.0
+        base_time = 1000000.0
+        with patch("sovereign_titan.memory.vector_store.time") as mock_time:
+            mock_time.time.return_value = base_time
+            store.add("ephemeral", metadata={"ttl_category": "ephemeral"}, collection="test")
+            store.add("permanent", metadata={"ttl_category": "permanent"}, collection="test")
+            # Advance 2 hours — ephemeral expires, permanent stays
+            mock_time.time.return_value = base_time + 7200
+            pruned = store._prune_expired("test")
+        assert pruned == 1
+        assert len(store._memory_store["test"]) == 1
+        assert store._memory_store["test"][0]["text"] == "permanent"
+
+
+# ---------------------------------------------------------------------------
+# Edge case tests
+# ---------------------------------------------------------------------------
+
+class TestEdgeCases:
+
+    def _make_store(self, tmp_path):
+        from sovereign_titan.memory.vector_store import VectorMemoryStore
+        return VectorMemoryStore(persist_directory=str(tmp_path / "mem"))
+
+    def test_add_with_explicit_learned_category(self, tmp_path):
+        """Explicit ttl_category='learned' sets expires_at ~now + 604800."""
+        store = self._make_store(tmp_path)
+        now = time.time()
+        store.add("learned fact", metadata={"ttl_category": "learned"}, collection="test")
+        doc = store._memory_store["test"][0]
+        assert doc["metadata"]["ttl_category"] == "learned"
+        expires = doc["metadata"]["expires_at"]
+        # Should be approximately now + 604800 (within 5s tolerance)
+        assert abs(expires - (now + 604800)) < 5
+
+    def test_add_batch_assigns_ttl(self, tmp_path):
+        """add_batch assigns TTL metadata to all entries."""
+        store = self._make_store(tmp_path)
+        texts = ["batch doc 1", "batch doc 2", "batch doc 3"]
+        store.add_batch(texts, collection="test")
+        for doc in store._memory_store["test"]:
+            assert doc["metadata"]["ttl_category"] == "session"
+            assert doc["metadata"]["expires_at"] is not None
+
+    def test_entity_dedup_preserves_first_properties(self):
+        """Dedup returns the first entity's properties unchanged."""
+        from sovereign_titan.knowledge.graph import KnowledgeGraph
+        kg = KnowledgeGraph()
+        e1 = kg.add_entity("TestThing", "concept", properties={"color": "blue"})
+        e2 = kg.add_entity("TestThing", "concept", properties={"color": "red"})
+        assert e1.id == e2.id
+        assert e2.properties.get("color") == "blue"  # First wins
