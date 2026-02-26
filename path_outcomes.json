@@ -1,37 +1,93 @@
 {
   "play_media_on_youtube": {
     "path_name": "play_media_on_youtube",
-    "success_count": 1,
+    "success_count": 2,
     "fail_count": 0,
-    "last_used": 1772104055.1440043,
+    "last_used": 1772104501.8099916,
     "last_error": ""
   },
   "open_website": {
     "path_name": "open_website",
-    "success_count": 1,
+    "success_count": 4,
     "fail_count": 0,
-    "last_used": 1772104058.2872066,
+    "last_used": 1772104871.8118994,
     "last_error": ""
   },
   "volume_control": {
     "path_name": "volume_control",
-    "success_count": 1,
+    "success_count": 2,
     "fail_count": 0,
-    "last_used": 1772104058.9321122,
+    "last_used": 1772104521.207817,
     "last_error": ""
   },
   "take_screenshot": {
     "path_name": "take_screenshot",
-    "success_count": 1,
+    "success_count": 2,
     "fail_count": 0,
-    "last_used": 1772104061.531091,
+    "last_used": 1772104525.3744721,
     "last_error": ""
   },
   "list_windows": {
     "path_name": "list_windows",
-    "success_count": 3,
+    "success_count": 8,
     "fail_count": 0,
-    "last_used": 1772104259.9678905,
+    "last_used": 1772105101.8795846,
     "last_error": ""
+  },
+  "kill_process": {
+    "path_name": "kill_process",
+    "success_count": 1,
+    "fail_count": 0,
+    "last_used": 1772104518.2507858,
+    "last_error": ""
+  },
+  "system_info": {
+    "path_name": "system_info",
+    "success_count": 2,
+    "fail_count": 2,
+    "last_used": 1772106111.984149,
+    "last_error": "Step 1 (system_map) failed: Unknown query_type: gpu. Use: all, summary, displays, monitors, audio, cameras, usb, bluetooth, printers, network, processes, services, startup, motherboard, bios, storage,"
+  },
+  "read_file": {
+    "path_name": "read_file",
+    "success_count": 1,
+    "fail_count": 0,
+    "last_used": 1772104525.8050818,
+    "last_error": ""
+  },
+  "write_file": {
+    "path_name": "write_file",
+    "success_count": 2,
+    "fail_count": 2,
+    "last_used": 1772106112.5647478,
+    "last_error": "Step 1 (file_write) failed: Parameter validation error: 1 validation error for FileWriteParams\npath\n  String should have at least 1 character [type=string_too_short, input_value='', input_type=str]\n  "
+  },
+  "run_python": {
+    "path_name": "run_python",
+    "success_count": 1,
+    "fail_count": 0,
+    "last_used": 1772104526.7231846,
+    "last_error": ""
+  },
+  "install_software": {
+    "path_name": "install_software",
+    "success_count": 0,
+    "fail_count": 3,
+    "last_used": 1772105691.181888,
+    "last_error": "Step 1 (software_control) failed: Install failed: - \n                                                                                                                        \nNo package found matching "
+  },
+  "speak_text": {
+    "path_name": "speak_text",
+    "success_count": 2,
+    "fail_count": 2,
+    "last_used": 1772106116.1077397,
+    "last_error": "Step 1 (audio_control) failed: No text provided to speak"
+  },
+  "focus_window": {
+    "path_name": "focus_window",
+    "success_count": 2,
+    "fail_count": 4,
+    "last_used": 1772106117.1273887,
+    "last_error": "Step 1 (window_control) failed: Parameter validation error: 1 validation error for WindowControlParams\ntitle\n  Extra inputs are not permitted [type=extra_forbidden, input_value='Discord', input_type=s"
   }
 }

@@ -2,12 +2,12 @@
   "open_program": [
     {
       "tool": "system_control",
-      "params_summary": "action=start_program; target=chrome https://m.youtube.com/watch?v=ien",
+      "params_summary": "action=start_program; target=control panel",
       "success": true,
-      "fail_count": 57,
-      "success_count": 61,
-      "last_error": "Unknown action: start-program. Available: kill_process, start_program, start_service, stop_service, restart_service, set_resolution, connect_wifi, disconnect_wifi, enable_adapter, disable_adapter, con",
-      "last_used": 1772093584.4349952
+      "fail_count": 86,
+      "success_count": 70,
+      "last_error": "Failed to start 'C:\\Program Files\\Notepad++\\notepad++.exe': Start-Process : This command cannot be run due to the error: The system cannot find the file specified.\nAt line:1 char:1\n+ Start-Process -Fi",
+      "last_used": 1772105185.5040386
     },
     {
       "tool": "shell",
@@ -20,30 +20,30 @@
     },
     {
       "tool": "web_fetch",
-      "params_summary": "url=https://www.youtube.com/watch?v=KBtk5FUe",
+      "params_summary": "url=https://en.wikipedia.org/wiki/Printed_ci",
       "success": true,
       "fail_count": 2,
-      "success_count": 12,
+      "success_count": 13,
       "last_error": "Fetch failed: Client error '404 Not Found' for url 'https://www.microsoft.com/en-us/store/search?q=xbox+app'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/404",
-      "last_used": 1772093894.470871
+      "last_used": 1772100526.4749765
     },
     {
       "tool": "web_search",
-      "params_summary": "query=Cradles SubUrban YouTube",
+      "params_summary": "query=Blender",
       "success": true,
-      "fail_count": 0,
-      "success_count": 37,
-      "last_error": "",
-      "last_used": 1772094630.1697793
+      "fail_count": 1,
+      "success_count": 43,
+      "last_error": "Parameter validation error: 1 validation error for WebSearchParams\ntimeout\n  Extra inputs are not permitted [type=extra_forbidden, input_value=15, input_type=int]\n    For further information visit htt",
+      "last_used": 1772104980.4053316
     },
     {
       "tool": "code_execute",
-      "params_summary": "code=from bs4 import BeautifulSoup; import re",
+      "params_summary": "code=import os; steam_path = ",
       "success": false,
-      "fail_count": 1,
+      "fail_count": 7,
       "success_count": 0,
-      "last_error": "Import of 'requests' not allowed",
-      "last_used": 1772024998.4326174
+      "last_error": "Syntax error: invalid syntax (<unknown>, line 1)",
+      "last_used": 1772104862.4212408
     },
     {
       "tool": "system_map",
@@ -56,12 +56,12 @@
     },
     {
       "tool": "screen_interact",
-      "params_summary": "action=\"action\": \"type\",",
+      "params_summary": "action=look; x=50; y=100",
       "success": true,
-      "fail_count": 2,
-      "success_count": 7,
-      "last_error": "Unknown action '\"action\": \"type\",'. Use: click, double_click, drag, find_text, hotkey, look, right_click, scroll, type, wait",
-      "last_used": 1772080554.8938344
+      "fail_count": 3,
+      "success_count": 8,
+      "last_error": "Parameter validation error: 2 validation errors for ScreenInteractParams\naction\n  Input should be 'look', 'click', 'type', 'scroll', 'drag', 'double_click', 'right_click', 'hotkey', 'find_text' or 'wa",
+      "last_used": 1772105085.8195093
     },
     {
       "tool": "clipboard",
@@ -74,12 +74,12 @@
     },
     {
       "tool": "browser_interact",
-      "params_summary": "action=fill; selector=#search-form input[type=text]; value=Cradles",
+      "params_summary": "action=goto; url=https://www.videolan.org/vlc/",
       "success": false,
-      "fail_count": 6,
+      "fail_count": 8,
       "success_count": 0,
-      "last_error": "Browser automation not available (playwright not installed). Install with: pip install playwright && python -m playwright install",
-      "last_used": 1772094161.728977
+      "last_error": "FATAL_ERROR: Playwright is not installed. Run: pip install playwright && playwright install",
+      "last_used": 1772104916.3645933
     },
     {
       "tool": "window_control",
@@ -89,6 +89,33 @@
       "success_count": 1,
       "last_error": "",
       "last_used": 1772091048.396571
+    },
+    {
+      "tool": "calculator",
+      "params_summary": "action=evaluate; script=$result = 4; $result",
+      "success": true,
+      "fail_count": 2,
+      "success_count": 2,
+      "last_error": "Parameter validation error: 3 validation errors for CalculatorParams\nexpression\n  Field required [type=missing, input_value={'action': 'evaluate', 's... '$result = 4; $result'}, input_type=dict]\n    F",
+      "last_used": 1772102010.337479
+    },
+    {
+      "tool": "software_control",
+      "params_summary": "action=install; package=vlc.media-player.win",
+      "success": false,
+      "fail_count": 2,
+      "success_count": 0,
+      "last_error": "Install failed: - \n                                                                                                                        \nNo package found matching input criteria. ",
+      "last_used": 1772104913.7584302
+    },
+    {
+      "tool": "memory_search",
+      "params_summary": "n_results=5; query=vlc",
+      "success": true,
+      "fail_count": 0,
+      "success_count": 1,
+      "last_error": "",
+      "last_used": 1772104906.5108178
     }
   ],
   "kill_process": [
@@ -114,12 +141,12 @@
   "web_search": [
     {
       "tool": "web_search",
-      "params_summary": "max_results=3; query=latest AMD drivers",
+      "params_summary": "query=most recent Donald Trump news",
       "success": true,
       "fail_count": 0,
-      "success_count": 42,
+      "success_count": 43,
       "last_error": "",
-      "last_used": 1772094645.2753344
+      "last_used": 1772102679.342586
     },
     {
       "tool": "memory_search",
@@ -267,9 +294,9 @@
       "params_summary": "expression=1547 * 382",
       "success": true,
       "fail_count": 0,
-      "success_count": 22,
+      "success_count": 24,
       "last_error": "",
-      "last_used": 1772096019.0000947
+      "last_used": 1772100199.9921598
     },
     {
       "tool": "code_execute",
@@ -293,12 +320,12 @@
   "file_read": [
     {
       "tool": "file_read",
-      "params_summary": "path=<file_path>",
+      "params_summary": "path=C:\\Windows\\System32\\drivers\\etc\\hosts",
       "success": true,
       "fail_count": 0,
-      "success_count": 10,
+      "success_count": 11,
       "last_error": "",
-      "last_used": 1771804201.530485
+      "last_used": 1772101996.2798884
     },
     {
       "tool": "shell",
@@ -313,12 +340,12 @@
   "file_write": [
     {
       "tool": "file_write",
-      "params_summary": "path=<file_path>; content=<text>",
+      "params_summary": "content=\n\n## Hello world written by Sovereign Ti; path=/Users/treyd/OneDrive/Desktop/test_outpu",
       "success": true,
       "fail_count": 0,
-      "success_count": 10,
+      "success_count": 11,
       "last_error": "",
-      "last_used": 1771804201.530485
+      "last_used": 1772102007.262476
     },
     {
       "tool": "shell",
@@ -400,12 +427,12 @@
     },
     {
       "tool": "shell",
-      "params_summary": "command=system_control --query \"summary\"",
+      "params_summary": "command=mmc \\\\.; timeout=60",
       "success": false,
-      "fail_count": 3,
+      "fail_count": 4,
       "success_count": 0,
-      "last_error": "system_control : The term 'system_control' is not recognized as the name of a cmdlet, function, script file, or \noperable program. Check the spelling of the name, or if a path was included, verify tha",
-      "last_used": 1772079622.7017884
+      "last_error": "Parameter validation error: 1 validation error for ShellParams\ntimeout\n  Extra inputs are not permitted [type=extra_forbidden, input_value=60, input_type=int]\n    For further information visit https:/",
+      "last_used": 1772105153.3952982
     },
     {
       "tool": "memory_search",
@@ -418,21 +445,21 @@
     },
     {
       "tool": "system_control",
-      "params_summary": "action=start_program; target=taskmgr | Select-String \\",
+      "params_summary": "action=system_info; target=",
       "success": true,
-      "fail_count": 2,
+      "fail_count": 4,
       "success_count": 1,
-      "last_error": "Unknown action: system_map. Available: kill_process, start_program, start_service, stop_service, restart_service, set_resolution, connect_wifi, disconnect_wifi, enable_adapter, disable_adapter, connec",
-      "last_used": 1772079618.3029773
+      "last_error": "Parameter validation error: 2 validation errors for SystemControlParams\naction\n  Input should be 'start_program', 'kill_process', 'start_service', 'stop_service' or 'restart_service' [type=literal_err",
+      "last_used": 1772105154.0781875
     },
     {
       "tool": "web_search",
-      "params_summary": "max_results=2; query=top processes by RAM usage",
+      "params_summary": "query=Disk Management Windows 10",
       "success": true,
       "fail_count": 0,
-      "success_count": 1,
+      "success_count": 2,
       "last_error": "",
-      "last_used": 1772079615.9540892
+      "last_used": 1772105152.1592877
     },
     {
       "tool": "screen_interact",
@@ -636,21 +663,21 @@
     },
     {
       "tool": "system_control",
-      "params_summary": "action=start_service; target=rsi_launcher",
+      "params_summary": "action=start_program; target=devmgmt.msc",
       "success": true,
-      "fail_count": 36,
-      "success_count": 19,
-      "last_error": "Failed to start service 'rsi_launcher': Start-Service : Cannot find any service with service name 'rsi_launcher'.\nAt line:1 char:1\n+ Start-Service -Name \"rsi_launcher\" -ErrorAction Stop\n+ ~~~~~~~~~~~~",
-      "last_used": 1772090944.8457174
+      "fail_count": 40,
+      "success_count": 27,
+      "last_error": "Program 'devmgmt.msc' not found.",
+      "last_used": 1772105163.2631178
     },
     {
       "tool": "web_search",
-      "params_summary": "query=RSI Launcher; timeout=15",
+      "params_summary": "query=open device manager windows",
       "success": true,
-      "fail_count": 1,
-      "success_count": 60,
-      "last_error": "WebSearchTool.execute() missing 1 required positional argument: 'query'",
-      "last_used": 1772092491.3048594
+      "fail_count": 5,
+      "success_count": 68,
+      "last_error": "Parameter validation error: 1 validation error for WebSearchParams\ntimeout\n  Extra inputs are not permitted [type=extra_forbidden, input_value=30, input_type=int]\n    For further information visit htt",
+      "last_used": 1772105164.812115
     },
     {
       "tool": "system_map",
@@ -681,12 +708,12 @@
     },
     {
       "tool": "web_fetch",
-      "params_summary": "url=https://videos.showlikes.com/sub-urban-c",
+      "params_summary": "url=https://copilot.microsoft.com/",
       "success": true,
       "fail_count": 5,
-      "success_count": 6,
+      "success_count": 7,
       "last_error": "Fetch failed: Client error '404 Not Found' for url 'https://www.timeanddate.com/current-time/time-zone.html'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/404",
-      "last_used": 1772090854.4980516
+      "last_used": 1772102476.3492448
     },
     {
       "tool": "audio_control",
@@ -711,18 +738,18 @@
       "params_summary": "region=full",
       "success": true,
       "fail_count": 0,
-      "success_count": 7,
+      "success_count": 11,
       "last_error": "",
-      "last_used": 1772058892.612711
+      "last_used": 1772105128.95392
     },
     {
       "tool": "screen_interact",
-      "params_summary": "action=look",
+      "params_summary": "action=look; x=50; y=100",
       "success": true,
-      "fail_count": 2,
-      "success_count": 23,
-      "last_error": "PyAutoGUI fail-safe triggered from mouse moving to a corner of the screen. To disable this fail-safe, set pyautogui.FAILSAFE to False. DISABLING FAIL-SAFE IS NOT RECOMMENDED.",
-      "last_used": 1772080117.7815492
+      "fail_count": 3,
+      "success_count": 37,
+      "last_error": "Parameter validation error: 2 validation errors for ScreenInteractParams\naction\n  Input should be 'look', 'click', 'type', 'scroll', 'drag', 'double_click', 'right_click', 'hotkey', 'find_text' or 'wa",
+      "last_used": 1772105168.495398
     },
     {
       "tool": "code_execute",
@@ -768,6 +795,24 @@
       "success_count": 9,
       "last_error": "",
       "last_used": 1772079878.2221425
+    },
+    {
+      "tool": "browser_interact",
+      "params_summary": "action=goto; url=https://support.microsoft.com/en-us/wind",
+      "success": false,
+      "fail_count": 5,
+      "success_count": 0,
+      "last_error": "FATAL_ERROR: Playwright is not installed. Run: pip install playwright && playwright install",
+      "last_used": 1772105166.002182
+    },
+    {
+      "tool": "open_url",
+      "params_summary": "target=https://copilot.microsoft.com/",
+      "success": false,
+      "fail_count": 1,
+      "success_count": 0,
+      "last_error": "Unknown tool: open_url",
+      "last_used": 1772105118.9528377
     }
   ]
 }

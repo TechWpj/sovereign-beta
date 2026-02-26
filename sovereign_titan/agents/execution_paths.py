@@ -324,19 +324,36 @@ def _extract_kill_process(task: str) -> Dict[str, str]:
 
 
 def _extract_system_info(task: str) -> Dict[str, str]:
-    """Extract system info query type."""
+    """Extract system info query type.
+
+    Maps user-facing terms to valid system_map query_types:
+    summary, displays, monitors, audio, cameras, usb, bluetooth,
+    printers, network, processes, services, startup, motherboard,
+    bios, disks, firewall, antivirus, docker, wsl, software, storage.
+    """
     task_lower = task.lower()
+    # GPU/graphics → motherboard (contains GPU info) or summary
     if any(w in task_lower for w in ("gpu", "graphics", "video card")):
-        return {"query_type": "gpu"}
+        return {"query_type": "summary"}
     if any(w in task_lower for w in ("cpu", "processor")):
-        return {"query_type": "cpu"}
+        return {"query_type": "summary"}
     if any(w in task_lower for w in ("ram", "memory")):
-        return {"query_type": "memory"}
+        return {"query_type": "summary"}
     if any(w in task_lower for w in ("disk", "storage", "drive", "ssd", "hdd")):
-        return {"query_type": "disk"}
+        return {"query_type": "disks"}
     if any(w in task_lower for w in ("network", "ip", "wifi", "ethernet")):
         return {"query_type": "network"}
-    return {"query_type": "general"}
+    if any(w in task_lower for w in ("display", "monitor", "screen")):
+        return {"query_type": "displays"}
+    if any(w in task_lower for w in ("audio", "speaker", "microphone", "sound")):
+        return {"query_type": "audio"}
+    if any(w in task_lower for w in ("bluetooth",)):
+        return {"query_type": "bluetooth"}
+    if any(w in task_lower for w in ("printer",)):
+        return {"query_type": "printers"}
+    if any(w in task_lower for w in ("process", "running")):
+        return {"query_type": "processes"}
+    return {"query_type": "summary"}
 
 
 def _extract_volume_control(task: str) -> Dict[str, str]:
@@ -371,16 +388,27 @@ def _extract_read_file(task: str) -> Dict[str, str]:
 
 def _extract_write_file(task: str) -> Dict[str, str]:
     """Extract file path and content from write/save commands."""
-    # "write X to file.txt" or "save to file.txt: content"
+    # Pattern 1: "write <content> to <path>"
     match = re.search(
-        r'(?:write|save)\s+(?:this\s+)?(?:to\s+)?([^\s]+\.\w+)',
+        r'(?:write|save)\s+(.+?)\s+(?:to|into)\s+([^\s]+(?:[/\\][^\s]+|\.\w+))',
         task, re.IGNORECASE,
     )
-    path = match.group(1) if match else ""
-    # Content is whatever comes after the path or after a colon
-    content_match = re.search(r':\s*(.+)$', task, re.IGNORECASE)
-    content = content_match.group(1).strip() if content_match else ""
-    return {"path": path, "content": content}
+    if match:
+        content = match.group(1).strip()
+        path = match.group(2).strip()
+        # Strip leading filler words from content
+        content = re.sub(r'^(?:this\s+)?(?:text\s+)?', '', content, flags=re.IGNORECASE).strip()
+        return {"path": path, "content": content}
+    # Pattern 2: "save to file.txt: content" or "write to file.txt: content"
+    match = re.search(
+        r'(?:write|save)\s+(?:this\s+)?(?:to|into)\s+([^\s:]+)(?::\s*(.+))?$',
+        task, re.IGNORECASE,
+    )
+    if match:
+        path = match.group(1).strip()
+        content = (match.group(2) or "").strip()
+        return {"path": path, "content": content}
+    return {"path": "", "content": ""}
 
 
 def _extract_run_python(task: str) -> Dict[str, str]:
@@ -398,13 +426,27 @@ def _extract_run_python(task: str) -> Dict[str, str]:
 
 def _extract_install_software(task: str) -> Dict[str, str]:
     """Extract software name from install commands."""
+    raw = task.strip()
     match = re.search(
         r'(?:install|setup|get)\s+(.+?)\.?\s*$',
-        task.strip(), re.IGNORECASE,
+        raw, re.IGNORECASE,
     )
     if match:
-        return {"software": match.group(1).strip()}
-    return {"software": task}
+        software = match.group(1).strip()
+        # Strip filler words: "the", "a", "package", "program", "app",
+        # and trailing qualifiers like "with pip", "using npm", "via chocolatey"
+        software = re.sub(
+            r'\b(?:with|using|via|from|through)\s+\S+$', '', software, flags=re.IGNORECASE,
+        ).strip()
+        software = re.sub(
+            r'\b(?:the|a|an)\s+', '', software, flags=re.IGNORECASE,
+        ).strip()
+        software = re.sub(
+            r'\s+(?:package|program|app|application|software|library|module)$',
+            '', software, flags=re.IGNORECASE,
+        ).strip()
+        return {"software": software}
+    return {"software": raw}
 
 
 def _extract_speak_text(task: str) -> Dict[str, str]:
@@ -420,8 +462,16 @@ def _extract_speak_text(task: str) -> Dict[str, str]:
 
 def _extract_focus_window(task: str) -> Dict[str, str]:
     """Extract window name from focus/switch commands."""
+    # First try: match with explicit "window" suffix to anchor the capture
     match = re.search(
-        r'(?:switch\s+to|focus|activate|bring\s+up)\s+(?:the\s+)?(.+?)(?:\s+window)?\s*$',
+        r'(?:switch\s+to|focus|activate|bring\s+up)\s+(?:the\s+)?(.+?)\s+window\s*$',
+        task.strip(), re.IGNORECASE,
+    )
+    if match:
+        return {"window": match.group(1).strip()}
+    # Fallback: no "window" suffix — capture everything after the verb
+    match = re.search(
+        r'(?:switch\s+to|focus|activate|bring\s+up)\s+(?:the\s+)?(.+?)\s*$',
         task.strip(), re.IGNORECASE,
     )
     if match:
@@ -533,7 +583,7 @@ def _build_install_software_params(
 def _build_speak_params(
     task: str, variables: Dict[str, str], prev_result: Any = None,
 ) -> Dict[str, Any]:
-    return {"action": "speak", "text": variables.get("text", "")}
+    return {"action": "speak", "value": variables.get("text", "")}
 
 
 def _build_list_windows_params(
@@ -545,7 +595,7 @@ def _build_list_windows_params(
 def _build_focus_window_params(
     task: str, variables: Dict[str, str], prev_result: Any = None,
 ) -> Dict[str, Any]:
-    return {"action": "focus", "target": variables.get("window", "")}
+    return {"action": "focus", "title": variables.get("window", "")}
 
 
 # ---------------------------------------------------------------------------
@@ -627,9 +677,9 @@ class ToolDecisionTree:
             "file_write": ("file_write", lambda t: _extract_write_file(t)),
             "run_code": ("code_execute", lambda t: {"code": _extract_run_python(t).get("code", "")}),
             "install": ("software_control", lambda t: {"action": "install", "package": _extract_install_software(t).get("software", "")}),
-            "speak": ("audio_control", lambda t: {"action": "speak", "text": _extract_speak_text(t).get("text", "")}),
+            "speak": ("audio_control", lambda t: {"action": "speak", "value": _extract_speak_text(t).get("text", "")}),
             "list_windows": ("window_control", lambda t: {"action": "list"}),
-            "focus_window": ("window_control", lambda t: {"action": "focus", "target": _extract_focus_window(t).get("window", "")}),
+            "focus_window": ("window_control", lambda t: {"action": "focus", "title": _extract_focus_window(t).get("window", "")}),
         }
 
     def classify_action(self, task: str) -> Optional[str]:

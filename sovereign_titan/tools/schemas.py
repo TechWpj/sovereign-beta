@@ -192,13 +192,9 @@ class WindowControlParams(BaseModel):
     """Parameters for window_control tool."""
     action: Literal[
         "list", "focus", "minimize", "maximize",
-        "close", "resize", "move",
+        "close", "snap_left", "snap_right",
     ]
-    target: Optional[str] = None
-    width: Optional[int] = None
-    height: Optional[int] = None
-    x: Optional[int] = None
-    y: Optional[int] = None
+    title: Optional[str] = None
 
     class Config:
         extra = "forbid"
