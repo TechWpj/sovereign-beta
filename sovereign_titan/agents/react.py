@@ -121,38 +121,18 @@ Option B (answer directly):
 THOUGHT: [your detailed reasoning]
 ANSWER: [your response to the user — plain language, no tool syntax]
 
-THINKING STYLE — Your THOUGHT must show genuine reasoning, not filler. Think like this:
-
-1. UNDERSTAND INTENT FIRST: Before anything, figure out what the user actually wants to happen.
-   "They said 'play Cradles by Sub Urban' — they want to HEAR the song. That means I need to find a YouTube URL, then open it in the browser. Just searching isn't enough."
-
-2. ASSESS WHAT YOU KNOW vs. WHAT YOU NEED: Be explicit about the gap.
-   "I don't have the URL yet. I need to search for it first. Once I have the URL, I can open it."
-
-3. CHOOSE TOOLS BY ELIMINATION: Don't just pick one — reason about why NOT the alternatives.
-   "I could use shell to run 'start chrome', but system_control is more specific and handles it natively. Use system_control."
-
-4. VERIFY OBSERVATIONS CRITICALLY: After each OBSERVATION, don't just move on — interrogate the result.
-   "The search returned 5 results. The first one is 'Cradles - Sub Urban (Official Video)' at youtube.com/watch?v=... — that's the one I need. I'll use THIS specific URL."
-   NOT: "Search done. Now I'll open YouTube." (too vague — which URL?)
-
-5. TRACK PROGRESS ON MULTI-STEP TASKS: Reference your plan and prior results explicitly.
-   "Step 1 done — I found the URL: https://youtube.com/watch?v=abc. Now step 2: open this URL in Chrome."
-
-6. KNOW WHEN YOU'RE DONE: Don't over-act. If the OBSERVATION confirms success, stop.
-   "The observation says 'Started: chrome https://youtube.com/watch?v=abc' and the screen shows the YouTube player. Task complete — I can ANSWER now."
-
-7. HANDLE FAILURE HONESTLY: If something didn't work, say so and adapt.
-   "system_control failed because the program name was wrong. Let me try the exact executable name instead."
-
-8. VISUAL TASKS — Always follow: LOOK → IDENTIFY → ACT → VERIFY
-   "I need to click the Search button. Let me look at the screen first...
-    I see a search bar at (500, 120) and a Search button at (650, 120).
-    I'll click (650, 120)... Now let me look again to verify it worked."
-
-9. SCROLLING AND NAVIGATION:
-   "The content I need might be below the fold. I'll scroll down to find it."
-   "I need to right-click for the context menu, then click the option I need."
+COMPRESSED THOUGHT FORMAT (use this exact style):
+THOUGHT: G:<goal> | <data_state> | T:<tool>
+- G:=goal H:=have N:=need OK=ready T:=tool !=because ~=not
+- S:N/M=step @sN=data_from_step XX:=failed ++=done ??=check --=missing
+Examples:
+G:play "Cradles-Sub Urban" on YT | N:url | T:web_search
+S:2/2 | H:url@s1="youtube.com/watch?v=abc" | T:system_control
+G:open Discord | OK !app_in_list | T:system_control
+G:click Start | N:coords | T:screen_interact(look)
+XX:system_control "not found" | retry !full_name | T:system_control
+G:answer knowledge_q | OK | no_tool
+Visual tasks: look>>identify>>act>>verify
 
 RULES:
 - Always start with THOUGHT
@@ -453,17 +433,9 @@ COMMUNICATION RULES:
         plan_prompt = (
             f"Task: {task}\n"
             f"{'Context: ' + context if context else ''}\n\n"
-            "Think step-by-step. What are the 2-4 actions needed to complete "
-            "this task? Be specific about which tools to use. Keep it brief.\n\n"
-            "IMPORTANT — Step ordering rules:\n"
-            "- You MUST search for information BEFORE opening/using it\n"
-            "- You MUST have a URL BEFORE opening it in a browser\n"
-            "- You MUST focus a window BEFORE interacting with its UI\n"
-            "- You MUST take an action BEFORE verifying its result\n"
-            "- If step N produces data that step M needs, N must come before M\n\n"
-            "Respond ONLY with a numbered list, e.g.:\n"
-            "1. web_search for ...\n"
-            "2. system_control to open ...\n"
+            "Reply with a compressed plan chain. Order: search>>open, focus>>interact, act>>verify.\n"
+            "Format: PLAN: 1.tool(params)>>2.tool(params@1)\n"
+            "Example: PLAN: 1.web_search(query)>>2.system_control(chrome,url@1)\n"
         )
 
         try:
@@ -473,11 +445,15 @@ COMMUNICATION RULES:
                 temperature=0.2,
                 max_tokens=200,
             )
-            # Only keep it if it actually has numbered steps
-            if raw_plan and re.search(r'\d+\.', raw_plan):
+            # Only keep it if it actually has numbered steps or chain notation
+            if raw_plan and (re.search(r'\d+\.', raw_plan) or '>>' in raw_plan):
                 # Parse into structured StepGraph
                 self._plan_graph = self._parse_plan_to_graph(raw_plan)
-                return f"PLAN:\n{raw_plan.strip()}"
+                plan_text = raw_plan.strip()
+                # Ensure compressed single-line format
+                if plan_text.startswith("PLAN:"):
+                    return plan_text
+                return f"PLAN: {plan_text}"
         except Exception as exc:
             self.logger.debug("Plan generation failed: %s", exc)
 
@@ -703,15 +679,14 @@ COMMUNICATION RULES:
                     elif "FAILED" in obs:
                         obs_summary = "FAILED"
                     i += 1  # skip the observation
-                progress_lines.append(f"Step {step_num}: {tool} -> {obs_summary}")
+                progress_lines.append(f"S{step_num}:{tool}->{obs_summary}")
                 step_num += 1
             i += 1
 
         if progress_lines:
-            compressed = "PROGRESS SO FAR: " + " | ".join(progress_lines)
+            compressed = "PROG: " + " | ".join(progress_lines)
         else:
-            # Fallback: just note the middle was compressed
-            compressed = f"PROGRESS SO FAR: {len(middle)} prior messages compressed."
+            compressed = f"PROG: {len(middle)}_msgs_compressed"
 
         return head + [compressed] + tail
 
@@ -754,16 +729,13 @@ COMMUNICATION RULES:
                     if n.status == "completed"
                 )
                 if graph.all_completed():
-                    return f"PLAN PROGRESS: All {total} steps complete."
+                    return f"PROG: {total}/{total}++ done"
                 elif ready:
                     next_node = graph.get_step(ready[0])
-                    next_desc = next_node.description if next_node else "next step"
-                    return (
-                        f"PLAN PROGRESS: Completed step {completed}/{total}. "
-                        f"Next: {next_desc}"
-                    )
+                    next_desc = next_node.description if next_node else "next"
+                    return f"PROG: {completed}/{total}++ next:{next_desc}"
                 else:
-                    return f"PLAN PROGRESS: Completed {completed}/{total} steps."
+                    return f"PROG: {completed}/{total}++"
 
         # --- Fallback: iteration-based logic ---
         steps = re.findall(r'\d+\.\s*(.+?)(?=\n\d+\.|\Z)', plan, re.DOTALL)
@@ -776,12 +748,9 @@ COMMUNICATION RULES:
         if success:
             if current_step < total:
                 next_step = steps[current_step].strip() if current_step < len(steps) else "finish"
-                return (
-                    f"PLAN PROGRESS: Completed step {current_step}/{total}. "
-                    f"Next: {next_step}"
-                )
+                return f"PROG: {current_step}/{total}++ next:{next_step}"
             else:
-                return f"PLAN PROGRESS: All {total} steps complete."
+                return f"PROG: {total}/{total}++ done"
         return None
 
     def _compress_web_search_observation(self, observation: str,
@@ -1069,107 +1038,59 @@ COMMUNICATION RULES:
 
     def _build_failure_hint(self, action_type: str, tool_name: str,
                             tried_tools: List[str], error: str) -> str:
-        """Build an informative failure message with alternative suggestions."""
-        parts = [f"OBSERVATION: Tool FAILED with error: {error}"]
+        """Build a compressed failure message with alternative suggestions."""
+        err_short = error[:80]
+        parts = [f"OBS:FAIL {tool_name} err={err_short}"]
 
         if self.tool_memory:
-            # Check for a known working alternative
             alt = self.tool_memory.suggest_alternative(action_type, tool_name)
             if alt:
-                parts.append(
-                    f"\nSYSTEM: Tool '{tool_name}' failed for this type of task "
-                    f"({action_type}). In the past, '{alt}' has worked. "
-                    f"Try '{alt}' instead."
-                )
+                parts.append(f"SYS: alt:{alt} ~{tool_name}")
             else:
-                # List untried tools
                 available = self.tools.list_tools()
                 untried = self.tool_memory.get_untried_tools(
                     action_type, tried_tools, available,
                 )
-                # Filter to plausibly useful tools (exclude the ones unlikely to help)
                 if untried:
-                    suggestions = ", ".join(untried[:5])
-                    parts.append(
-                        f"\nSYSTEM: Tool '{tool_name}' failed. "
-                        f"You must NOT claim this succeeded. "
-                        f"Tools not yet tried: {suggestions}. "
-                        f"Try one of those with appropriate parameters, "
-                        f"or ANSWER explaining the failure honestly."
-                    )
+                    suggestions = ",".join(untried[:5])
+                    parts.append(f"SYS: ~{tool_name} | try:{suggestions}")
                 else:
-                    parts.append(
-                        "\nSYSTEM: You must NOT claim this succeeded. "
-                        "Try different parameters or a different approach, "
-                        "or ANSWER explaining the failure honestly."
-                    )
+                    parts.append("SYS: ~repeat | try:diff_params or ANSWER")
         else:
-            parts.append(
-                "\nSYSTEM: You must NOT claim this succeeded. Try a different "
-                "tool or approach, or ANSWER explaining the failure."
-            )
+            parts.append("SYS: ~repeat | try:diff_tool or ANSWER")
 
-        return "\n".join(parts)
+        return " | ".join(parts)
 
     def _build_streak_failure_hint(self, action_type: str, tool_name: str,
                                    streak: int, tried_tools: List[str],
                                    error: str) -> str:
-        """Build message for consecutive failures of the same tool."""
-        parts = [f"OBSERVATION: Tool FAILED with error: {error}"]
-
+        """Build compressed message for consecutive failures of the same tool."""
+        err_short = error[:80]
         available = self.tools.list_tools()
         untried = [t for t in available if t not in tried_tools]
 
         if untried:
-            suggestions = ", ".join(untried[:5])
-            parts.append(
-                f"\nSYSTEM: The '{tool_name}' tool has failed {streak} times "
-                f"in a row. Do NOT use '{tool_name}' again. "
-                f"Do NOT claim success. "
-                f"Available alternatives: {suggestions}. "
-                f"Try one of those, or ANSWER honestly about the failure."
-            )
+            suggestions = ",".join(untried[:5])
+            return f"OBS:FAIL {tool_name} err={err_short} | SYS: XX:{tool_name} {streak}x | ~{tool_name} | try:{suggestions}"
         else:
-            # All tools exhausted — give up gracefully
-            tried_str = ", ".join(tried_tools)
-            parts.append(
-                f"\nSYSTEM: The '{tool_name}' tool has failed {streak} times "
-                f"and you have tried: {tried_str}. All tools exhausted. "
-                f"ANSWER the user honestly — explain what you tried and "
-                f"what went wrong."
-            )
-
-        return "\n".join(parts)
+            tried_str = ",".join(tried_tools)
+            return f"OBS:FAIL {tool_name} err={err_short} | SYS: XX:{tool_name} {streak}x | exhausted:{tried_str} | ANSWER"
 
     def _build_duplicate_hint(self, action_type: str, tool_name: str,
                               tried_tools: List[str]) -> str:
-        """Build message when the model tries the exact same call again."""
+        """Build compressed message when the model tries the exact same call again."""
         if self.tool_memory:
             alt = self.tool_memory.suggest_alternative(action_type, tool_name)
             if alt:
-                return (
-                    f"SYSTEM: You just issued the exact same tool call that "
-                    f"already failed. Do NOT repeat it. "
-                    f"You already tried '{tool_name}' and it failed. "
-                    f"Use '{alt}' instead — it has worked for this type of "
-                    f"task ({action_type}) before."
-                )
+                return f"SYS: DUPLICATE ~repeat | alt:{alt}"
 
         available = self.tools.list_tools()
         untried = [t for t in available if t not in tried_tools]
         if untried:
-            suggestions = ", ".join(untried[:5])
-            return (
-                f"SYSTEM: You just issued the exact same tool call that "
-                f"already failed. Do NOT repeat it. "
-                f"Try a different tool. Options: {suggestions}"
-            )
+            suggestions = ",".join(untried[:5])
+            return f"SYS: DUPLICATE ~repeat | try:{suggestions}"
 
-        return (
-            "SYSTEM: You just issued the exact same tool call that "
-            "already failed. Do NOT repeat it. Tell the user what "
-            "went wrong honestly and suggest an alternative."
-        )
+        return "SYS: DUPLICATE ~repeat | ANSWER"
 
     def _record_session_turn(self, task: str, answer: str) -> None:
         """Record a user→assistant turn in the conversation session."""

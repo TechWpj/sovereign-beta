@@ -81,40 +81,40 @@ class ConversationSession:
                 logger.debug("Failed to push turn to ConversationMemory: %s", exc)
 
     def get_augmented_context(self, query: str) -> str:
-        """Build a merged context string from recency + relevance + entities.
+        """Build a compressed context string from recency + relevance + entities.
 
-        Returns a formatted ``CONVERSATION HISTORY:`` block, or empty string
+        Returns a formatted ``HIST:`` block, or empty string
         if there's nothing relevant.
         """
         parts: List[str] = []
 
-        # 1. Recent turns (sliding window)
+        # 1. Recent turns (sliding window) — compressed
         recent = self._get_recent_turns()
         if recent:
-            recent_lines = []
+            turn_parts = []
             for t in recent:
-                role_label = "User" if t["role"] == "user" else "Assistant"
-                content_snippet = t["content"][:200]
-                recent_lines.append(f"  {role_label}: {content_snippet}")
-            parts.append("Recent conversation:\n" + "\n".join(recent_lines))
+                prefix = "U" if t["role"] == "user" else "A"
+                snippet = t["content"][:100].replace("\n", " ")
+                turn_parts.append(f"{prefix}:{snippet}")
+            parts.append(" | ".join(turn_parts))
 
-        # 2. Semantically relevant prior turns
+        # 2. Semantically relevant prior turns — compressed
         relevant = self._get_relevant_turns(query)
         if relevant:
-            rel_lines = []
+            rel_parts = []
             for text, score in relevant:
-                rel_lines.append(f"  [{score:.2f}] {text[:200]}")
-            parts.append("Relevant prior context:\n" + "\n".join(rel_lines))
+                rel_parts.append(f"[{score:.1f}]{text[:80]}")
+            parts.append("rel:" + ";".join(rel_parts))
 
         # 3. Entity context for pronoun resolution
         entity_ctx = self._get_entity_context(query)
         if entity_ctx:
-            parts.append(f"Referenced entities: {entity_ctx}")
+            parts.append(f"ENT:{entity_ctx}")
 
         if not parts:
             return ""
 
-        context = "CONVERSATION HISTORY:\n" + "\n\n".join(parts)
+        context = "HIST: " + " | ".join(parts)
 
         # Hard cap
         if len(context) > _MAX_CONTEXT_CHARS:

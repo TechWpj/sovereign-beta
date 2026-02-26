@@ -393,79 +393,77 @@ class InnerMonologue:
         return {m.value: w for m, w in self._mode_weights.items()}
 
     def get_cognitive_context(self, query: str, max_chars: int = 1800) -> str:
-        """Retrieve relevant context from all cognitive subsystems for prompt injection.
+        """Retrieve compressed context from all cognitive subsystems for prompt injection.
 
         Synchronous, no LLM calls, no model_lock. Returns "" if nothing relevant.
         """
-        sections: List[str] = []
+        parts: List[str] = []
         used = 0
 
-        # 1. PLAN context (~200 chars): active goal + latest progress
+        # 1. PLAN context: active goal + latest progress
         try:
             if self._autonomy:
                 goal = self._autonomy.get_current_goal()
                 if goal:
-                    goal_text = goal.get("goal", "")[:120]
+                    goal_text = goal.get("goal", "")[:80]
                     progress = goal.get("progress", [])
                     if progress:
-                        latest = progress[-1].get("note", "")[:60]
-                        line = f"[Active Goal] {goal_text} (last step: {latest})"
+                        latest = progress[-1].get("note", "")[:40]
+                        token = f"goal={goal_text}(last:{latest})"
                     else:
-                        line = f"[Active Goal] {goal_text}"
-                    if len(line) <= 200:
-                        sections.append(line)
-                        used += len(line)
+                        token = f"goal={goal_text}"
+                    if len(token) <= 140:
+                        parts.append(token)
+                        used += len(token)
         except Exception:
             pass
 
-        # 2. LEARN context (~400 chars): KG entities matching query
+        # 2. LEARN context: KG entities matching query
         try:
             if self._knowledge_graph:
-                kg_text = self._query_knowledge_graph(query, budget=400)
+                kg_text = self._query_knowledge_graph(query, budget=200)
                 if kg_text:
-                    sections.append(f"[Knowledge] {kg_text}")
-                    used += len(kg_text) + 12
+                    parts.append(f"know:{kg_text}")
+                    used += len(kg_text) + 5
         except Exception:
             pass
 
-        # 3. CONSOLIDATE + RESEARCH context (~400 chars): vector search consciousness
+        # 3. CONSOLIDATE + RESEARCH context: vector search consciousness
         try:
             if self._vector_store:
-                mem_text = self._search_consciousness_memory(query, budget=400)
+                mem_text = self._search_consciousness_memory(query, budget=200)
                 if mem_text:
-                    sections.append(f"[Relevant Memories]\n{mem_text}")
-                    used += len(mem_text) + 22
+                    parts.append(f"mem:{mem_text}")
+                    used += len(mem_text) + 4
         except Exception:
             pass
 
-        # 4. REFLECT context (~300 chars): self-improvement suggestions
+        # 4. REFLECT context: self-improvement suggestions
         try:
             if self._self_improve:
                 suggestions = self._self_improve.get_improvement_suggestions(query)
                 if suggestions:
-                    notes = "; ".join(s[:80] for s in suggestions[:3])
-                    if len(notes) > 300:
-                        notes = notes[:297] + "..."
-                    sections.append(f"[Behavioral Notes] {notes}")
-                    used += len(notes) + 19
+                    notes = ",".join(s[:40] for s in suggestions[:3])
+                    if len(notes) > 150:
+                        notes = notes[:147] + "..."
+                    parts.append(f"style:{notes}")
+                    used += len(notes) + 6
         except Exception:
             pass
 
-        # 5. THINK context (~300 chars): recent relevant thoughts
+        # 5. THINK context: recent relevant thoughts
         try:
-            thoughts_text = self._get_relevant_thoughts(query, budget=300)
+            thoughts_text = self._get_relevant_thoughts(query, budget=150)
             if thoughts_text:
-                sections.append(f"[Recent Thoughts]\n{thoughts_text}")
-                used += len(thoughts_text) + 19
+                parts.append(f"think:{thoughts_text}")
+                used += len(thoughts_text) + 6
         except Exception:
             pass
 
-        if not sections:
+        if not parts:
             return ""
 
-        header = "Cognitive Context (from my learning and reflection):"
-        body = "\n".join(sections)
-        result = f"{header}\n{body}"
+        result = "CTX: " + " | ".join(parts)
         if len(result) > max_chars:
             result = result[:max_chars - 3] + "..."
         return result

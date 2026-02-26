@@ -286,11 +286,10 @@ class ToolOutcomeMemory:
     MIN_SAMPLE_SIZE = 3
 
     def get_hint(self, action_type: str) -> str:
-        """Generate a hint string for the model about what works.
+        """Generate a compressed hint string for the model about what works.
 
         Only includes records with >= MIN_SAMPLE_SIZE total attempts.
-        Sorts recommendations by success rate (best first) so the model
-        sees the strongest signals at the top.
+        Sorts recommendations by success rate (best first).
         """
         records = self._outcomes.get(action_type, [])
         if not records:
@@ -303,23 +302,21 @@ class ToolOutcomeMemory:
             if total < self.MIN_SAMPLE_SIZE:
                 continue
             rate = rec.success_count / total if total > 0 else 0.0
-            if rate == 1.0:
-                text = f"use {rec.tool} ({rec.success_count}/{total} success)"
-            elif rate == 0.0:
-                text = f"Do NOT use {rec.tool} (0/{total} success)"
+            pct = f"{rate:.0%}"
+            if rate == 0.0:
+                text = f"~{rec.tool}(0%)"
             else:
-                text = f"{rec.tool}: {rate:.0%} success ({rec.success_count}/{total})"
+                text = f"{rec.tool}({pct})"
             scored.append((rate, text))
 
         if not scored:
             return ""
-        # Best tools first, worst last
         scored.sort(key=lambda x: x[0], reverse=True)
         parts = [text for _, text in scored]
-        return f"For '{action_type}': " + ". ".join(parts) + "."
+        return f"{action_type}->" + " ".join(parts)
 
     def get_all_hints(self) -> str:
-        """Generate a full hints block for injection into the system prompt.
+        """Generate a compressed hints block for injection into the system prompt.
 
         Sorts action types so categories with the strongest signals appear first.
         """
@@ -328,21 +325,19 @@ class ToolOutcomeMemory:
             h = self.get_hint(action_type)
             if not h:
                 continue
-            # Score this category by its best tool's success rate
             best_rate = 0.0
             for rec in records:
                 total = rec.success_count + rec.fail_count
                 if total >= self.MIN_SAMPLE_SIZE:
                     rate = rec.success_count / total
                     best_rate = max(best_rate, rate)
-            hint_items.append((best_rate, f"- {h}"))
+            hint_items.append((best_rate, h))
 
         if not hint_items:
             return ""
-        # Categories with strongest evidence first
         hint_items.sort(key=lambda x: x[0], reverse=True)
         return (
-            "\nLEARNED TOOL PREFERENCES (from past experience):\n"
-            + "\n".join(text for _, text in hint_items)
+            "\nTOOL_MEM: "
+            + "; ".join(text for _, text in hint_items)
             + "\n"
         )

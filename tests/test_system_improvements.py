@@ -53,7 +53,7 @@ class TestConversationSession:
         session.record_turn("user", "Now play a song")
 
         ctx = session.get_augmented_context("play something")
-        assert "CONVERSATION HISTORY:" in ctx
+        assert ctx.startswith("HIST:")
         assert "Open YouTube" in ctx
         assert "play a song" in ctx
 
@@ -83,7 +83,7 @@ class TestConversationSession:
 
         # "open that" should get entity context
         ctx = session.get_augmented_context("open that")
-        assert "Referenced entities:" in ctx
+        assert "ENT:" in ctx
 
     def test_empty_session_returns_empty(self):
         """Empty session should return empty context."""
@@ -131,7 +131,7 @@ class TestConversationSession:
 
         # Verify the session produces context for a new query
         ctx = session.get_augmented_context("How are you?")
-        assert "CONVERSATION HISTORY:" in ctx
+        assert ctx.startswith("HIST:")
         assert "Hello world" in ctx
 
     def test_get_entity_lookup(self):

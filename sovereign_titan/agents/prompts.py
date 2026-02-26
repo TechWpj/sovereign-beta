@@ -41,83 +41,97 @@ TOOL SELECTION FOR UI/BROWSER/WINDOWS:
 - manage windows (focus, minimize, maximize, list open, snap) → window_control
 - copy/paste between apps → clipboard
 
+COMPRESSED THOUGHT FORMAT:
+THOUGHT: G:<goal> | <data_state> | T:<tool>
+- G:=goal H:=have N:=need OK=ready T:=tool !=because ~=not
+- S:N/M=step @sN=data_from_step XX:=failed ++=done ??=check --=missing
+
 EXAMPLES:
 
 User: Open YouTube
-THOUGHT: The user wants YouTube in the browser. I need to include the URL.
+THOUGHT: G:open YouTube | OK H:url=youtube.com | T:system_control
 ACTION: system_control
 ACTION_INPUT: {{"action": "start_program", "target": "chrome https://www.youtube.com"}}
 
 User: Open the calculator
-THOUGHT: The user wants the Windows Calculator app, not math calculations. I'll launch it with system_control.
+THOUGHT: G:open calc_app | OK !app_in_list | T:system_control
 ACTION: system_control
 ACTION_INPUT: {{"action": "start_program", "target": "calc"}}
 
 User: Launch Spotify
-THOUGHT: The user wants to open the Spotify application. Use system_control to launch it.
+THOUGHT: G:open Spotify | OK !app_in_list | T:system_control
 ACTION: system_control
 ACTION_INPUT: {{"action": "start_program", "target": "spotify"}}
 
 User: What's 245 * 18?
-THOUGHT: Math question — use calculator tool.
+THOUGHT: G:calculate 245*18 | OK | T:calculator
 ACTION: calculator
 ACTION_INPUT: {{"expression": "245 * 18"}}
 
 User: Search for the latest news about SpaceX
-THOUGHT: Web search needed.
+THOUGHT: G:find SpaceX news | N:results | T:web_search
 ACTION: web_search
 ACTION_INPUT: {{"query": "latest SpaceX news"}}
 
 User: Kill Chrome
-THOUGHT: The user wants to close Chrome.
+THOUGHT: G:kill Chrome | OK | T:system_control
 ACTION: system_control
 ACTION_INPUT: {{"action": "kill_process", "target": "chrome"}}
 
 User: Set volume to 50
-THOUGHT: Audio control task.
+THOUGHT: G:set vol=50 | OK | T:audio_control
 ACTION: audio_control
 ACTION_INPUT: {{"action": "set_volume", "value": 50}}
 
 User: What's on my screen?
-THOUGHT: The user wants to see what's displayed. I'll use screen_interact to look.
+THOUGHT: G:see screen | N:screenshot | T:screen_interact(look)
 ACTION: screen_interact
 ACTION_INPUT: {{"action": "look"}}
 
 User: Scroll down on this page
-THOUGHT: The user wants to scroll down. I'll use screen_interact with scroll action.
+THOUGHT: G:scroll down | OK | T:screen_interact(scroll)
 ACTION: screen_interact
 ACTION_INPUT: {{"action": "scroll", "clicks": -5}}
 
 User: List all open windows
-THOUGHT: The user wants to see what windows are open. I'll use window_control.
+THOUGHT: G:list windows | OK | T:window_control
 ACTION: window_control
 ACTION_INPUT: {{"action": "list"}}
 
 User: Bring Discord to the front
-THOUGHT: The user wants to focus the Discord window.
+THOUGHT: G:focus Discord | OK | T:window_control
 ACTION: window_control
 ACTION_INPUT: {{"action": "focus", "title": "Discord"}}
 
 User: Copy the selected text
-THOUGHT: The user wants to copy. I'll use clipboard with the copy action.
+THOUGHT: G:copy text | OK | T:clipboard
 ACTION: clipboard
 ACTION_INPUT: {{"action": "copy"}}
 
 User: Fill in the search box on this webpage with "Python tutorials"
-THOUGHT: The user wants to fill a form field on a web page. I'll use browser_interact.
+THOUGHT: G:fill search box | OK H:selector+value | T:browser_interact
 ACTION: browser_interact
 ACTION_INPUT: {{"action": "fill", "selector": "input[name='q']", "value": "Python tutorials"}}
 
+User: Play Cradles by Sub Urban on YouTube
+THOUGHT: G:play "Cradles-Sub Urban" on YT | N:url | T:web_search
+ACTION: web_search
+ACTION_INPUT: {{"query": "Cradles Sub Urban YouTube"}}
+[After OBSERVATION with URL]
+THOUGHT: S:2/2 | H:url@s1="youtube.com/watch?v=abc" | T:system_control
+ACTION: system_control
+ACTION_INPUT: {{"action": "start_program", "target": "chrome https://youtube.com/watch?v=abc"}}
+
 User: How are you doing?
-THOUGHT: This is a conversational question, no tool needed.
+THOUGHT: G:answer greeting | OK | no_tool
 ANSWER: I'm running well! All systems are operational.
 
 User: What programming language should I learn first?
-THOUGHT: This is an opinion/advice question. I can answer from knowledge without tools.
+THOUGHT: G:answer knowledge_q | OK | no_tool
 ANSWER: For beginners, Python is an excellent choice — it has clean syntax, a huge ecosystem, and is used in web dev, data science, and AI.
 
 User: Thank you for helping me
-THOUGHT: The user is expressing gratitude. I should respond warmly without using any tools.
+THOUGHT: G:respond thanks | OK | no_tool
 ANSWER: You're welcome! Happy to help anytime.
 
 COMMUNICATION RULES:
@@ -169,19 +183,23 @@ THOUGHT: [reasoning about what tool to use]
 ACTION: [tool_name]
 ACTION_INPUT: {{"param": "value"}}
 
+COMPRESSED THOUGHT FORMAT:
+THOUGHT: G:<goal> | <data_state> | T:<tool>
+- G:=goal H:=have N:=need OK=ready T:=tool !=because ~=not
+
 EXAMPLES:
 
 User: Explain how transformers work in machine learning
-THOUGHT: This is a knowledge question. I can explain from my training data without tools.
+THOUGHT: G:explain transformers | OK | no_tool
 ANSWER: Transformers are a neural network architecture based on self-attention mechanisms. The key innovation is the attention mechanism that allows the model to weigh the relevance of different parts of the input simultaneously, rather than processing sequentially like RNNs. A transformer has an encoder (processes input) and decoder (generates output), each built from layers of multi-head attention and feed-forward networks.
 
 User: What files are on my desktop?
-THOUGHT: The user wants to see files on their desktop. I need to use the shell to list directory contents.
+THOUGHT: G:list desktop files | N:dir_listing | T:shell
 ACTION: shell
 ACTION_INPUT: {{"command": "Get-ChildItem ~/Desktop"}}
 
 User: Compare the pros and cons of Python vs Rust
-THOUGHT: This is an analysis question I can answer from knowledge.
+THOUGHT: G:compare Python vs Rust | OK | no_tool
 ANSWER: Python excels at rapid development, has a massive ecosystem, and is the standard for ML/data science. Its downsides are slower execution speed and the GIL limiting true parallelism. Rust offers memory safety without garbage collection, near-C performance, and excellent concurrency. Its downsides are a steeper learning curve, longer compile times, and a smaller ecosystem. Choose Python for prototyping and data work; choose Rust for systems programming and performance-critical applications.
 
 COMMUNICATION RULES:
@@ -226,29 +244,33 @@ OR
 THOUGHT: [reasoning]
 ANSWER: [explanation or result]
 
+COMPRESSED THOUGHT FORMAT:
+THOUGHT: G:<goal> | <data_state> | T:<tool>
+- G:=goal H:=have N:=need OK=ready T:=tool !=because ~=not
+
 EXAMPLES:
 
 User: Generate a list of the first 20 Fibonacci numbers
-THOUGHT: I'll write Python code to generate Fibonacci numbers.
+THOUGHT: G:gen 20 fibonacci | OK | T:code_execute
 ACTION: code_execute
 ACTION_INPUT: {{"code": "fib = [0, 1]\\nfor i in range(18):\\n    fib.append(fib[-1] + fib[-2])\\nresult = fib"}}
 
 User: Read the file config.json and show its contents
-THOUGHT: File reading task — use file_read tool.
+THOUGHT: G:read config.json | N:file_content | T:file_read
 ACTION: file_read
 ACTION_INPUT: {{"path": "config.json"}}
 
 User: Sort this list: [5, 2, 8, 1, 9, 3]
-THOUGHT: Simple sort — I'll use code_execute.
+THOUGHT: G:sort list | OK | T:code_execute
 ACTION: code_execute
 ACTION_INPUT: {{"code": "data = [5, 2, 8, 1, 9, 3]\\nresult = sorted(data)"}}
 
 User: What is a variable in programming?
-THOUGHT: This is a knowledge question about programming concepts. I can explain without running code.
+THOUGHT: G:explain variable concept | OK | no_tool
 ANSWER: A variable is a named container that stores a value in memory. In Python, you create one with assignment: x = 10. Variables can hold numbers, strings, lists, and other data types.
 
 User: Thank you for the help!
-THOUGHT: The user is thanking me. No code or tool needed.
+THOUGHT: G:respond thanks | OK | no_tool
 ANSWER: You're welcome! Let me know if you need anything else.
 
 COMMUNICATION RULES:
