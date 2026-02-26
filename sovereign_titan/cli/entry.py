@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import secrets
 import sys
 from typing import Any, Dict, Optional
@@ -294,6 +295,24 @@ def create_enhanced_titan(config: Optional[Dict] = None):
         import logging
         logging.getLogger("entry").debug("AppDiscovery init failed: %s", exc)
         titan.app_discovery = None
+
+    # Execution Path Router — deterministic multi-step workflows
+    try:
+        from sovereign_titan.agents.execution_paths import ExecutionPathRouter
+        persist_dir = os.path.dirname(settings.TITAN_KNOWLEDGE_PERSIST_PATH or ".")
+        path_router = ExecutionPathRouter(
+            tool_registry=titan.tool_registry,
+            model_nexus=getattr(titan, 'model_nexus', None),
+            app_discovery=getattr(titan, 'app_discovery', None),
+            persist_dir=persist_dir or ".",
+        )
+        if hasattr(titan, 'react_agent') and titan.react_agent:
+            titan.react_agent.execution_path_router = path_router
+        titan.execution_path_router = path_router
+    except Exception as exc:
+        import logging
+        logging.getLogger("entry").debug("ExecutionPathRouter init failed: %s", exc)
+        titan.execution_path_router = None
 
     # Autonomy Engine
     from sovereign_titan.cognitive.autonomy import AutonomyEngine

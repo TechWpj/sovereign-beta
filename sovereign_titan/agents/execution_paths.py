@@ -1,0 +1,894 @@
+"""Execution Path Router — deterministic multi-step workflow engine.
+
+Instead of trusting a 3B model to follow multi-step plans via
+THOUGHT→ACTION→OBSERVATION loops, this module defines named execution
+paths (templates) and executes them step-by-step in code.
+
+The model's role is reduced to:
+  1. Parameter extraction (what app? what query? what URL?)
+  2. Result parsing (extract URL from search results)
+
+Flow control is handled deterministically by Python.
+
+Each path records its outcome so future routing decisions improve over time.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import re
+import time
+from dataclasses import dataclass, field
+from typing import (
+    TYPE_CHECKING, Any, Callable, Dict, List, Optional, Tuple,
+    Generator,
+)
+
+if TYPE_CHECKING:
+    from sovereign_titan.tools.registry import ToolRegistry
+    from sovereign_titan.models.nexus import ModelNexus
+
+logger = logging.getLogger("ExecutionPaths")
+
+
+# ---------------------------------------------------------------------------
+# URL extraction helpers
+# ---------------------------------------------------------------------------
+
+_URL_RE = re.compile(r'https?://[^\s<>"\')\]]+')
+
+# Math expressions should NOT be routed to search_only
+_MATH_RE = re.compile(
+    r'\d\s*[\+\-\*\/\^%]\s*\d|'                # "1547 * 382"
+    r'\b(?:calculate|compute|solve|math|equation)\b|'  # explicit math words
+    r'\bsqrt\b|\bsin\b|\bcos\b|\blog\b',        # math functions
+    re.IGNORECASE,
+)
+
+
+def extract_first_url(text: str) -> Optional[str]:
+    """Pull the first HTTP(S) URL out of text."""
+    m = _URL_RE.search(text)
+    return m.group(0).rstrip(".,;:") if m else None
+
+
+def extract_best_url(text: str, keyword: str = "") -> Optional[str]:
+    """Extract the best URL from search results, preferring keyword match.
+
+    For YouTube queries, strongly prefers watch?v= URLs over search/music pages.
+    """
+    urls = _URL_RE.findall(text)
+    if not urls:
+        return None
+
+    # Clean trailing punctuation
+    urls = [u.rstrip(".,;:") for u in urls]
+
+    if not keyword:
+        return urls[0]
+
+    keyword_lower = keyword.lower()
+
+    # Score each URL — higher is better
+    def _score(url: str) -> int:
+        s = 0
+        # Direct YouTube video link is the gold standard
+        if "youtube.com/watch?v=" in url or "youtu.be/" in url:
+            s += 100
+        # YouTube Music search pages are low quality
+        if "music.youtube.com/search" in url:
+            s -= 50
+        # Generic search pages are low quality
+        if "/search" in url and "watch" not in url:
+            s -= 30
+        # Wikipedia is informational, not media playback
+        if "wikipedia.org" in url:
+            s -= 20
+        # Prefer URLs in context that mentions the keyword
+        idx = text.find(url)
+        if idx >= 0:
+            context = text[max(0, idx - 200):idx + len(url) + 200].lower()
+            if keyword_lower in context:
+                s += 50
+        return s
+
+    best = max(urls, key=_score)
+    return best
+
+
+# ---------------------------------------------------------------------------
+# Execution Step
+# ---------------------------------------------------------------------------
+
+@dataclass
+class ExecutionStep:
+    """A single step in an execution path.
+
+    Attributes:
+        tool: Tool name to call (e.g., "web_search", "system_control")
+        build_params: Callable that takes (task, extracted_vars, prev_result)
+            and returns the tool kwargs dict.
+        extract: Optional callable that takes the tool result and returns
+            a dict of extracted variables to pass to the next step.
+        description: Human-readable description of what this step does.
+        delay: Seconds to wait after this step (for UI to settle).
+    """
+    tool: str
+    build_params: Callable[..., Dict[str, Any]]
+    extract: Optional[Callable[..., Dict[str, str]]] = None
+    description: str = ""
+    delay: float = 0.0
+
+
+# ---------------------------------------------------------------------------
+# Execution Path
+# ---------------------------------------------------------------------------
+
+@dataclass
+class ExecutionPath:
+    """A named workflow template with ordered steps.
+
+    Attributes:
+        name: Unique path identifier (e.g., "search_and_open_url")
+        pattern: Compiled regex that matches user intents for this path.
+        steps: Ordered list of ExecutionStep objects.
+        description: Human-readable description.
+        extract_params: Callable that takes the raw user task string and
+            returns a dict of extracted parameters (e.g., {"query": "..."}).
+        priority: Higher priority paths are checked first (default 50).
+    """
+    name: str
+    pattern: re.Pattern
+    steps: List[ExecutionStep]
+    description: str = ""
+    extract_params: Optional[Callable[[str], Dict[str, str]]] = None
+    priority: int = 50
+
+
+# ---------------------------------------------------------------------------
+# Path Outcome Record
+# ---------------------------------------------------------------------------
+
+@dataclass
+class PathOutcome:
+    """Tracks success/failure rates for an execution path."""
+    path_name: str
+    success_count: int = 0
+    fail_count: int = 0
+    last_used: float = 0.0
+    last_error: str = ""
+
+    @property
+    def total(self) -> int:
+        return self.success_count + self.fail_count
+
+    @property
+    def success_rate(self) -> float:
+        if self.total == 0:
+            return 0.5  # Prior: assume 50% for untried
+        return self.success_count / self.total
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "path_name": self.path_name,
+            "success_count": self.success_count,
+            "fail_count": self.fail_count,
+            "last_used": self.last_used,
+            "last_error": self.last_error,
+        }
+
+    @classmethod
+    def from_dict(cls, d: Dict[str, Any]) -> PathOutcome:
+        return cls(
+            path_name=d["path_name"],
+            success_count=d.get("success_count", 0),
+            fail_count=d.get("fail_count", 0),
+            last_used=d.get("last_used", 0.0),
+            last_error=d.get("last_error", ""),
+        )
+
+
+# ---------------------------------------------------------------------------
+# Built-in parameter extractors
+# ---------------------------------------------------------------------------
+
+def _extract_search_query(task: str) -> Dict[str, str]:
+    """Extract a web search query from the user's task."""
+    # Remove common prefixes
+    cleaned = re.sub(
+        r'^(?:please\s+)?(?:search\s+(?:for|the\s+web\s+for)\s+|'
+        r'find\s+(?:me\s+)?(?:the\s+)?|'
+        r'look\s+up\s+|google\s+)',
+        '', task, flags=re.IGNORECASE,
+    ).strip().rstrip('.')
+    return {"query": cleaned or task}
+
+
+def _extract_search_and_open(task: str) -> Dict[str, str]:
+    """Extract query and browser hint from 'find X and open it' tasks."""
+    # Patterns like "find the URL for X on YouTube and open Chrome to it"
+    # or "search for X and open the link"
+    query_match = re.search(
+        r'(?:find|search\s+for|look\s+up)\s+(?:the\s+)?(?:url\s+for\s+)?'
+        r'(.+?)\s+(?:and|then)\s+(?:open|launch|start)',
+        task, re.IGNORECASE,
+    )
+    if query_match:
+        query = query_match.group(1).strip()
+    else:
+        # Fallback: strip the "and open..." part
+        query = re.sub(
+            r'\s+(?:and|then)\s+(?:open|launch).*$', '', task, flags=re.IGNORECASE
+        ).strip()
+        query = re.sub(
+            r'^(?:please\s+)?(?:find|search\s+for|look\s+up)\s+',
+            '', query, flags=re.IGNORECASE,
+        ).strip()
+    return {"query": query or task, "browser": "chrome"}
+
+
+def _extract_play_media(task: str) -> Dict[str, str]:
+    """Extract media query from 'play X on YouTube' tasks."""
+    # "play Cradles by Sub Urban on YouTube"
+    # "open YouTube and play Cradles by Sub Urban"
+    # "open Chrome and play Cradles by Sub Urban on YouTube"
+    play_match = re.search(
+        r'(?:play|watch|listen\s+to)\s+(?:the\s+(?:song|video|music)\s+)?'
+        r'(.+?)(?:\s+on\s+(?:youtube|spotify|chrome|browser))?$',
+        task, re.IGNORECASE,
+    )
+    if play_match:
+        media = play_match.group(1).strip()
+    else:
+        media = task
+
+    # Clean up trailing "on YouTube" etc.
+    media = re.sub(
+        r'\s+on\s+(?:youtube|spotify|chrome|the\s+browser)$', '',
+        media, flags=re.IGNORECASE,
+    )
+    # Clean up leading "open Chrome/YouTube and" etc.
+    media = re.sub(
+        r'^(?:open\s+)?(?:chrome|youtube|browser)\s+(?:and|to)\s+(?:play|watch)\s+',
+        '', media, flags=re.IGNORECASE,
+    )
+
+    return {"query": f"{media} YouTube", "media_name": media, "browser": "chrome"}
+
+
+def _extract_open_website(task: str) -> Dict[str, str]:
+    """Extract website from 'open YouTube' or 'go to google.com'."""
+    # Known site mappings
+    _SITE_URLS = {
+        "youtube": "https://www.youtube.com",
+        "google": "https://www.google.com",
+        "gmail": "https://mail.google.com",
+        "reddit": "https://www.reddit.com",
+        "twitter": "https://twitter.com",
+        "x": "https://twitter.com",
+        "github": "https://github.com",
+        "facebook": "https://www.facebook.com",
+        "instagram": "https://www.instagram.com",
+        "twitch": "https://www.twitch.tv",
+        "amazon": "https://www.amazon.com",
+        "netflix": "https://www.netflix.com",
+        "spotify": "https://open.spotify.com",
+        "wikipedia": "https://www.wikipedia.org",
+        "linkedin": "https://www.linkedin.com",
+        "discord": "https://discord.com/app",
+        "stackoverflow": "https://stackoverflow.com",
+        "stack overflow": "https://stackoverflow.com",
+    }
+
+    task_lower = task.lower()
+
+    # Check for explicit URL in task
+    url_match = _URL_RE.search(task)
+    if url_match:
+        return {"url": url_match.group(0), "browser": "chrome"}
+
+    # Check known sites
+    for site_name, url in _SITE_URLS.items():
+        if site_name in task_lower:
+            return {"url": url, "site_name": site_name, "browser": "chrome"}
+
+    # Try to extract domain
+    domain_match = re.search(r'(\w+\.(?:com|org|net|io|dev|tv|co))', task_lower)
+    if domain_match:
+        return {"url": f"https://{domain_match.group(1)}", "browser": "chrome"}
+
+    return {"url": "https://www.google.com", "browser": "chrome"}
+
+
+def _extract_app_launch(task: str) -> Dict[str, str]:
+    """Extract app name from 'open/launch X'."""
+    match = re.match(
+        r'^(?:please\s+)?(?:open|launch|start|run)\s+(.+?)\.?\s*$',
+        task.strip(), re.IGNORECASE,
+    )
+    if match:
+        return {"app_name": match.group(1).strip()}
+    return {"app_name": task}
+
+
+# ---------------------------------------------------------------------------
+# Built-in step builders
+# ---------------------------------------------------------------------------
+
+def _build_web_search_params(
+    task: str, variables: Dict[str, str], prev_result: Any = None,
+) -> Dict[str, Any]:
+    return {"query": variables.get("query", task)}
+
+
+def _build_open_url_in_chrome(
+    task: str, variables: Dict[str, str], prev_result: Any = None,
+) -> Dict[str, Any]:
+    url = variables.get("found_url") or variables.get("url", "")
+    browser = variables.get("browser", "chrome")
+    return {"action": "start_program", "target": f"{browser} {url}"}
+
+
+def _build_open_website(
+    task: str, variables: Dict[str, str], prev_result: Any = None,
+) -> Dict[str, Any]:
+    url = variables.get("url", "https://www.google.com")
+    browser = variables.get("browser", "chrome")
+    return {"action": "start_program", "target": f"{browser} {url}"}
+
+
+def _build_launch_app(
+    task: str, variables: Dict[str, str], prev_result: Any = None,
+) -> Dict[str, Any]:
+    return {"action": "start_program", "target": variables.get("app_name", "")}
+
+
+def _extract_url_from_search(result: Any) -> Dict[str, str]:
+    """Extract the best URL from a web_search result."""
+    text = str(result.output if hasattr(result, "output") else result)
+    url = extract_first_url(text)
+    return {"found_url": url or ""}
+
+
+def _extract_url_from_search_with_keyword(
+    result: Any, variables: Dict[str, str],
+) -> Dict[str, str]:
+    """Extract URL from search results, preferring keyword match."""
+    text = str(result.output if hasattr(result, "output") else result)
+    keyword = variables.get("media_name", variables.get("query", ""))
+    url = extract_best_url(text, keyword)
+    return {"found_url": url or ""}
+
+
+# ---------------------------------------------------------------------------
+# Execution Path Router
+# ---------------------------------------------------------------------------
+
+class ExecutionPathRouter:
+    """Routes user tasks to deterministic execution paths.
+
+    When a path matches, it executes the workflow step-by-step without
+    involving the LLM for flow control. Records outcomes for learning.
+    """
+
+    OUTCOMES_FILE = "path_outcomes.json"
+
+    def __init__(
+        self,
+        tool_registry: ToolRegistry,
+        model_nexus: Optional[ModelNexus] = None,
+        app_discovery: Any = None,
+        persist_dir: str = ".",
+    ):
+        self.tools = tool_registry
+        self.model = model_nexus
+        self.app_discovery = app_discovery
+        self.persist_dir = persist_dir
+        self.paths: List[ExecutionPath] = []
+        self.outcomes: Dict[str, PathOutcome] = {}
+        self._load_outcomes()
+        self._register_default_paths()
+
+    # ------------------------------------------------------------------
+    # Path registration
+    # ------------------------------------------------------------------
+
+    def register(self, path: ExecutionPath) -> None:
+        """Register an execution path."""
+        self.paths.append(path)
+        # Keep sorted by priority (highest first)
+        self.paths.sort(key=lambda p: -p.priority)
+        logger.info("Registered execution path: %s (priority=%d)", path.name, path.priority)
+
+    def _register_default_paths(self) -> None:
+        """Register the built-in execution paths."""
+
+        # ----- Path: play_media_on_youtube -----
+        # "play Cradles by Sub Urban on YouTube"
+        # "open YouTube and play Cradles"
+        # "watch X on YouTube"
+        self.register(ExecutionPath(
+            name="play_media_on_youtube",
+            pattern=re.compile(
+                r'\b(?:play|watch|listen\s+to)\b.*\b(?:on\s+)?(?:youtube|browser|chrome)\b|'
+                r'\b(?:open\s+)?(?:youtube|chrome)\b.*\b(?:play|watch|listen)\b',
+                re.IGNORECASE,
+            ),
+            steps=[
+                ExecutionStep(
+                    tool="web_search",
+                    build_params=_build_web_search_params,
+                    extract=lambda result, variables={}: _extract_url_from_search_with_keyword(result, variables),
+                    description="Search for the media on YouTube",
+                ),
+                ExecutionStep(
+                    tool="system_control",
+                    build_params=_build_open_url_in_chrome,
+                    description="Open the found YouTube URL in Chrome",
+                    delay=1.0,
+                ),
+            ],
+            description="Search for media on YouTube, then open the URL in Chrome",
+            extract_params=_extract_play_media,
+            priority=80,
+        ))
+
+        # ----- Path: search_and_open_url -----
+        # "find the URL for X and open Chrome to it"
+        # "search for X and open the link"
+        # "look up X and open it"
+        self.register(ExecutionPath(
+            name="search_and_open_url",
+            pattern=re.compile(
+                r'\b(?:find|search|look\s+up)\b.*\b(?:and|then)\s+'
+                r'(?:open|launch|go\s+to|navigate)',
+                re.IGNORECASE,
+            ),
+            steps=[
+                ExecutionStep(
+                    tool="web_search",
+                    build_params=_build_web_search_params,
+                    extract=lambda result, variables={}: _extract_url_from_search_with_keyword(result, variables),
+                    description="Search for the requested content",
+                ),
+                ExecutionStep(
+                    tool="system_control",
+                    build_params=_build_open_url_in_chrome,
+                    description="Open the found URL in Chrome",
+                    delay=1.0,
+                ),
+            ],
+            description="Search for something, then open the found URL",
+            extract_params=_extract_search_and_open,
+            priority=75,
+        ))
+
+        # ----- Path: open_website -----
+        # "open YouTube"
+        # "go to google.com"
+        # "open reddit"
+        # Must NOT match "open Discord" (desktop app) or "open Chrome" (just browser)
+        self.register(ExecutionPath(
+            name="open_website",
+            pattern=re.compile(
+                r'^(?:please\s+)?(?:open|go\s+to|visit|navigate\s+to)\s+'
+                r'(?:the\s+)?'
+                r'(?:youtube|google|gmail|reddit|twitter|x\.com|github|facebook|'
+                r'instagram|twitch|amazon|netflix|spotify|wikipedia|linkedin|'
+                r'stackoverflow|stack\s+overflow|'
+                r'\w+\.(?:com|org|net|io|dev|tv|co))'
+                r'(?:\s|$|\.)',
+                re.IGNORECASE,
+            ),
+            steps=[
+                ExecutionStep(
+                    tool="system_control",
+                    build_params=_build_open_website,
+                    description="Open the website in Chrome",
+                    delay=0.5,
+                ),
+            ],
+            description="Open a known website directly in Chrome",
+            extract_params=_extract_open_website,
+            priority=70,
+        ))
+
+        # ----- Path: search_only -----
+        # "search for the weather"
+        # "what is quantum computing"
+        # "find info about Python"
+        # This is LOW priority — only matches if nothing more specific does
+        self.register(ExecutionPath(
+            name="search_only",
+            pattern=re.compile(
+                r'^(?:please\s+)?(?:search\s+(?:for|the\s+web\s+for)\s+|'
+                r'find\s+(?:me\s+)?(?:info(?:rmation)?\s+(?:about|on)\s+)?|'
+                r'look\s+up\s+|google\s+|what\s+is\s+|who\s+is\s+|'
+                r'when\s+(?:was|did|is)\s+|where\s+is\s+|how\s+(?:to|do|does|many|much)\s+)',
+                re.IGNORECASE,
+            ),
+            steps=[
+                ExecutionStep(
+                    tool="web_search",
+                    build_params=_build_web_search_params,
+                    description="Search the web for information",
+                ),
+            ],
+            description="Search the web and return results as the answer",
+            extract_params=_extract_search_query,
+            priority=20,
+        ))
+
+    # ------------------------------------------------------------------
+    # Path matching
+    # ------------------------------------------------------------------
+
+    def match(self, task: str) -> Optional[Tuple[ExecutionPath, Dict[str, str]]]:
+        """Find the best execution path for a task.
+
+        Returns (path, extracted_params) or None if no path matches.
+        Considers outcome history to prefer paths with higher success rates.
+        """
+        # Exclude math expressions — let the ReAct agent handle these
+        # (it has the calculator tool)
+        if _MATH_RE.search(task):
+            return None
+
+        candidates: List[Tuple[float, ExecutionPath, Dict[str, str]]] = []
+
+        for path in self.paths:
+            if path.pattern.search(task):
+                params = {}
+                if path.extract_params:
+                    params = path.extract_params(task)
+
+                # Score = priority * success_rate_weight
+                outcome = self.outcomes.get(path.name)
+                if outcome and outcome.total >= 3:
+                    # Weight by success rate once we have enough data
+                    score = path.priority * (0.5 + 0.5 * outcome.success_rate)
+                else:
+                    score = path.priority
+
+                candidates.append((score, path, params))
+
+        if not candidates:
+            return None
+
+        # Sort by score descending, pick the best
+        candidates.sort(key=lambda x: -x[0])
+        best_score, best_path, best_params = candidates[0]
+
+        logger.info(
+            "Matched execution path '%s' (score=%.1f) for: %s",
+            best_path.name, best_score, task[:80],
+        )
+        return best_path, best_params
+
+    # ------------------------------------------------------------------
+    # Path execution
+    # ------------------------------------------------------------------
+
+    def execute(
+        self,
+        path: ExecutionPath,
+        params: Dict[str, str],
+        task: str,
+        visual_verify_fn: Optional[Callable] = None,
+    ) -> Dict[str, Any]:
+        """Execute a path step-by-step, returning a result dict.
+
+        Returns:
+            {
+                "answer": str,
+                "reasoning_trace": list,
+                "tools_used": list,
+                "iterations": int,
+                "path_name": str,
+                "success": bool,
+            }
+        """
+        variables = dict(params)
+        reasoning_trace = []
+        tools_used = []
+        last_result = None
+        success = True
+        answer_parts = []
+
+        for i, step in enumerate(path.steps):
+            step_num = i + 1
+            logger.info(
+                "Path '%s' step %d/%d: %s -> %s",
+                path.name, step_num, len(path.steps),
+                step.tool, step.description,
+            )
+
+            # Build parameters for this step
+            try:
+                tool_params = step.build_params(task, variables, last_result)
+            except Exception as exc:
+                logger.error("Failed to build params for step %d: %s", step_num, exc)
+                success = False
+                answer_parts.append(f"Failed at step {step_num}: could not prepare parameters.")
+                break
+
+            # Execute the tool
+            tools_used.append({"tool": step.tool, "input": tool_params})
+            reasoning_trace.append({
+                "thought": f"Step {step_num}/{len(path.steps)}: {step.description}",
+                "action": step.tool,
+                "action_input": tool_params,
+            })
+
+            try:
+                result = self.tools.execute(step.tool, **tool_params)
+            except Exception as exc:
+                logger.error("Step %d tool execution failed: %s", step_num, exc)
+                reasoning_trace[-1]["observation"] = f"Error: {exc}"
+                success = False
+                answer_parts.append(f"Failed at step {step_num}: {exc}")
+                break
+
+            last_result = result
+            result_str = str(result.output if result.success else result.error)
+            reasoning_trace[-1]["observation"] = result_str[:500]
+
+            if not result.success:
+                logger.warning(
+                    "Step %d failed: %s", step_num, result.error,
+                )
+                success = False
+                answer_parts.append(
+                    f"Step {step_num} ({step.tool}) failed: {result.error}"
+                )
+                break
+
+            # Visual verification for program launches
+            if visual_verify_fn and step.tool == "system_control":
+                verified = visual_verify_fn(result, step.tool, tool_params)
+                if verified != str(result):
+                    answer_parts.append(verified)
+
+            # Extract variables for next step
+            if step.extract:
+                try:
+                    extracted = step.extract(result, variables)
+                    variables.update(extracted)
+                    logger.debug("Extracted variables: %s", extracted)
+
+                    # Abort if we needed a URL but didn't find one
+                    if "found_url" in extracted and not extracted["found_url"]:
+                        success = False
+                        answer_parts.append(
+                            f"Could not find a URL in the search results."
+                        )
+                        break
+                except Exception as exc:
+                    logger.warning("Variable extraction failed at step %d: %s", step_num, exc)
+
+            # Delay for UI to settle
+            if step.delay > 0:
+                import time as _time
+                _time.sleep(step.delay)
+
+        # Build final answer
+        if success:
+            answer = self._build_success_answer(path, variables, tools_used, last_result)
+        else:
+            answer = " ".join(answer_parts) if answer_parts else "The workflow failed."
+
+        # Record outcome
+        self.record_outcome(path.name, success, "" if success else answer)
+
+        return {
+            "answer": answer,
+            "reasoning_trace": reasoning_trace,
+            "tools_used": tools_used,
+            "iterations": len(path.steps),
+            "path_name": path.name,
+            "success": success,
+        }
+
+    def execute_streaming(
+        self,
+        path: ExecutionPath,
+        params: Dict[str, str],
+        task: str,
+        visual_verify_fn: Optional[Callable] = None,
+    ) -> Generator[Dict[str, Any], None, None]:
+        """Execute a path step-by-step, yielding events for streaming.
+
+        Yields the same event types as ReActAgent.run_streaming().
+        """
+        variables = dict(params)
+        tools_used = []
+        last_result = None
+        success = True
+        error_msg = ""
+
+        yield {
+            "type": "thought",
+            "content": f"Using execution path '{path.name}': {path.description}",
+        }
+
+        for i, step in enumerate(path.steps):
+            step_num = i + 1
+
+            # Build parameters
+            try:
+                tool_params = step.build_params(task, variables, last_result)
+            except Exception as exc:
+                success = False
+                error_msg = f"Failed to prepare step {step_num}: {exc}"
+                break
+
+            yield {
+                "type": "thought",
+                "content": f"Step {step_num}/{len(path.steps)}: {step.description}",
+            }
+            yield {"type": "tool_call", "tool": step.tool, "input": tool_params}
+
+            # Execute
+            try:
+                result = self.tools.execute(step.tool, **tool_params)
+            except Exception as exc:
+                yield {
+                    "type": "tool_result",
+                    "tool": step.tool,
+                    "output": str(exc),
+                    "success": False,
+                }
+                success = False
+                error_msg = f"Step {step_num} failed: {exc}"
+                break
+
+            tools_used.append({"tool": step.tool, "input": tool_params})
+            last_result = result
+            result_str = str(result.output if result.success else result.error)
+
+            yield {
+                "type": "tool_result",
+                "tool": step.tool,
+                "output": result_str[:1000],
+                "success": result.success,
+            }
+
+            if not result.success:
+                success = False
+                error_msg = f"Step {step_num} ({step.tool}) failed: {result.error}"
+                break
+
+            # Extract variables
+            if step.extract:
+                try:
+                    extracted = step.extract(result, variables)
+                    variables.update(extracted)
+                    if "found_url" in extracted and not extracted["found_url"]:
+                        success = False
+                        error_msg = "Could not find a URL in the search results."
+                        break
+                except Exception as exc:
+                    logger.warning("Extraction failed: %s", exc)
+
+            # Delay
+            if step.delay > 0:
+                import time as _time
+                _time.sleep(step.delay)
+
+        # Final answer
+        if success:
+            answer = self._build_success_answer(path, variables, tools_used, last_result)
+        else:
+            answer = error_msg or "The workflow failed."
+
+        self.record_outcome(path.name, success, "" if success else answer)
+
+        yield {"type": "answer", "content": answer}
+
+    # ------------------------------------------------------------------
+    # Answer generation
+    # ------------------------------------------------------------------
+
+    def _build_success_answer(
+        self,
+        path: ExecutionPath,
+        variables: Dict[str, str],
+        tools_used: List[Dict],
+        last_result: Any,
+    ) -> str:
+        """Build a natural-language success answer for a completed path."""
+        name = path.name
+
+        if name == "play_media_on_youtube":
+            media = variables.get("media_name", "the media")
+            url = variables.get("found_url", "")
+            return f"Found and opened {media} on YouTube. URL: {url}"
+
+        if name == "search_and_open_url":
+            url = variables.get("found_url", "")
+            query = variables.get("query", "")
+            return f"Found a result for '{query}' and opened it in Chrome. URL: {url}"
+
+        if name == "open_website":
+            site = variables.get("site_name", variables.get("url", "the website"))
+            return f"Opened {site} in Chrome."
+
+        if name == "search_only":
+            # For search-only, return the actual search results
+            if last_result and hasattr(last_result, "output"):
+                return str(last_result.output)
+            return str(last_result) if last_result else "Search completed."
+
+        # Generic
+        steps_desc = ", ".join(t["tool"] for t in tools_used)
+        return f"Completed workflow '{name}' using: {steps_desc}."
+
+    # ------------------------------------------------------------------
+    # Outcome persistence
+    # ------------------------------------------------------------------
+
+    def record_outcome(self, path_name: str, success: bool, error: str = "") -> None:
+        """Record the outcome of a path execution."""
+        if path_name not in self.outcomes:
+            self.outcomes[path_name] = PathOutcome(path_name=path_name)
+
+        outcome = self.outcomes[path_name]
+        if success:
+            outcome.success_count += 1
+        else:
+            outcome.fail_count += 1
+            outcome.last_error = error[:200]
+        outcome.last_used = time.time()
+
+        self._save_outcomes()
+
+    def _outcomes_path(self) -> str:
+        return os.path.join(self.persist_dir, self.OUTCOMES_FILE)
+
+    def _load_outcomes(self) -> None:
+        path = self._outcomes_path()
+        if not os.path.exists(path):
+            return
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            for name, record in data.items():
+                self.outcomes[name] = PathOutcome.from_dict(record)
+            logger.info("Loaded %d path outcomes", len(self.outcomes))
+        except Exception as exc:
+            logger.warning("Failed to load path outcomes: %s", exc)
+
+    def _save_outcomes(self) -> None:
+        import tempfile
+        path = self._outcomes_path()
+        target_dir = os.path.dirname(path) or "."
+        data = {name: o.to_dict() for name, o in self.outcomes.items()}
+        try:
+            fd, tmp = tempfile.mkstemp(dir=target_dir, suffix=".tmp", prefix=".po_")
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(data, f, indent=2)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp, path)
+        except Exception as exc:
+            logger.warning("Failed to save path outcomes: %s", exc)
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+
+    def get_stats(self) -> Dict[str, Any]:
+        """Return stats about registered paths and outcomes."""
+        return {
+            "registered_paths": len(self.paths),
+            "path_names": [p.name for p in self.paths],
+            "outcomes": {
+                name: {
+                    "success": o.success_count,
+                    "fail": o.fail_count,
+                    "rate": f"{o.success_rate:.0%}",
+                }
+                for name, o in self.outcomes.items()
+            },
+        }

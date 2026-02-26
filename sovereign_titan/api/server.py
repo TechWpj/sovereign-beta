@@ -601,6 +601,8 @@ class TitanAPIServer:
                         "incomplete": result.get("incomplete", False),
                         "route": "react_agent",
                     }
+                    if result.get("path_name"):
+                        agent_metadata["execution_path"] = result["path_name"]
                 else:
                     # Default: route through fleet (auto-classifies) or model_nexus
                     model_nexus = None

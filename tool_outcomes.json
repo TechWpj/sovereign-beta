@@ -2,12 +2,12 @@
   "open_program": [
     {
       "tool": "system_control",
-      "params_summary": "action=start_program; target=chrome https://youtu.be/Hn4sfC2PbhI",
+      "params_summary": "action=start_program; target=chrome https://m.youtube.com/watch?v=ien",
       "success": true,
       "fail_count": 57,
-      "success_count": 60,
+      "success_count": 61,
       "last_error": "Unknown action: start-program. Available: kill_process, start_program, start_service, stop_service, restart_service, set_resolution, connect_wifi, disconnect_wifi, enable_adapter, disable_adapter, con",
-      "last_used": 1772092557.6702695
+      "last_used": 1772093584.4349952
     },
     {
       "tool": "shell",
@@ -20,21 +20,21 @@
     },
     {
       "tool": "web_fetch",
-      "params_summary": "extract_text=False; url=https://www.xbox.com/en-US/apps/xbox-app",
+      "params_summary": "url=https://www.youtube.com/watch?v=KBtk5FUe",
       "success": true,
       "fail_count": 2,
-      "success_count": 11,
+      "success_count": 12,
       "last_error": "Fetch failed: Client error '404 Not Found' for url 'https://www.microsoft.com/en-us/store/search?q=xbox+app'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/404",
-      "last_used": 1772025075.5641878
+      "last_used": 1772093894.470871
     },
     {
       "tool": "web_search",
-      "params_summary": "query=cradles sub urban youtube; timeout=150",
+      "params_summary": "query=Cradles SubUrban YouTube",
       "success": true,
       "fail_count": 0,
-      "success_count": 31,
+      "success_count": 37,
       "last_error": "",
-      "last_used": 1772092556.5930638
+      "last_used": 1772094630.1697793
     },
     {
       "tool": "code_execute",
@@ -74,12 +74,12 @@
     },
     {
       "tool": "browser_interact",
-      "params_summary": "action=goto; url=https://www.youtube.com/watch?v=JG3eL74j",
+      "params_summary": "action=fill; selector=#search-form input[type=text]; value=Cradles",
       "success": false,
-      "fail_count": 2,
+      "fail_count": 6,
       "success_count": 0,
       "last_error": "Browser automation not available (playwright not installed). Install with: pip install playwright && python -m playwright install",
-      "last_used": 1772090803.6876276
+      "last_used": 1772094161.728977
     },
     {
       "tool": "window_control",
@@ -114,21 +114,21 @@
   "web_search": [
     {
       "tool": "web_search",
-      "params_summary": "max_results=3; query=lofi music",
+      "params_summary": "max_results=3; query=latest AMD drivers",
       "success": true,
       "fail_count": 0,
-      "success_count": 37,
+      "success_count": 42,
       "last_error": "",
-      "last_used": 1772093075.9866333
+      "last_used": 1772094645.2753344
     },
     {
       "tool": "memory_search",
-      "params_summary": "n_results=5; query=RSI Launcher Star Citizen",
+      "params_summary": "max_results=3; query=latest AMD driver",
       "success": true,
       "fail_count": 0,
-      "success_count": 4,
+      "success_count": 6,
       "last_error": "",
-      "last_used": 1772014308.1166391
+      "last_used": 1772094204.2902827
     },
     {
       "tool": "shell",
@@ -168,21 +168,21 @@
     },
     {
       "tool": "web_fetch",
-      "params_summary": "max_results=3; query=AMD GPUs latest",
+      "params_summary": "query=AMD latest driver; timeout=30",
       "success": true,
-      "fail_count": 1,
+      "fail_count": 4,
       "success_count": 1,
-      "last_error": "Only HTTP/HTTPS URLs are allowed. Got: AMD GPUs latest",
-      "last_used": 1772092304.444752
+      "last_error": "Only HTTP/HTTPS URLs are allowed. Got: AMD latest driver",
+      "last_used": 1772094218.3090246
     },
     {
       "tool": "system_control",
-      "params_summary": "action=web_fetch",
+      "params_summary": "action=start_program; target=$url",
       "success": true,
-      "fail_count": 2,
-      "success_count": 2,
-      "last_error": "Unknown action: web_fetch. Available: kill_process, start_program, start_service, stop_service, restart_service, set_resolution, connect_wifi, disconnect_wifi, enable_adapter, disable_adapter, connect",
-      "last_used": 1772092079.6483366
+      "fail_count": 3,
+      "success_count": 4,
+      "last_error": "Program '$url' not found.",
+      "last_used": 1772094217.7165048
     }
   ],
   "open_url": [
@@ -191,9 +191,9 @@
       "params_summary": "action=start_program; target=chrome https://www.youtube.com",
       "success": true,
       "fail_count": 0,
-      "success_count": 13,
+      "success_count": 15,
       "last_error": "",
-      "last_used": 1772092645.7188275
+      "last_used": 1772093902.4766002
     },
     {
       "tool": "web_fetch",
@@ -217,10 +217,10 @@
       "tool": "browser_interact",
       "params_summary": "action=fill; selector=#search-input",
       "success": false,
-      "fail_count": 2,
+      "fail_count": 4,
       "success_count": 0,
       "last_error": "No value provided for fill action",
-      "last_used": 1772092644.6740587
+      "last_used": 1772093901.5340645
     }
   ],
   "play_media": [
@@ -264,12 +264,12 @@
   "calculate": [
     {
       "tool": "calculator",
-      "params_summary": "expression=1547 * 83 + 291",
+      "params_summary": "expression=1547 * 382",
       "success": true,
       "fail_count": 0,
-      "success_count": 17,
+      "success_count": 22,
       "last_error": "",
-      "last_used": 1772093056.079045
+      "last_used": 1772096019.0000947
     },
     {
       "tool": "code_execute",

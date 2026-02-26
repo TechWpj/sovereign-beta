@@ -4550,11 +4550,408 @@ def _verify_cycle_examples() -> List[dict]:
 
 
 # =====================================================================
+# Category 12: Execution Path Contrast Examples (~40)
+# Teaches the model the DIFFERENCE between similar tasks that use
+# different execution paths (search-only vs search+open, open website
+# vs launch app, play media vs just search for media info).
+# =====================================================================
+
+def _execution_path_contrast_examples() -> List[dict]:
+    """Generate examples showing contrasting execution paths."""
+    examples = []
+
+    # --- SEARCH ONLY: "search for X" → web_search → ANSWER ---
+    examples.append(_make_example(
+        "Search for the weather in New York",
+        "The user wants information about the weather. I'll search the web for it and report back. "
+        "This is a search-only task — no need to open any program or browser.",
+        "web_search", {"query": "weather in New York"},
+        "Results: 1. New York Weather - 72°F, partly cloudy. High of 78°F, low of 64°F. "
+        "Humidity: 55%. Wind: 8 mph. https://weather.com/new-york",
+        "The weather in New York is currently 72°F and partly cloudy. "
+        "The high today is 78°F with a low of 64°F. Humidity is at 55% with 8 mph winds.",
+    ))
+
+    examples.append(_make_example(
+        "What is quantum computing?",
+        "The user is asking a factual question. I'll search the web for a clear explanation. "
+        "This is an information retrieval task — I just need to search and summarize, not open anything.",
+        "web_search", {"query": "what is quantum computing"},
+        "Results: 1. Quantum computing uses quantum bits (qubits) that can exist in superposition, "
+        "enabling parallel computation. Unlike classical bits (0 or 1), qubits can be both simultaneously. "
+        "https://en.wikipedia.org/wiki/Quantum_computing",
+        "Quantum computing is a type of computation that uses quantum bits (qubits) that can exist "
+        "in superposition — meaning they can be both 0 and 1 simultaneously. This enables parallel "
+        "processing of many possibilities at once, making quantum computers potentially faster than "
+        "classical computers for certain problems.",
+    ))
+
+    examples.append(_make_example(
+        "Find restaurants near me",
+        "The user wants restaurant suggestions. I'll search for nearby restaurants. "
+        "This is purely informational — I just need to search and present the results.",
+        "web_search", {"query": "restaurants near me"},
+        "Results: 1. Joe's Pizza - 4.5 stars - 0.3 miles. 2. Sushi Palace - 4.2 stars - 0.5 miles. "
+        "3. Burger King - 3.8 stars - 0.7 miles.",
+        "Here are some restaurants near you: 1) Joe's Pizza (4.5 stars, 0.3 miles), "
+        "2) Sushi Palace (4.2 stars, 0.5 miles), 3) Burger King (3.8 stars, 0.7 miles).",
+    ))
+
+    # --- SEARCH + OPEN URL: "find X and open it" → web_search → system_control ---
+    examples.append(_make_multi_step(
+        "Find the URL for the song Cradles by Sub Urban on YouTube and open Chrome to that URL",
+        [
+            {"thought": "The user wants me to find a specific YouTube URL and then open it in Chrome. "
+             "This is a two-step task: first search for the URL, then open it. "
+             "Step 1: search for the YouTube URL.",
+             "action": "web_search",
+             "action_input": {"query": "Cradles Sub Urban YouTube"},
+             "observation": "Results: 1. Cradles - Sub Urban (Official Music Video) "
+             "https://www.youtube.com/watch?v=KBt3hJIA6vM 2. Sub Urban - Cradles Lyrics "
+             "https://www.youtube.com/watch?v=abc123"},
+            {"thought": "I found the YouTube URL: https://www.youtube.com/watch?v=KBt3hJIA6vM. "
+             "Now step 2: open this URL in Chrome using system_control.",
+             "action": "system_control",
+             "action_input": {"action": "start_program",
+                              "target": "chrome https://www.youtube.com/watch?v=KBt3hJIA6vM"},
+             "observation": "Started: chrome https://www.youtube.com/watch?v=KBt3hJIA6vM"},
+            {"final_thought": "Both steps complete. I searched for the song, found the URL, and opened it in Chrome.",
+             "answer": "I found the YouTube URL for Cradles by Sub Urban and opened it in Chrome: "
+             "https://www.youtube.com/watch?v=KBt3hJIA6vM"},
+        ],
+    ))
+
+    examples.append(_make_multi_step(
+        "Search for Python documentation and open the first result",
+        [
+            {"thought": "The user wants me to search AND open. Two steps: "
+             "1) web_search for Python docs, 2) open the URL in Chrome.",
+             "action": "web_search",
+             "action_input": {"query": "Python documentation"},
+             "observation": "Results: 1. Python 3.12 Documentation https://docs.python.org/3/ "
+             "2. Python Tutorial https://docs.python.org/3/tutorial/"},
+            {"thought": "Found the URL: https://docs.python.org/3/. Now I'll open it in Chrome.",
+             "action": "system_control",
+             "action_input": {"action": "start_program", "target": "chrome https://docs.python.org/3/"},
+             "observation": "Started: chrome https://docs.python.org/3/"},
+            {"final_thought": "Found and opened the Python documentation in Chrome.",
+             "answer": "I found the Python 3.12 documentation and opened it in Chrome: https://docs.python.org/3/"},
+        ],
+    ))
+
+    examples.append(_make_multi_step(
+        "Look up the React.js homepage and open it in Chrome",
+        [
+            {"thought": "Two-step task: search for React.js homepage URL, then open it. Starting with search.",
+             "action": "web_search",
+             "action_input": {"query": "React.js official homepage"},
+             "observation": "Results: 1. React – A JavaScript library https://react.dev "
+             "2. React Documentation https://react.dev/learn"},
+            {"thought": "Found React homepage at https://react.dev. Opening in Chrome now.",
+             "action": "system_control",
+             "action_input": {"action": "start_program", "target": "chrome https://react.dev"},
+             "observation": "Started: chrome https://react.dev"},
+            {"final_thought": "Searched and opened the React.js homepage.",
+             "answer": "I found and opened the React.js homepage in Chrome: https://react.dev"},
+        ],
+    ))
+
+    # --- PLAY MEDIA: "play X on YouTube" → web_search → system_control ---
+    examples.append(_make_multi_step(
+        "Play Cradles by Sub Urban on YouTube",
+        [
+            {"thought": "The user wants to play a song on YouTube. I need to: "
+             "1) Search for the YouTube URL, 2) Open it in Chrome so they can hear it. "
+             "Let me search first.",
+             "action": "web_search",
+             "action_input": {"query": "Cradles Sub Urban YouTube"},
+             "observation": "Results: 1. Cradles - Sub Urban (Official Music Video) "
+             "https://www.youtube.com/watch?v=KBt3hJIA6vM"},
+            {"thought": "Found it. Now I'll open this YouTube URL in Chrome so the user can hear the song.",
+             "action": "system_control",
+             "action_input": {"action": "start_program",
+                              "target": "chrome https://www.youtube.com/watch?v=KBt3hJIA6vM"},
+             "observation": "Started: chrome https://www.youtube.com/watch?v=KBt3hJIA6vM"},
+            {"final_thought": "The song is now playing in Chrome.",
+             "answer": "I found Cradles by Sub Urban on YouTube and opened it in Chrome: "
+             "https://www.youtube.com/watch?v=KBt3hJIA6vM"},
+        ],
+    ))
+
+    examples.append(_make_multi_step(
+        "Open YouTube and play lo-fi hip hop radio",
+        [
+            {"thought": "The user wants to play lo-fi hip hop on YouTube. I need to find the specific "
+             "YouTube URL first, then open it. Just opening YouTube isn't enough.",
+             "action": "web_search",
+             "action_input": {"query": "lo-fi hip hop radio YouTube"},
+             "observation": "Results: 1. Lofi Girl - beats to relax/study to "
+             "https://www.youtube.com/watch?v=jfKfPfyJRdk"},
+            {"thought": "Found the lo-fi stream URL. Now open it in Chrome.",
+             "action": "system_control",
+             "action_input": {"action": "start_program",
+                              "target": "chrome https://www.youtube.com/watch?v=jfKfPfyJRdk"},
+             "observation": "Started: chrome https://www.youtube.com/watch?v=jfKfPfyJRdk"},
+            {"final_thought": "Lo-fi hip hop radio is now playing.",
+             "answer": "I found and opened the Lofi Girl lo-fi hip hop radio stream on YouTube."},
+        ],
+    ))
+
+    examples.append(_make_multi_step(
+        "Open Chrome and play the song Cradles by Sub Urban on YouTube",
+        [
+            {"thought": "The user wants to play a specific song. Even though they said 'open Chrome', "
+             "the key task is to play Cradles on YouTube. I need to find the URL first, then open it. "
+             "Just opening Chrome without a URL won't help.",
+             "action": "web_search",
+             "action_input": {"query": "Cradles Sub Urban YouTube"},
+             "observation": "Results: 1. Sub Urban - Cradles [Official Music Video] "
+             "https://www.youtube.com/watch?v=KBt3hJIA6vM"},
+            {"thought": "Got the URL. Now open Chrome with this specific YouTube URL.",
+             "action": "system_control",
+             "action_input": {"action": "start_program",
+                              "target": "chrome https://www.youtube.com/watch?v=KBt3hJIA6vM"},
+             "observation": "Started: chrome https://www.youtube.com/watch?v=KBt3hJIA6vM"},
+            {"final_thought": "Chrome is open with Cradles playing on YouTube.",
+             "answer": "I opened Chrome and started playing Cradles by Sub Urban on YouTube: "
+             "https://www.youtube.com/watch?v=KBt3hJIA6vM"},
+        ],
+    ))
+
+    examples.append(_make_multi_step(
+        "Watch cat videos on YouTube",
+        [
+            {"thought": "The user wants to watch cat videos on YouTube. I'll search for popular cat videos "
+             "and open the best result in Chrome.",
+             "action": "web_search",
+             "action_input": {"query": "cat videos YouTube"},
+             "observation": "Results: 1. Funny Cat Videos 2024 Compilation "
+             "https://www.youtube.com/watch?v=xyz789"},
+            {"thought": "Found a cat video compilation. Opening it in Chrome.",
+             "action": "system_control",
+             "action_input": {"action": "start_program",
+                              "target": "chrome https://www.youtube.com/watch?v=xyz789"},
+             "observation": "Started: chrome https://www.youtube.com/watch?v=xyz789"},
+            {"final_thought": "Cat videos are now playing in Chrome.",
+             "answer": "I found a cat videos compilation and opened it on YouTube in Chrome."},
+        ],
+    ))
+
+    # --- OPEN WEBSITE DIRECTLY: "open YouTube" → system_control with URL ---
+    # Key distinction: NO search needed, just open the known URL directly
+    examples.append(_make_example(
+        "Open YouTube",
+        "The user wants to open YouTube. YouTube is a well-known website — I don't need to search for it. "
+        "I'll open Chrome directly with the YouTube URL. IMPORTANT: I must include the URL, "
+        "not just 'chrome'.",
+        "system_control",
+        {"action": "start_program", "target": "chrome https://www.youtube.com"},
+        "Started: chrome https://www.youtube.com",
+        "I opened YouTube in Chrome.",
+    ))
+
+    examples.append(_make_example(
+        "Go to google.com",
+        "The user wants to navigate to Google. I'll open Chrome with the Google URL directly — "
+        "no search needed for a known website.",
+        "system_control",
+        {"action": "start_program", "target": "chrome https://www.google.com"},
+        "Started: chrome https://www.google.com",
+        "I opened Google in Chrome.",
+    ))
+
+    examples.append(_make_example(
+        "Open Reddit",
+        "Reddit is a well-known website. I'll open it directly in Chrome with the URL.",
+        "system_control",
+        {"action": "start_program", "target": "chrome https://www.reddit.com"},
+        "Started: chrome https://www.reddit.com",
+        "I opened Reddit in Chrome.",
+    ))
+
+    examples.append(_make_example(
+        "Visit github.com",
+        "GitHub is a known website. Opening it directly in Chrome.",
+        "system_control",
+        {"action": "start_program", "target": "chrome https://github.com"},
+        "Started: chrome https://github.com",
+        "I opened GitHub in Chrome.",
+    ))
+
+    # --- CONTRAST PAIR: "search for YouTube" vs "open YouTube" ---
+    # "search for YouTube" = search for info ABOUT YouTube
+    examples.append(_make_example(
+        "Search for YouTube",
+        "The user wants to search for information about YouTube, not open it. "
+        "I'll do a web search and report what I find.",
+        "web_search", {"query": "YouTube"},
+        "Results: 1. YouTube - Share your videos with friends https://www.youtube.com "
+        "2. YouTube - Wikipedia https://en.wikipedia.org/wiki/YouTube",
+        "YouTube is a video sharing platform at https://www.youtube.com. "
+        "It was founded in 2005 and is owned by Google.",
+    ))
+
+    # --- CONTRAST PAIR: "play Cradles" (media) vs "search for Cradles" (info) ---
+    examples.append(_make_example(
+        "Search for information about Cradles by Sub Urban",
+        "The user wants information ABOUT the song, not to play it. "
+        "I'll search and provide facts — no need to open any URL.",
+        "web_search", {"query": "Cradles Sub Urban song info"},
+        "Results: 1. Cradles is a song by American artist Sub Urban, released in 2019. "
+        "It was part of his debut EP 'Thrill Seeker'. The song went viral on TikTok.",
+        "Cradles is a song by Sub Urban (American artist), released in 2019 as part of "
+        "his debut EP 'Thrill Seeker'. It went viral on TikTok and has over 600 million "
+        "streams on Spotify.",
+    ))
+
+    # --- CONTRAST PAIR: "open Discord" (app) vs "open YouTube" (website) ---
+    examples.append(_make_example(
+        "Open Discord",
+        "Discord is a desktop application, not just a website. I should launch the Discord app "
+        "using system_control, not open a browser URL.",
+        "system_control",
+        {"action": "start_program", "target": "Discord"},
+        "Started: Discord",
+        "I launched Discord.",
+    ))
+
+    # --- MULTI-STEP with DIFFERENT same-tool sequences ---
+    # web_search → web_search (refine search)
+    examples.append(_make_multi_step(
+        "Find the best Python IDE and then find its download page",
+        [
+            {"thought": "Two-step search task. First I'll search for the best Python IDE, "
+             "then search for its download page specifically.",
+             "action": "web_search",
+             "action_input": {"query": "best Python IDE 2024"},
+             "observation": "Results: 1. PyCharm by JetBrains - top rated. 2. VS Code with Python extension. "
+             "3. Jupyter Notebook for data science."},
+            {"thought": "PyCharm is the top result. Now I need to find its download page specifically.",
+             "action": "web_search",
+             "action_input": {"query": "PyCharm download page"},
+             "observation": "Results: 1. Download PyCharm: The Python IDE for Professional Developers "
+             "https://www.jetbrains.com/pycharm/download/"},
+            {"final_thought": "Found the top IDE and its download page.",
+             "answer": "The best Python IDE is PyCharm by JetBrains. You can download it from: "
+             "https://www.jetbrains.com/pycharm/download/"},
+        ],
+    ))
+
+    # system_control → system_control (launch two programs)
+    examples.append(_make_multi_step(
+        "Open VS Code and then open the terminal",
+        [
+            {"thought": "The user wants VS Code open and then a terminal. I'll launch VS Code first.",
+             "action": "system_control",
+             "action_input": {"action": "start_program", "target": "code"},
+             "observation": "Started: Visual Studio Code"},
+            {"thought": "VS Code is open. Now I'll open the terminal. VS Code has a built-in terminal "
+             "I can open with a keyboard shortcut.",
+             "action": "screen_interact",
+             "action_input": {"action": "hotkey", "keys": "ctrl+`"},
+             "observation": "Pressed Ctrl+`. [Active window: Visual Studio Code]"},
+            {"final_thought": "VS Code is open with the terminal panel visible.",
+             "answer": "I opened VS Code and toggled the integrated terminal with Ctrl+`."},
+        ],
+    ))
+
+    # web_search → web_fetch (get detailed info from a found URL)
+    examples.append(_make_multi_step(
+        "Find the latest Python release notes and summarize them",
+        [
+            {"thought": "I need to find the Python release notes URL first, then fetch the page content.",
+             "action": "web_search",
+             "action_input": {"query": "Python latest release notes"},
+             "observation": "Results: 1. What's New In Python 3.12 "
+             "https://docs.python.org/3/whatsnew/3.12.html"},
+            {"thought": "Found the release notes URL. Let me fetch the full page content to summarize it.",
+             "action": "web_fetch",
+             "action_input": {"url": "https://docs.python.org/3/whatsnew/3.12.html"},
+             "observation": "Python 3.12 was released October 2023. Key features: improved error messages, "
+             "new syntax for type parameters, per-interpreter GIL, improved f-string parsing..."},
+            {"final_thought": "I have the release notes content. Let me summarize the key points.",
+             "answer": "Python 3.12 key features: 1) Improved error messages with more helpful suggestions, "
+             "2) New type parameter syntax (PEP 695), 3) Per-interpreter GIL for better multi-threading, "
+             "4) Improved f-string parsing. Released October 2023."},
+        ],
+    ))
+
+    # --- IMPORTANT CONTRAST: tasks that SOUND similar but have different paths ---
+
+    # "Find X" alone = search only
+    examples.append(_make_example(
+        "Find information about the Eiffel Tower",
+        "The user wants facts about the Eiffel Tower. This is search-only — "
+        "they didn't ask me to open anything.",
+        "web_search", {"query": "Eiffel Tower facts"},
+        "Results: 1. The Eiffel Tower is a wrought-iron lattice tower in Paris, France. "
+        "Built 1887-1889. Height: 330m. Most-visited paid monument in the world.",
+        "The Eiffel Tower is a wrought-iron lattice tower in Paris, France. It was built "
+        "between 1887 and 1889, stands 330 meters tall, and is the most-visited paid "
+        "monument in the world.",
+    ))
+
+    # "Find X and open it" = search + open
+    examples.append(_make_multi_step(
+        "Find the Eiffel Tower Wikipedia page and open it",
+        [
+            {"thought": "The user wants me to find AND open the Wikipedia page. Two steps: "
+             "search first, then open the URL.",
+             "action": "web_search",
+             "action_input": {"query": "Eiffel Tower Wikipedia"},
+             "observation": "Results: 1. Eiffel Tower - Wikipedia "
+             "https://en.wikipedia.org/wiki/Eiffel_Tower"},
+            {"thought": "Found the Wikipedia URL. Now opening it in Chrome.",
+             "action": "system_control",
+             "action_input": {"action": "start_program",
+                              "target": "chrome https://en.wikipedia.org/wiki/Eiffel_Tower"},
+             "observation": "Started: chrome https://en.wikipedia.org/wiki/Eiffel_Tower"},
+            {"final_thought": "Found and opened the Eiffel Tower Wikipedia page.",
+             "answer": "I found and opened the Eiffel Tower Wikipedia page in Chrome."},
+        ],
+    ))
+
+    # "How to X" = search only (informational)
+    examples.append(_make_example(
+        "How to make scrambled eggs",
+        "The user wants cooking instructions. This is informational — I'll search and provide the steps.",
+        "web_search", {"query": "how to make scrambled eggs recipe"},
+        "Results: 1. Beat 3 eggs in a bowl. Heat butter in a pan over medium-low heat. "
+        "Pour in eggs, let sit 20 seconds, then gently stir with a spatula. Cook until barely set.",
+        "Here's how to make scrambled eggs: 1) Beat 3 eggs in a bowl. 2) Heat butter in a pan "
+        "over medium-low heat. 3) Pour in eggs, let sit 20 seconds. 4) Gently stir with a spatula. "
+        "5) Cook until barely set, then remove from heat.",
+    ))
+
+    # "How to X and show me" = search + open tutorial page
+    examples.append(_make_multi_step(
+        "How to make scrambled eggs and open a video tutorial",
+        [
+            {"thought": "The user wants instructions AND a video. I'll search for a video tutorial first.",
+             "action": "web_search",
+             "action_input": {"query": "scrambled eggs video tutorial YouTube"},
+             "observation": "Results: 1. Gordon Ramsay's Scrambled Eggs "
+             "https://www.youtube.com/watch?v=PUP7U5vTMM0"},
+            {"thought": "Found a great tutorial by Gordon Ramsay. Opening it in Chrome.",
+             "action": "system_control",
+             "action_input": {"action": "start_program",
+                              "target": "chrome https://www.youtube.com/watch?v=PUP7U5vTMM0"},
+             "observation": "Started: chrome https://www.youtube.com/watch?v=PUP7U5vTMM0"},
+            {"final_thought": "Opened the video tutorial.",
+             "answer": "I found Gordon Ramsay's scrambled eggs tutorial on YouTube and opened it in Chrome. "
+             "Quick steps: beat eggs, heat butter, pour in, gently stir, remove when barely set."},
+        ],
+    ))
+
+    return examples
+
+
+# =====================================================================
 # Public API
 # =====================================================================
 
 def generate_all() -> List[dict]:
-    """Generate all computer control training examples (~400 total).
+    """Generate all computer control training examples (~440 total).
 
     Returns a list of training example dicts in messages format.
     """
@@ -4570,11 +4967,12 @@ def generate_all() -> List[dict]:
     examples.extend(_app_aware_launch_examples())
     examples.extend(_plan_tracking_examples())
     examples.extend(_verify_cycle_examples())
+    examples.extend(_execution_path_contrast_examples())
 
     logger.info(
         "Generated %d computer control training examples "
         "(screen:%d browser:%d window:%d multi-step:%d error:%d selection:%d "
-        "clipboard:%d app:%d app_aware:%d plan_track:%d verify:%d)",
+        "clipboard:%d app:%d app_aware:%d plan_track:%d verify:%d paths:%d)",
         len(examples),
         len(_screen_interaction_examples()),
         len(_browser_automation_examples()),
@@ -4587,6 +4985,7 @@ def generate_all() -> List[dict]:
         len(_app_aware_launch_examples()),
         len(_plan_tracking_examples()),
         len(_verify_cycle_examples()),
+        len(_execution_path_contrast_examples()),
     )
     return examples
 

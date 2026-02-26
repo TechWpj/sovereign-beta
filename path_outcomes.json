@@ -1,0 +1,30 @@
+{
+  "open_website": {
+    "path_name": "open_website",
+    "success_count": 3,
+    "fail_count": 0,
+    "last_used": 1772095990.8709545,
+    "last_error": ""
+  },
+  "search_only": {
+    "path_name": "search_only",
+    "success_count": 5,
+    "fail_count": 0,
+    "last_used": 1772095994.3653042,
+    "last_error": ""
+  },
+  "play_media_on_youtube": {
+    "path_name": "play_media_on_youtube",
+    "success_count": 9,
+    "fail_count": 0,
+    "last_used": 1772096240.1015525,
+    "last_error": ""
+  },
+  "search_and_open_url": {
+    "path_name": "search_and_open_url",
+    "success_count": 3,
+    "fail_count": 0,
+    "last_used": 1772096011.2127447,
+    "last_error": ""
+  }
+}

@@ -10,6 +10,7 @@ if TYPE_CHECKING:
     from sovereign_titan.models.nexus import ModelNexus
     from sovereign_titan.tools.registry import ToolRegistry
     from sovereign_titan.agents.tool_memory import ToolOutcomeMemory
+    from sovereign_titan.agents.execution_paths import ExecutionPathRouter
     from sovereign_titan.self_improvement.engine import SelfImprovementEngine
 
 
@@ -173,6 +174,7 @@ RULES:
         self.self_improvement = self_improvement
         self.computer_interface = None  # Set later for visual verification
         self.app_discovery = None  # Set later for app summary in prompt
+        self.execution_path_router: Optional[ExecutionPathRouter] = None  # Set later
         self.logger = logging.getLogger("ReActAgent")
 
         # Detect model role from FleetProxy for role-specific prompts
@@ -659,14 +661,26 @@ RULES:
                 self.logger.debug("Self-improvement feedback failed: %s", exc)
 
     def _build_success_nudge(self, tool_name: str, tool_input: dict,
-                             result) -> Optional[str]:
+                             result, plan: Optional[str] = None) -> Optional[str]:
         """Build a nudge message after a successful tool call.
 
         Helps small models know to ANSWER instead of looping.
         Returns None if no nudge is needed.
+
+        When a multi-step plan exists, only nudge for tools that are
+        definitively terminal (clock, audio, screen look, clipboard).
+        Tools like web_search and system_control may be intermediate
+        steps in a larger workflow.
         """
+        has_plan = bool(plan and "\n" in plan)
+
         if tool_name == "system_control" and tool_input.get("action") == "start_program":
             target = tool_input.get("target", "the program")
+            if has_plan:
+                return (
+                    f"The program '{target}' launched successfully. "
+                    f"Continue with the next step in your PLAN."
+                )
             return (
                 f"The program launched successfully. "
                 f"Now respond with ANSWER: confirming you opened {target}."
@@ -717,14 +731,30 @@ RULES:
                 "ONLY what was reported above."
             )
         if tool_name == "shell":
+            if has_plan:
+                return None  # Shell may be intermediate step
             return (
                 "The shell command has completed. "
                 "Respond with ANSWER: reporting the result to the user."
             )
         if tool_name == "web_search":
+            if has_plan:
+                # Multi-step: don't force ANSWER — let the model continue
+                # to the next step (e.g., open Chrome with found URL)
+                return (
+                    "You have the search results above. "
+                    "Continue with the next step in your PLAN."
+                )
             return (
                 "You have the search results. "
                 "Respond with ANSWER: summarizing the relevant findings."
+            )
+        if tool_name == "web_fetch":
+            if has_plan:
+                return None
+            return (
+                "Page content fetched. "
+                "Respond with ANSWER: summarizing the relevant information."
             )
         if tool_name == "clipboard":
             return (
@@ -877,9 +907,18 @@ RULES:
         re.IGNORECASE,
     )
 
-    # "open/launch/start/run X" where X is the app name
+    # "open/launch/start/run X" where X is ONLY the app name.
+    # Must NOT match multi-step commands like "open Chrome and play ..."
+    # or "open YouTube and search for ...".
     _OPEN_APP_RE = re.compile(
-        r'^(?:please\s+)?(?:open|launch|start|run)\s+(.+?)\.?\s*$',
+        r'^(?:please\s+)?(?:open|launch|start|run)\s+'
+        r'(.+?)'
+        r'\.?\s*$',
+        re.IGNORECASE,
+    )
+    # Words that signal a multi-step intent after the app name
+    _MULTI_STEP_KEYWORDS = re.compile(
+        r'\b(and|then|to|,)\s+(play|search|find|go|navigate|type|open|browse|watch|download)\b',
         re.IGNORECASE,
     )
 
@@ -901,7 +940,7 @@ RULES:
         Bypasses the model entirely — if the app is found in AppDiscovery,
         execute system_control(start_program) directly and return the result.
         Returns None if not applicable (query is not a simple app launch,
-        or the app is not installed).
+        the app is not installed, or the query is multi-step).
         """
         if not self.app_discovery:
             return None
@@ -911,6 +950,13 @@ RULES:
             return None
 
         app_name = match.group(1).strip()
+
+        # Reject multi-step commands like "open Chrome and play ..."
+        if self._MULTI_STEP_KEYWORDS.search(app_name):
+            self.logger.debug(
+                "Fast-launch skipped (multi-step intent): %s", task[:80],
+            )
+            return None
 
         # Check if the app resolves to an installed executable
         try:
@@ -1006,6 +1052,32 @@ RULES:
             pass
         return None
 
+    # ------------------------------------------------------------------
+    # Execution path routing
+    # ------------------------------------------------------------------
+
+    def _try_execution_path(self, task: str) -> Optional[Dict[str, Any]]:
+        """Try to match and execute a deterministic execution path.
+
+        Returns a full result dict if a path matched and executed,
+        or None to fall through to the normal ReAct loop.
+        """
+        if not self.execution_path_router:
+            return None
+
+        match = self.execution_path_router.match(task)
+        if not match:
+            return None
+
+        path, params = match
+        self.logger.info(
+            "Execution path '%s' matched for: %s", path.name, task[:80],
+        )
+        return self.execution_path_router.execute(
+            path, params, task,
+            visual_verify_fn=self._visual_verify_start_program,
+        )
+
     def _try_fast_answer(self, task: str) -> Optional[str]:
         """Bypass the ReAct loop for simple factual queries.
 
@@ -1055,6 +1127,12 @@ RULES:
         if fast_launch:
             self.logger.info("Fast-path app launch for: %s", task[:60])
             return fast_launch
+
+        # Fast path: execution path router (deterministic multi-step workflows)
+        path_result = self._try_execution_path(task)
+        if path_result:
+            self.logger.info("Execution path for: %s", task[:60])
+            return path_result
 
         # Fast path: deterministic answers without model involvement
         fast = self._try_fast_answer(task)
@@ -1116,6 +1194,26 @@ RULES:
             )
 
             if parsed['type'] == 'answer':
+                # If a multi-step plan exists and we haven't completed all
+                # steps, reject the premature ANSWER and re-prompt (once).
+                has_plan = bool(plan and "\n" in plan)
+                plan_steps = len(re.findall(r'^\d+\.', plan, re.MULTILINE)) if plan else 0
+                steps_done = len(tools_used)
+                if has_plan and steps_done < plan_steps and steps_done > 0:
+                    self.logger.info(
+                        "Model tried to ANSWER mid-plan (step %d/%d); "
+                        "re-prompting to continue.", steps_done, plan_steps,
+                    )
+                    messages.append(
+                        f"You completed step {steps_done} of {plan_steps} but "
+                        f"tried to answer early. The user asked you to ALSO do "
+                        f"the remaining steps. Continue with THOUGHT then "
+                        f"ACTION/ACTION_INPUT for the next step."
+                    )
+                    # Only reject once — set plan to None so next ANSWER is accepted
+                    plan = None
+                    continue
+
                 return {
                     "answer": self._sanitize_answer(parsed['content']),
                     "reasoning_trace": reasoning_trace,
@@ -1269,7 +1367,7 @@ RULES:
 
                     # Nudge model to ANSWER after successful one-shot tools
                     nudge = self._build_success_nudge(
-                        tool_name, tool_input, result,
+                        tool_name, tool_input, result, plan=plan,
                     )
                     if nudge:
                         messages.append(nudge)
@@ -1320,9 +1418,30 @@ RULES:
 
                 # After a successful tool call (iteration > 0), if the model
                 # produces a natural-language response without ANSWER: prefix,
-                # treat it as the answer rather than nudging for format.
+                # treat it as the answer — UNLESS we have a multi-step plan
+                # that isn't complete yet (the model may be narrating instead
+                # of continuing to the next ACTION).
                 if iteration > 0 and tools_used:
                     clean = self._sanitize_answer(response)
+                    has_plan = bool(plan and "\n" in plan)
+                    # Count plan steps and completed steps
+                    plan_steps = len(re.findall(r'^\d+\.', plan, re.MULTILINE)) if plan else 0
+                    steps_done = len(tools_used)
+
+                    if has_plan and steps_done < plan_steps:
+                        # Plan not complete — nudge model to continue
+                        self.logger.info(
+                            "Unprefixed response mid-plan (step %d/%d); "
+                            "re-prompting to continue.", steps_done, plan_steps,
+                        )
+                        messages.append(response)
+                        messages.append(
+                            f"You completed step {steps_done} of {plan_steps}. "
+                            f"Do NOT answer yet — continue with the next step. "
+                            f"Use THOUGHT then ACTION/ACTION_INPUT."
+                        )
+                        continue
+
                     # Heuristic: response is long enough, starts with a letter,
                     # and doesn't look like garbled tokens.
                     if len(clean) >= 10 and clean[0].isalpha():
@@ -1406,6 +1525,21 @@ RULES:
             yield {"type": "answer", "content": fast_launch["answer"]}
             return
 
+        # Fast path: execution path router (deterministic multi-step workflows)
+        if self.execution_path_router:
+            match = self.execution_path_router.match(task)
+            if match:
+                path, params = match
+                self.logger.info(
+                    "Execution path (streaming) '%s' for: %s",
+                    path.name, task[:60],
+                )
+                yield from self.execution_path_router.execute_streaming(
+                    path, params, task,
+                    visual_verify_fn=self._visual_verify_start_program,
+                )
+                return
+
         # Fast path: deterministic answers without model involvement
         fast = self._try_fast_answer(task)
         if fast:
@@ -1458,6 +1592,24 @@ RULES:
                 yield {"type": "thought", "content": parsed["thought"]}
 
             if parsed["type"] == "answer":
+                # Reject premature ANSWER when plan has remaining steps
+                has_plan = bool(plan and "\n" in plan)
+                plan_steps = len(re.findall(r'^\d+\.', plan, re.MULTILINE)) if plan else 0
+                steps_done = len(tried_tools)
+                if has_plan and steps_done < plan_steps and steps_done > 0:
+                    self.logger.info(
+                        "Model tried to ANSWER mid-plan (step %d/%d, streaming); "
+                        "re-prompting to continue.", steps_done, plan_steps,
+                    )
+                    messages.append(
+                        f"You completed step {steps_done} of {plan_steps} but "
+                        f"tried to answer early. The user asked you to ALSO do "
+                        f"the remaining steps. Continue with THOUGHT then "
+                        f"ACTION/ACTION_INPUT for the next step."
+                    )
+                    plan = None  # Only reject once
+                    continue
+
                 yield {"type": "answer", "content": self._sanitize_answer(parsed["content"])}
                 return
 
@@ -1615,7 +1767,7 @@ RULES:
 
                     # Nudge model to ANSWER after successful one-shot tools
                     nudge = self._build_success_nudge(
-                        tool_name, tool_input, result,
+                        tool_name, tool_input, result, plan=plan,
                     )
                     if nudge:
                         messages.append(nudge)
@@ -1654,9 +1806,27 @@ RULES:
                     continue
 
                 # After successful tool call, treat unprefixed natural language
-                # as the answer
+                # as the answer — UNLESS we have a multi-step plan that
+                # isn't complete yet.
                 if iteration > 0 and tried_tools:
                     clean = self._sanitize_answer(response)
+                    has_plan = bool(plan and "\n" in plan)
+                    plan_steps = len(re.findall(r'^\d+\.', plan, re.MULTILINE)) if plan else 0
+                    steps_done = len([t for t in tried_tools])
+
+                    if has_plan and steps_done < plan_steps:
+                        self.logger.info(
+                            "Unprefixed response mid-plan (step %d/%d, streaming); "
+                            "re-prompting to continue.", steps_done, plan_steps,
+                        )
+                        messages.append(response)
+                        messages.append(
+                            f"You completed step {steps_done} of {plan_steps}. "
+                            f"Do NOT answer yet — continue with the next step. "
+                            f"Use THOUGHT then ACTION/ACTION_INPUT."
+                        )
+                        continue
+
                     if len(clean) >= 10 and clean[0].isalpha():
                         self.logger.info(
                             "Treating unprefixed response as answer after "
