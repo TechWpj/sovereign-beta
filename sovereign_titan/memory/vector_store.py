@@ -78,6 +78,15 @@ class VectorMemoryStore:
             "collections": []
         }
 
+        # TTL configuration
+        self.TTL_CATEGORIES = {
+            "ephemeral": 3600,        # 1 hour (screen states, temp observations)
+            "session": 86400,         # 24 hours (conversation context)
+            "learned": 604800,        # 7 days (insights from self-improvement)
+            "permanent": None,        # No expiry (user preferences, core knowledge)
+        }
+        self.SIMILARITY_FLOOR = 0.78  # Below this, result is noise
+
     def _get_collection(self, name: str):
         """Get or create a collection."""
         if self.chroma_client:
@@ -106,6 +115,31 @@ class VectorMemoryStore:
         else:
             return self.embedder.encode(texts).tolist()
 
+    def _prune_expired(self, collection: str = "default") -> int:
+        """Remove expired entries from in-memory store.
+
+        Called on every search() to enforce TTL.
+        Returns number of pruned entries.
+        """
+        if self.chroma_client:
+            # ChromaDB: filter at query time via metadata
+            return 0
+
+        if collection not in self._memory_store:
+            return 0
+
+        now = time.time()
+        before = len(self._memory_store[collection])
+        self._memory_store[collection] = [
+            doc for doc in self._memory_store[collection]
+            if doc['metadata'].get('expires_at') is None
+            or doc['metadata']['expires_at'] > now
+        ]
+        pruned = before - len(self._memory_store[collection])
+        if pruned > 0:
+            self.logger.debug("Pruned %d expired entries from '%s'", pruned, collection)
+        return pruned
+
     def add(self, text: str, metadata: Optional[Dict] = None,
             collection: str = "default", doc_id: Optional[str] = None) -> str:
         """
@@ -123,6 +157,14 @@ class VectorMemoryStore:
         doc_id = doc_id or f"doc_{int(time.time() * 1000)}_{random.randint(1000, 9999)}"
         metadata = metadata or {}
         metadata['timestamp'] = time.time()
+
+        # Assign TTL category
+        if 'ttl_category' not in metadata:
+            metadata['ttl_category'] = 'session'  # Default
+        ttl_cat = metadata['ttl_category']
+        ttl_seconds = self.TTL_CATEGORIES.get(ttl_cat)
+        if ttl_seconds is not None:
+            metadata['expires_at'] = time.time() + ttl_seconds
 
         embedding = self._embed(text)
 
@@ -198,6 +240,10 @@ class VectorMemoryStore:
             List of results with 'text', 'metadata', 'score'
         """
         self._stats["total_queries"] += 1
+
+        # Prune expired entries before searching
+        self._prune_expired(collection)
+
         query_embedding = self._embed(query)
 
         if self.chroma_client:
@@ -222,6 +268,8 @@ class VectorMemoryStore:
                         "id": results['ids'][0][i] if results['ids'] else None
                     })
 
+            # Enforce similarity floor
+            formatted = [r for r in formatted if r['score'] >= self.SIMILARITY_FLOOR]
             return formatted
         else:
             # In-memory search
@@ -263,6 +311,8 @@ class VectorMemoryStore:
 
             # Sort by score
             scored.sort(key=lambda x: x['score'], reverse=True)
+            # Enforce similarity floor — below this, results are noise
+            scored = [r for r in scored if r['score'] >= self.SIMILARITY_FLOOR]
             return scored[:n_results]
 
     def _cosine_similarity(self, a: List[float], b: List[float]) -> float:

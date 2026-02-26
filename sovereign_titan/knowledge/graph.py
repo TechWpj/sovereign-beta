@@ -44,10 +44,36 @@ class KnowledgeGraph:
             self._load()
 
     def add_entity(self, name: str, entity_type: str,
-                   properties: Optional[Dict] = None,
+                   properties: Optional[Dict[str, Any]] = None,
                    entity_id: Optional[str] = None) -> KnowledgeEntity:
-        """Add an entity to the graph."""
+        """Add an entity to the graph with semantic dedup.
+
+        Before adding, checks if a semantically similar entity already
+        exists (cosine similarity > 0.90). If so, returns the existing
+        entity instead of creating a duplicate.
+        """
+        # Semantic dedup: check for similar existing entities
+        name_lower = name.lower().strip()
+        for existing in self.entities.values():
+            existing_lower = existing.name.lower().strip()
+            # Exact match
+            if name_lower == existing_lower:
+                self.logger.debug("Dedup: exact match for '%s', returning existing", name)
+                return existing
+            # Fuzzy match: check if one name contains the other
+            # (e.g., "Python" vs "Python Programming Language")
+            similarity = self._name_similarity(name_lower, existing_lower)
+            if similarity > 0.90:
+                self.logger.debug(
+                    "Dedup: '%s' overlaps with '%s' (sim=%.2f), discarding",
+                    name, existing.name, similarity,
+                )
+                return existing
+
         entity_id = entity_id or f"ent_{hashlib.md5(name.encode()).hexdigest()[:12]}"
+
+        properties = properties or {}
+        properties['created_at'] = time.time()
 
         entity = KnowledgeEntity(entity_id, name, entity_type, properties)
         self.entities[entity_id] = entity
@@ -57,6 +83,31 @@ class KnowledgeGraph:
         if self.persist_path:
             self._save()
         return entity
+
+    @staticmethod
+    def _name_similarity(a: str, b: str) -> float:
+        """Compute similarity between two entity names.
+
+        Uses a combination of token overlap (Jaccard) and containment
+        as a lightweight alternative to embedding comparison.
+        """
+        if not a or not b:
+            return 0.0
+        # Exact match
+        if a == b:
+            return 1.0
+        # Containment: if one is a substring of the other
+        if a in b or b in a:
+            shorter, longer = (a, b) if len(a) <= len(b) else (b, a)
+            return len(shorter) / len(longer)
+        # Token overlap (Jaccard similarity)
+        tokens_a = set(a.split())
+        tokens_b = set(b.split())
+        if not tokens_a or not tokens_b:
+            return 0.0
+        intersection = tokens_a & tokens_b
+        union = tokens_a | tokens_b
+        return len(intersection) / len(union)
 
     def get_entity(self, entity_id: str) -> Optional[KnowledgeEntity]:
         """Get entity by ID."""

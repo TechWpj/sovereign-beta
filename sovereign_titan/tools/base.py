@@ -101,17 +101,30 @@ class BaseTool(ABC):
         return known
 
     def __call__(self, **kwargs) -> ToolResult:
-        """Execute with timing, kwarg sanitization, and error handling."""
+        """Execute with timing, kwarg sanitization, resource bounds, and error handling."""
         start = time.time()
         self.call_count += 1
 
         try:
             clean_kwargs = self._sanitize_kwargs(kwargs)
             result = self.execute(**clean_kwargs)
-            self.total_time += time.time() - start
+            elapsed = time.time() - start
+            self.total_time += elapsed
+
+            # Truncate output if resource bounds apply
+            try:
+                from sovereign_titan.tools.preflight import get_max_output
+                max_chars = get_max_output(self.name)
+                if max_chars and result.success and isinstance(result.output, str):
+                    if len(result.output) > max_chars:
+                        result.output = result.output[:max_chars] + f"\n... [truncated at {max_chars} chars]"
+            except ImportError:
+                pass
+
             return result
         except Exception as e:
             self.errors += 1
+            self.total_time += time.time() - start
             self.logger.error(f"Tool execution error: {e}")
             return ToolResult(False, None, str(e))
 

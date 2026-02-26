@@ -175,6 +175,18 @@ RULES:
         self.computer_interface = None  # Set later for visual verification
         self.app_discovery = None  # Set later for app summary in prompt
         self.execution_path_router: Optional[ExecutionPathRouter] = None  # Set later
+        self.fallback_engine = None
+        try:
+            from sovereign_titan.agents.fallback_cascades import FallbackCascadeEngine
+            self.fallback_engine = FallbackCascadeEngine()
+        except ImportError:
+            pass
+        self.decision_tree = None
+        try:
+            from sovereign_titan.agents.execution_paths import ToolDecisionTree
+            self.decision_tree = ToolDecisionTree()
+        except ImportError:
+            pass
         self.logger = logging.getLogger("ReActAgent")
 
         # Detect model role from FleetProxy for role-specific prompts
@@ -1333,6 +1345,25 @@ RULES:
 
                 clean_response = self._strip_hallucinated_observation(response)
                 messages.append(clean_response)
+
+                # Try deterministic recovery first
+                if self.fallback_engine and not result.success:
+                    recovery = self.fallback_engine.get_recovery(
+                        tool_name, str(result.error), tool_input,
+                    )
+                    if recovery:
+                        observation = str(recovery)
+                        messages.append(f"OBSERVATION: {observation}")
+                        reasoning_trace[-1]["observation"] = observation
+                        continue
+
+                    # Check null-state
+                    null_alert = self.fallback_engine.check_null_result(tool_name, result)
+                    if null_alert:
+                        observation = null_alert
+                        messages.append(f"OBSERVATION: {observation}")
+                        reasoning_trace[-1]["observation"] = observation
+                        continue
 
                 if not result.success and tool_fail_streak >= 2:
                     messages.append(self._build_streak_failure_hint(

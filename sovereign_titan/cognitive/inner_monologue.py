@@ -663,8 +663,23 @@ class InnerMonologue:
                 await asyncio.sleep(30)
 
     def _select_mode(self) -> ConsciousnessMode:
-        """Pick a consciousness mode via weighted random with cooldowns."""
+        """Select consciousness mode via deterministic event-driven rules.
+
+        No randomness. Mode is a pure function of system state.
+        Rules are evaluated in strict priority order.
+        """
         now = time.time()
+
+        # --- Subsystem availability gates ---
+        has_kg = bool(self._knowledge_graph)
+        has_vs = bool(self._vector_store)
+        has_si = bool(self._self_improve)
+        has_bg = bool(self._bg_manager)
+        has_au = bool(self._autonomy)
+        has_tr = bool(self._tool_registry)
+        has_model = bool(self._model)
+
+        # --- Cooldown gates ---
         learn_cd = settings.TITAN_CONSCIOUSNESS_LEARN_COOLDOWN
         reflect_cd = settings.TITAN_CONSCIOUSNESS_REFLECT_COOLDOWN
         act_cd = settings.TITAN_CONSCIOUSNESS_ACT_COOLDOWN
@@ -672,48 +687,117 @@ class InnerMonologue:
         plan_cd = settings.TITAN_CONSCIOUSNESS_PLAN_COOLDOWN
         research_cd = settings.TITAN_CONSCIOUSNESS_RESEARCH_COOLDOWN
 
-        weights: Dict[ConsciousnessMode, float] = dict(self._mode_weights)
+        learn_ready = has_kg and has_vs and (now - self._last_learn_cycle >= learn_cd)
+        reflect_ready = has_si and (now - self._last_reflect_cycle >= reflect_cd)
+        act_ready = has_bg and (now - self._last_act_cycle >= act_cd)
+        consolidate_ready = has_vs and (now - self._last_consolidate_cycle >= consolidate_cd)
+        plan_ready = has_au and (now - self._last_plan_cycle >= plan_cd)
+        research_ready = has_tr and has_model and (now - self._last_research_cycle >= research_cd)
 
-        # Zero out modes missing required subsystems
-        if not self._knowledge_graph or not self._vector_store:
-            weights[ConsciousnessMode.LEARN] = 0.0
-        if not self._self_improve:
-            weights[ConsciousnessMode.REFLECT] = 0.0
-        if not self._bg_manager:
-            weights[ConsciousnessMode.ACT] = 0.0
+        # --- Rule 1: If active goals need decomposition → PLAN ---
+        if plan_ready and self._has_undecomposed_goals():
+            logger.debug("Deterministic mode: PLAN (undecomposed goals)")
+            return ConsciousnessMode.PLAN
+
+        # --- Rule 2: If idle and unmerged memories → CONSOLIDATE ---
+        if consolidate_ready and self._has_unmerged_memories():
+            logger.debug("Deterministic mode: CONSOLIDATE (unmerged memories)")
+            return ConsciousnessMode.CONSOLIDATE
+
+        # --- Rule 3: If recent errors > threshold → REFLECT ---
+        if reflect_ready and self._recent_error_rate() > 0.3:
+            logger.debug("Deterministic mode: REFLECT (high error rate)")
+            return ConsciousnessMode.REFLECT
+
+        # --- Rule 4: If new knowledge to process → LEARN ---
+        if learn_ready and self._has_new_knowledge():
+            logger.debug("Deterministic mode: LEARN (new knowledge available)")
+            return ConsciousnessMode.LEARN
+
+        # --- Rule 5: If pending tasks and energy → ACT ---
+        if act_ready and self._has_pending_tasks():
+            logger.debug("Deterministic mode: ACT (pending tasks)")
+            return ConsciousnessMode.ACT
+
+        # --- Rule 6: If research queue non-empty → RESEARCH ---
+        if research_ready and self._has_research_queue():
+            logger.debug("Deterministic mode: RESEARCH (queue non-empty)")
+            return ConsciousnessMode.RESEARCH
+
+        # --- Default: THINK (ambient processing) ---
+        logger.debug("Deterministic mode: THINK (default)")
+        return ConsciousnessMode.THINK
+
+    # --- Deterministic rule helper methods ---
+
+    def _has_undecomposed_goals(self) -> bool:
+        """Check if there are active goals without subtasks."""
         if not self._autonomy:
-            weights[ConsciousnessMode.PLAN] = 0.0
+            return False
+        try:
+            goals = getattr(self._autonomy, 'goals', [])
+            return any(
+                not getattr(g, 'subtasks', None)
+                for g in goals
+                if getattr(g, 'status', '') == 'active'
+            )
+        except Exception:
+            return False
+
+    def _has_unmerged_memories(self) -> bool:
+        """Check if there are recent memories that haven't been consolidated."""
         if not self._vector_store:
-            weights[ConsciousnessMode.CONSOLIDATE] = 0.0
-        # RESEARCH needs tool_registry with web_search
-        if not self._tool_registry or not self._model:
-            weights[ConsciousnessMode.RESEARCH] = 0.0
+            return False
+        try:
+            stats = self._vector_store.get_stats()
+            total_docs = stats.get("total_documents", 0)
+            total_queries = stats.get("total_queries", 0)
+            # If we have docs but haven't queried recently, consolidation might help
+            return total_docs > 10 and total_queries < total_docs // 2
+        except Exception:
+            return False
 
-        # Zero out modes on cooldown
-        if now - self._last_learn_cycle < learn_cd:
-            weights[ConsciousnessMode.LEARN] = 0.0
-        if now - self._last_reflect_cycle < reflect_cd:
-            weights[ConsciousnessMode.REFLECT] = 0.0
-        if now - self._last_act_cycle < act_cd:
-            weights[ConsciousnessMode.ACT] = 0.0
-        if now - self._last_consolidate_cycle < consolidate_cd:
-            weights[ConsciousnessMode.CONSOLIDATE] = 0.0
-        if now - self._last_plan_cycle < plan_cd:
-            weights[ConsciousnessMode.PLAN] = 0.0
-        if now - self._last_research_cycle < research_cd:
-            weights[ConsciousnessMode.RESEARCH] = 0.0
+    def _recent_error_rate(self) -> float:
+        """Calculate the error rate from recent mode outcomes."""
+        outcomes = self._mode_outcomes.get(ConsciousnessMode.ACT, [])
+        if len(outcomes) < 3:
+            return 0.0
+        recent = list(outcomes)[-10:]
+        failures = sum(1 for o in recent if not o)
+        return failures / len(recent)
 
-        # Weighted random selection
-        modes = list(weights.keys())
-        w = [weights[m] for m in modes]
-        total = sum(w)
-        if total <= 0:
-            return ConsciousnessMode.THINK
+    def _has_new_knowledge(self) -> bool:
+        """Check if the knowledge graph has unprocessed data."""
+        if not self._knowledge_graph:
+            return False
+        try:
+            stats = self._knowledge_graph.get_stats()
+            entity_count = stats.get("entity_count", 0)
+            # Simple heuristic: if entities exist but we haven't learned recently
+            if entity_count > 0:
+                time_since_learn = time.time() - self._last_learn_cycle
+                return time_since_learn > 300  # 5 minutes
+            return False
+        except Exception:
+            return False
 
-        chosen = random.choices(modes, weights=w, k=1)[0]
-        logger.debug("Selected consciousness mode: %s (weights: %s)",
-                      chosen.value, {m.value: f"{v:.2f}" for m, v in weights.items()})
-        return chosen
+    def _has_pending_tasks(self) -> bool:
+        """Check if the background task manager has pending work."""
+        if not self._bg_manager:
+            return False
+        try:
+            pending = getattr(self._bg_manager, 'pending_tasks', [])
+            return len(pending) > 0
+        except Exception:
+            return False
+
+    def _has_research_queue(self) -> bool:
+        """Check if there are items in the research queue."""
+        try:
+            queue = getattr(self, '_research_queue', [])
+            return len(queue) > 0
+        except Exception:
+            return False
 
     # ------------------------------------------------------------------
     # Cross-mode context

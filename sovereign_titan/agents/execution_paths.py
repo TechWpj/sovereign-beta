@@ -312,6 +312,123 @@ def _extract_app_launch(task: str) -> Dict[str, str]:
     return {"app_name": task}
 
 
+def _extract_kill_process(task: str) -> Dict[str, str]:
+    """Extract process name from kill/stop/close commands."""
+    match = re.search(
+        r'(?:kill|stop|close|end|terminate)\s+(?:the\s+)?(.+?)(?:\s+process)?\s*$',
+        task.strip(), re.IGNORECASE,
+    )
+    if match:
+        return {"target": match.group(1).strip()}
+    return {"target": task}
+
+
+def _extract_system_info(task: str) -> Dict[str, str]:
+    """Extract system info query type."""
+    task_lower = task.lower()
+    if any(w in task_lower for w in ("gpu", "graphics", "video card")):
+        return {"query_type": "gpu"}
+    if any(w in task_lower for w in ("cpu", "processor")):
+        return {"query_type": "cpu"}
+    if any(w in task_lower for w in ("ram", "memory")):
+        return {"query_type": "memory"}
+    if any(w in task_lower for w in ("disk", "storage", "drive", "ssd", "hdd")):
+        return {"query_type": "disk"}
+    if any(w in task_lower for w in ("network", "ip", "wifi", "ethernet")):
+        return {"query_type": "network"}
+    return {"query_type": "general"}
+
+
+def _extract_volume_control(task: str) -> Dict[str, str]:
+    """Extract volume action and level."""
+    task_lower = task.lower()
+    if "mute" in task_lower:
+        return {"action": "mute"}
+    if "unmute" in task_lower:
+        return {"action": "unmute"}
+    vol_match = re.search(r'(?:volume|vol)\s*(?:to|at)?\s*(\d+)', task_lower)
+    if vol_match:
+        return {"action": "set_volume", "level": vol_match.group(1)}
+    if any(w in task_lower for w in ("louder", "up", "increase", "raise")):
+        return {"action": "volume_up"}
+    if any(w in task_lower for w in ("quieter", "down", "decrease", "lower")):
+        return {"action": "volume_down"}
+    return {"action": "set_volume", "level": "50"}
+
+
+def _extract_read_file(task: str) -> Dict[str, str]:
+    """Extract file path from read/show commands."""
+    # Try to find a file path (with extension)
+    path_match = re.search(r'(?:read|show|display|open|cat)\s+(?:the\s+)?(?:file\s+)?([^\s]+\.\w+)', task, re.IGNORECASE)
+    if path_match:
+        return {"path": path_match.group(1)}
+    # Fallback: everything after the verb
+    match = re.search(r'(?:read|show|display|cat)\s+(?:the\s+)?(?:file\s+)?(.+?)\.?\s*$', task, re.IGNORECASE)
+    if match:
+        return {"path": match.group(1).strip()}
+    return {"path": ""}
+
+
+def _extract_write_file(task: str) -> Dict[str, str]:
+    """Extract file path and content from write/save commands."""
+    # "write X to file.txt" or "save to file.txt: content"
+    match = re.search(
+        r'(?:write|save)\s+(?:this\s+)?(?:to\s+)?([^\s]+\.\w+)',
+        task, re.IGNORECASE,
+    )
+    path = match.group(1) if match else ""
+    # Content is whatever comes after the path or after a colon
+    content_match = re.search(r':\s*(.+)$', task, re.IGNORECASE)
+    content = content_match.group(1).strip() if content_match else ""
+    return {"path": path, "content": content}
+
+
+def _extract_run_python(task: str) -> Dict[str, str]:
+    """Extract Python code from execution commands."""
+    # Look for code blocks
+    code_match = re.search(r'```(?:python)?\s*\n?(.*?)```', task, re.DOTALL)
+    if code_match:
+        return {"code": code_match.group(1).strip()}
+    # "run this code: ..."
+    code_match = re.search(r'(?:run|execute)\s+(?:this\s+)?(?:python\s+)?(?:code)?:?\s*(.+)$', task, re.IGNORECASE | re.DOTALL)
+    if code_match:
+        return {"code": code_match.group(1).strip()}
+    return {"code": ""}
+
+
+def _extract_install_software(task: str) -> Dict[str, str]:
+    """Extract software name from install commands."""
+    match = re.search(
+        r'(?:install|setup|get)\s+(.+?)\.?\s*$',
+        task.strip(), re.IGNORECASE,
+    )
+    if match:
+        return {"software": match.group(1).strip()}
+    return {"software": task}
+
+
+def _extract_speak_text(task: str) -> Dict[str, str]:
+    """Extract text to speak from say/speak commands."""
+    match = re.search(
+        r'(?:say|speak|read\s+aloud|tell\s+me)\s+(.+?)\.?\s*$',
+        task.strip(), re.IGNORECASE,
+    )
+    if match:
+        return {"text": match.group(1).strip()}
+    return {"text": task}
+
+
+def _extract_focus_window(task: str) -> Dict[str, str]:
+    """Extract window name from focus/switch commands."""
+    match = re.search(
+        r'(?:switch\s+to|focus|activate|bring\s+up)\s+(?:the\s+)?(.+?)(?:\s+window)?\s*$',
+        task.strip(), re.IGNORECASE,
+    )
+    if match:
+        return {"window": match.group(1).strip()}
+    return {"window": task}
+
+
 # ---------------------------------------------------------------------------
 # Built-in step builders
 # ---------------------------------------------------------------------------
@@ -359,6 +476,187 @@ def _extract_url_from_search_with_keyword(
     keyword = variables.get("media_name", variables.get("query", ""))
     url = extract_best_url(text, keyword)
     return {"found_url": url or ""}
+
+
+def _build_kill_process_params(
+    task: str, variables: Dict[str, str], prev_result: Any = None,
+) -> Dict[str, Any]:
+    return {"action": "kill_process", "target": variables.get("target", "")}
+
+
+def _build_system_info_params(
+    task: str, variables: Dict[str, str], prev_result: Any = None,
+) -> Dict[str, Any]:
+    return {"query_type": variables.get("query_type", "general")}
+
+
+def _build_volume_control_params(
+    task: str, variables: Dict[str, str], prev_result: Any = None,
+) -> Dict[str, Any]:
+    action = variables.get("action", "set_volume")
+    params: Dict[str, Any] = {"action": action}
+    if "level" in variables:
+        params["value"] = variables["level"]
+    return params
+
+
+def _build_screenshot_params(
+    task: str, variables: Dict[str, str], prev_result: Any = None,
+) -> Dict[str, Any]:
+    return {"action": "look"}
+
+
+def _build_file_read_params(
+    task: str, variables: Dict[str, str], prev_result: Any = None,
+) -> Dict[str, Any]:
+    return {"path": variables.get("path", "")}
+
+
+def _build_file_write_params(
+    task: str, variables: Dict[str, str], prev_result: Any = None,
+) -> Dict[str, Any]:
+    return {"path": variables.get("path", ""), "content": variables.get("content", "")}
+
+
+def _build_code_execute_params(
+    task: str, variables: Dict[str, str], prev_result: Any = None,
+) -> Dict[str, Any]:
+    return {"code": variables.get("code", "")}
+
+
+def _build_install_software_params(
+    task: str, variables: Dict[str, str], prev_result: Any = None,
+) -> Dict[str, Any]:
+    return {"action": "install", "package": variables.get("software", "")}
+
+
+def _build_speak_params(
+    task: str, variables: Dict[str, str], prev_result: Any = None,
+) -> Dict[str, Any]:
+    return {"action": "speak", "text": variables.get("text", "")}
+
+
+def _build_list_windows_params(
+    task: str, variables: Dict[str, str], prev_result: Any = None,
+) -> Dict[str, Any]:
+    return {"action": "list"}
+
+
+def _build_focus_window_params(
+    task: str, variables: Dict[str, str], prev_result: Any = None,
+) -> Dict[str, Any]:
+    return {"action": "focus", "target": variables.get("window", "")}
+
+
+# ---------------------------------------------------------------------------
+# Tool Decision Tree
+# ---------------------------------------------------------------------------
+
+class ToolDecisionTree:
+    """Deterministic decision tree for mapping tasks to tool calls.
+
+    Replaces the ad-hoc regex rules in ``ReActAgent._auto_correct_tool()``
+    with a testable, standalone classifier.  The tree first classifies the
+    task into an *action_type*, then extracts the correct (tool_name, params)
+    for that action type.
+    """
+
+    # Action classification patterns -- checked in order
+    _ACTION_PATTERNS: List[Tuple[str, re.Pattern]] = [
+        ("kill_process", re.compile(
+            r'\b(?:kill|stop|close|end|terminate)\b.*\b(?:process|program|app)',
+            re.IGNORECASE)),
+        ("open_url", re.compile(
+            r'\b(?:open|go\s+to|visit|navigate)\b.*(?:https?://|\.\w{2,3}\b)',
+            re.IGNORECASE)),
+        ("open_app", re.compile(
+            r'^(?:please\s+)?(?:open|launch|start|run)\s+(?!.*(?:https?://|\.\w{2,3}\b))',
+            re.IGNORECASE)),
+        ("search", re.compile(
+            r'\b(?:search|find|look\s+up|google)\b',
+            re.IGNORECASE)),
+        ("screenshot", re.compile(
+            r'\b(?:screenshot|screen\s*cap|capture\s+(?:the\s+)?screen)\b',
+            re.IGNORECASE)),
+        ("volume", re.compile(
+            r'\b(?:volume|mute|unmute|louder|quieter)\b',
+            re.IGNORECASE)),
+        ("time_query", re.compile(
+            r'\b(?:what\s+time|current\s+time|what.s\s+the\s+time|what\s+date|current\s+date)\b',
+            re.IGNORECASE)),
+        ("system_info", re.compile(
+            r'\b(?:what|show|check)\b.*\b(?:gpu|cpu|ram|memory|disk|hardware|specs?)\b',
+            re.IGNORECASE)),
+        ("file_read", re.compile(
+            r'\b(?:read|show|cat|view)\s+(?:the\s+)?(?:file\s+)?[^\s]+\.\w+',
+            re.IGNORECASE)),
+        ("file_write", re.compile(
+            r'\b(?:write|save)\s+.*\b(?:to|into)\s+[^\s]+\.\w+',
+            re.IGNORECASE)),
+        ("run_code", re.compile(
+            r'\b(?:run|execute)\s+(?:this\s+)?(?:python\s+)?code\b|```python',
+            re.IGNORECASE)),
+        ("install", re.compile(
+            r'\b(?:install|setup)\s+\w+',
+            re.IGNORECASE)),
+        ("speak", re.compile(
+            r'\b(?:say|speak|read\s+aloud)\s+',
+            re.IGNORECASE)),
+        ("list_windows", re.compile(
+            r'\b(?:what|list|show)\b.*\b(?:windows?|apps?)\b.*\b(?:open|running|active)\b',
+            re.IGNORECASE)),
+        ("focus_window", re.compile(
+            r'\b(?:switch\s+to|focus|activate)\s+',
+            re.IGNORECASE)),
+    ]
+
+    # Maps action_type -> (tool_name, param_extractor)
+    _TOOL_MAP: Dict[str, Tuple[str, Callable[[str], Dict[str, Any]]]] = {}
+
+    def __init__(self) -> None:
+        self._TOOL_MAP = {
+            "kill_process": ("system_control", lambda t: {"action": "kill_process", "target": _extract_kill_process(t).get("target", "")}),
+            "open_url": ("system_control", lambda t: {"action": "start_program", "target": f"chrome {_extract_open_website(t).get('url', '')}"}),
+            "open_app": ("system_control", lambda t: {"action": "start_program", "target": _extract_app_launch(t).get("app_name", "")}),
+            "search": ("web_search", lambda t: {"query": _extract_search_query(t).get("query", t)}),
+            "screenshot": ("screen_interact", lambda t: {"action": "look"}),
+            "volume": ("audio_control", lambda t: _build_volume_control_params(t, _extract_volume_control(t))),
+            "time_query": ("clock", lambda t: {}),
+            "system_info": ("system_map", lambda t: {"query_type": _extract_system_info(t).get("query_type", "general")}),
+            "file_read": ("file_read", lambda t: {"path": _extract_read_file(t).get("path", "")}),
+            "file_write": ("file_write", lambda t: _extract_write_file(t)),
+            "run_code": ("code_execute", lambda t: {"code": _extract_run_python(t).get("code", "")}),
+            "install": ("software_control", lambda t: {"action": "install", "package": _extract_install_software(t).get("software", "")}),
+            "speak": ("audio_control", lambda t: {"action": "speak", "text": _extract_speak_text(t).get("text", "")}),
+            "list_windows": ("window_control", lambda t: {"action": "list"}),
+            "focus_window": ("window_control", lambda t: {"action": "focus", "target": _extract_focus_window(t).get("window", "")}),
+        }
+
+    def classify_action(self, task: str) -> Optional[str]:
+        """Classify a task into an action type.
+
+        Returns the action_type string or None if no pattern matches.
+        """
+        for action_type, pattern in self._ACTION_PATTERNS:
+            if pattern.search(task):
+                return action_type
+        return None
+
+    def resolve(self, task: str) -> Optional[Tuple[str, Dict[str, Any]]]:
+        """Resolve a task to a (tool_name, tool_params) tuple.
+
+        Returns None if the task cannot be classified.
+        """
+        action_type = self.classify_action(task)
+        if action_type is None:
+            return None
+
+        tool_name, param_fn = self._TOOL_MAP[action_type]
+        try:
+            params = param_fn(task)
+        except Exception:
+            return None
+        return (tool_name, params)
 
 
 # ---------------------------------------------------------------------------
@@ -518,6 +816,221 @@ class ExecutionPathRouter:
             description="Search the web and return results as the answer",
             extract_params=_extract_search_query,
             priority=20,
+        ))
+
+        # ----- Path: kill_process -----
+        self.register(ExecutionPath(
+            name="kill_process",
+            pattern=re.compile(
+                r'\b(?:kill|stop|close|end|terminate)\b.*\b(?:process|program|app(?:lication)?)\b|'
+                r'\b(?:kill|stop|close|end|terminate)\s+\w+',
+                re.IGNORECASE,
+            ),
+            steps=[
+                ExecutionStep(
+                    tool="system_control",
+                    build_params=_build_kill_process_params,
+                    description="Kill the specified process",
+                ),
+            ],
+            description="Kill/stop a running process",
+            extract_params=_extract_kill_process,
+            priority=70,
+        ))
+
+        # ----- Path: system_info -----
+        self.register(ExecutionPath(
+            name="system_info",
+            pattern=re.compile(
+                r'\b(?:what|which|show|tell|get|check)\b.*\b(?:gpu|cpu|processor|ram|memory|disk|storage|hardware|specs?|system\s+info)\b',
+                re.IGNORECASE,
+            ),
+            steps=[
+                ExecutionStep(
+                    tool="system_map",
+                    build_params=_build_system_info_params,
+                    description="Query system hardware information",
+                ),
+            ],
+            description="Get system hardware information",
+            extract_params=_extract_system_info,
+            priority=65,
+        ))
+
+        # ----- Path: volume_control -----
+        self.register(ExecutionPath(
+            name="volume_control",
+            pattern=re.compile(
+                r'\b(?:set|change|adjust|turn)?\s*(?:the\s+)?volume\b|'
+                r'\b(?:mute|unmute)\b|'
+                r'\b(?:louder|quieter)\b',
+                re.IGNORECASE,
+            ),
+            steps=[
+                ExecutionStep(
+                    tool="audio_control",
+                    build_params=_build_volume_control_params,
+                    description="Adjust system volume",
+                ),
+            ],
+            description="Control system volume",
+            extract_params=_extract_volume_control,
+            priority=70,
+        ))
+
+        # ----- Path: take_screenshot -----
+        self.register(ExecutionPath(
+            name="take_screenshot",
+            pattern=re.compile(
+                r'\b(?:take|capture|grab|get)\s+(?:a\s+)?(?:screenshot|screen\s*(?:shot|cap(?:ture)?))\b|'
+                r'\bscreenshot\b',
+                re.IGNORECASE,
+            ),
+            steps=[
+                ExecutionStep(
+                    tool="screen_interact",
+                    build_params=_build_screenshot_params,
+                    description="Capture a screenshot",
+                ),
+            ],
+            description="Take a screenshot of the screen",
+            extract_params=lambda task: {},
+            priority=70,
+        ))
+
+        # ----- Path: read_file -----
+        self.register(ExecutionPath(
+            name="read_file",
+            pattern=re.compile(
+                r'\b(?:read|show|display|cat|view)\s+(?:the\s+)?(?:file\s+)?(?:contents?\s+(?:of\s+)?)?[^\s]+\.\w+',
+                re.IGNORECASE,
+            ),
+            steps=[
+                ExecutionStep(
+                    tool="file_read",
+                    build_params=_build_file_read_params,
+                    description="Read the specified file",
+                ),
+            ],
+            description="Read and display file contents",
+            extract_params=_extract_read_file,
+            priority=60,
+        ))
+
+        # ----- Path: write_file -----
+        self.register(ExecutionPath(
+            name="write_file",
+            pattern=re.compile(
+                r'\b(?:write|save|create)\s+(?:(?:this|the|a)\s+)?(?:(?:text|content|data|string)\s+)?(?:to|into)\s+',
+                re.IGNORECASE,
+            ),
+            steps=[
+                ExecutionStep(
+                    tool="file_write",
+                    build_params=_build_file_write_params,
+                    description="Write content to the specified file",
+                ),
+            ],
+            description="Write content to a file",
+            extract_params=_extract_write_file,
+            priority=60,
+        ))
+
+        # ----- Path: run_python -----
+        self.register(ExecutionPath(
+            name="run_python",
+            pattern=re.compile(
+                r'\b(?:run|execute)\s+(?:this\s+)?(?:python\s+)?code\b|'
+                r'```python',
+                re.IGNORECASE,
+            ),
+            steps=[
+                ExecutionStep(
+                    tool="code_execute",
+                    build_params=_build_code_execute_params,
+                    description="Execute the Python code",
+                ),
+            ],
+            description="Execute Python code",
+            extract_params=_extract_run_python,
+            priority=55,
+        ))
+
+        # ----- Path: install_software -----
+        self.register(ExecutionPath(
+            name="install_software",
+            pattern=re.compile(
+                r'\b(?:install|setup)\s+(?!.*(?:path|route|handler|middleware))',
+                re.IGNORECASE,
+            ),
+            steps=[
+                ExecutionStep(
+                    tool="software_control",
+                    build_params=_build_install_software_params,
+                    description="Install the requested software",
+                ),
+            ],
+            description="Install software package",
+            extract_params=_extract_install_software,
+            priority=50,
+        ))
+
+        # ----- Path: speak_text -----
+        self.register(ExecutionPath(
+            name="speak_text",
+            pattern=re.compile(
+                r'\b(?:say|speak|read\s+aloud|tell\s+me)\s+',
+                re.IGNORECASE,
+            ),
+            steps=[
+                ExecutionStep(
+                    tool="audio_control",
+                    build_params=_build_speak_params,
+                    description="Speak the requested text",
+                ),
+            ],
+            description="Speak text aloud using TTS",
+            extract_params=_extract_speak_text,
+            priority=65,
+        ))
+
+        # ----- Path: list_windows -----
+        self.register(ExecutionPath(
+            name="list_windows",
+            pattern=re.compile(
+                r'\b(?:what|which|list|show)\b.*\b(?:windows?|apps?)\b.*\b(?:open|running|active)\b|'
+                r'\b(?:open|running|active)\b.*\b(?:windows?|apps?)\b',
+                re.IGNORECASE,
+            ),
+            steps=[
+                ExecutionStep(
+                    tool="window_control",
+                    build_params=_build_list_windows_params,
+                    description="List all open windows",
+                ),
+            ],
+            description="List currently open windows",
+            extract_params=lambda task: {},
+            priority=70,
+        ))
+
+        # ----- Path: focus_window -----
+        self.register(ExecutionPath(
+            name="focus_window",
+            pattern=re.compile(
+                r'\b(?:switch\s+to|focus|activate|bring\s+up)\s+(?:the\s+)?\w+(?:\s+window)?\s*$',
+                re.IGNORECASE,
+            ),
+            steps=[
+                ExecutionStep(
+                    tool="window_control",
+                    build_params=_build_focus_window_params,
+                    description="Focus the specified window",
+                ),
+            ],
+            description="Switch focus to a specific window",
+            extract_params=_extract_focus_window,
+            priority=65,
         ))
 
     # ------------------------------------------------------------------
@@ -819,6 +1332,59 @@ class ExecutionPathRouter:
             if last_result and hasattr(last_result, "output"):
                 return str(last_result.output)
             return str(last_result) if last_result else "Search completed."
+
+        if name == "kill_process":
+            target = variables.get("target", "the process")
+            return f"Killed process: {target}"
+
+        if name == "system_info":
+            if last_result and hasattr(last_result, "output"):
+                return str(last_result.output)
+            return "System information retrieved."
+
+        if name == "volume_control":
+            action = variables.get("action", "adjusted")
+            level = variables.get("level", "")
+            if action == "mute":
+                return "System audio muted."
+            if action == "unmute":
+                return "System audio unmuted."
+            if level:
+                return f"Volume set to {level}%."
+            return f"Volume {action}."
+
+        if name == "take_screenshot":
+            return "Screenshot captured."
+
+        if name == "read_file":
+            if last_result and hasattr(last_result, "output"):
+                return str(last_result.output)
+            return "File read completed."
+
+        if name == "write_file":
+            path = variables.get("path", "the file")
+            return f"Content written to {path}."
+
+        if name == "run_python":
+            if last_result and hasattr(last_result, "output"):
+                return f"Code execution result:\n{last_result.output}"
+            return "Code executed."
+
+        if name == "install_software":
+            software = variables.get("software", "the software")
+            return f"Installation of {software} completed."
+
+        if name == "speak_text":
+            return "Text spoken aloud."
+
+        if name == "list_windows":
+            if last_result and hasattr(last_result, "output"):
+                return str(last_result.output)
+            return "Window list retrieved."
+
+        if name == "focus_window":
+            window = variables.get("window", "the window")
+            return f"Switched focus to {window}."
 
         # Generic
         steps_desc = ", ".join(t["tool"] for t in tools_used)

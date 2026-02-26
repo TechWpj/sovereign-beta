@@ -76,10 +76,32 @@ class ToolRegistry:
         return self.tools.get(name)
 
     def execute(self, name: str, **kwargs) -> ToolResult:
-        """Execute a tool by name."""
+        """Execute a tool by name with validation and preflight checks."""
         tool = self.get(name)
         if not tool:
             return ToolResult(False, None, f"Unknown tool: {name}")
+
+        # 1. Pydantic validation (reject bad params)
+        try:
+            from sovereign_titan.tools.schemas import validate_tool_params
+            kwargs = validate_tool_params(name, kwargs)
+        except Exception as exc:
+            self.logger.warning("Validation failed for %s: %s", name, exc)
+            return ToolResult(False, None, f"Parameter validation error: {exc}")
+
+        # 2. Pre-flight state assertion
+        try:
+            from sovereign_titan.tools.preflight import run_preflight, check_rate_limit
+            rate_error = check_rate_limit(name)
+            if rate_error:
+                return ToolResult(False, None, rate_error)
+            preflight_error = run_preflight(name, kwargs)
+            if preflight_error:
+                return ToolResult(False, None, preflight_error)
+        except ImportError:
+            pass  # preflight module not yet available
+
+        # 3. Execute with resource bounds
         return tool(**kwargs)
 
     def list_tools(self) -> List[str]:

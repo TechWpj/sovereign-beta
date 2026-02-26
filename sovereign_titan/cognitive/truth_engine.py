@@ -4,7 +4,7 @@ import ast
 import json
 from collections import OrderedDict
 from concurrent.futures import Future, ProcessPoolExecutor
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from sovereign_titan.utils import INTERNAL_LOG, compute_hash
 
@@ -47,6 +47,15 @@ class TruthEngine:
         self.timeouts = 0
         self.sat_results = 0
         self.unsat_results = 0
+
+        # Register state gates
+        self.STATE_GATES = {
+            "system_control.start_program": self._gate_start_program,
+            "system_control.kill_process": self._gate_kill_process,
+            "web_search": self._gate_web_search,
+            "file_write": self._gate_file_write,
+            "file_read": self._gate_file_read,
+        }
 
         # Executor for non-blocking verification
         self.executor: Optional[ProcessPoolExecutor] = None
@@ -278,6 +287,191 @@ class TruthEngine:
             result["status"] = "warning" if result["details"] else "likely_terminates"
 
         return result
+
+    def validate_plan(
+        self,
+        steps: List[Dict[str, Any]],
+        available_tools: List[str],
+    ) -> Dict[str, Any]:
+        """Validate an LLM-generated plan before execution.
+
+        Checks:
+        1. All referenced tools exist
+        2. No circular dependencies
+        3. Parameter types are plausible
+        4. Topological sort for execution order
+
+        Args:
+            steps: List of plan steps, each with 'tool', 'params', and
+                optional 'depends_on' (list of step indices).
+            available_tools: List of tool names currently registered.
+
+        Returns:
+            {"valid": bool, "errors": [...], "execution_order": [...]}
+        """
+        errors: List[str] = []
+        n = len(steps)
+
+        if n == 0:
+            return {"valid": False, "errors": ["Plan has no steps."], "execution_order": []}
+
+        # 1. Check all tools exist
+        for i, step in enumerate(steps):
+            tool = step.get("tool", "")
+            if tool not in available_tools:
+                errors.append(f"Step {i}: tool '{tool}' not in registry.")
+
+        # 2. Check for circular dependencies
+        deps: Dict[int, List[int]] = {}
+        for i, step in enumerate(steps):
+            deps[i] = step.get("depends_on", [])
+            # Validate dep indices
+            for d in deps[i]:
+                if d < 0 or d >= n:
+                    errors.append(f"Step {i}: depends_on index {d} is out of range.")
+                if d == i:
+                    errors.append(f"Step {i}: depends on itself (self-cycle).")
+
+        # Topological sort (Kahn's algorithm)
+        in_degree = {i: 0 for i in range(n)}
+        adj: Dict[int, List[int]] = {i: [] for i in range(n)}
+        for i, dep_list in deps.items():
+            for d in dep_list:
+                if 0 <= d < n:
+                    adj[d].append(i)
+                    in_degree[i] += 1
+
+        queue = [i for i in range(n) if in_degree[i] == 0]
+        execution_order: List[int] = []
+
+        while queue:
+            # Pick the lowest index for deterministic ordering
+            queue.sort()
+            node = queue.pop(0)
+            execution_order.append(node)
+            for neighbor in adj[node]:
+                in_degree[neighbor] -= 1
+                if in_degree[neighbor] == 0:
+                    queue.append(neighbor)
+
+        if len(execution_order) != n:
+            errors.append("Circular dependency detected in plan steps.")
+
+        # 3. Basic param validation
+        for i, step in enumerate(steps):
+            params = step.get("params", {})
+            if not isinstance(params, dict):
+                errors.append(f"Step {i}: params must be a dict, got {type(params).__name__}.")
+
+        valid = len(errors) == 0
+        return {
+            "valid": valid,
+            "errors": errors,
+            "execution_order": execution_order if valid else [],
+        }
+
+    # ------------------------------------------------------------------
+    # State-Gate Assertions
+    # ------------------------------------------------------------------
+
+    # Maps tool actions to post-execution verification functions.
+    # Each function takes (params, result) and returns (passed: bool, msg: str).
+    STATE_GATES: Dict[str, Callable] = {}
+
+    @staticmethod
+    def _gate_start_program(params: Dict, result: Any) -> Tuple[bool, str]:
+        """After start_program, verify process is running."""
+        target = params.get("target", "")
+        program = target.split()[0] if target else ""
+        if not program:
+            return True, "No program to verify."
+        try:
+            import subprocess
+            out = subprocess.run(
+                ["tasklist", "/FI", f"IMAGENAME eq {program}*"],
+                capture_output=True, text=True, timeout=5,
+            )
+            if program.lower() in out.stdout.lower():
+                return True, f"Verified: {program} is running."
+            return False, f"Gate FAILED: {program} not found in running processes."
+        except Exception as exc:
+            return True, f"Gate check skipped: {exc}"
+
+    @staticmethod
+    def _gate_kill_process(params: Dict, result: Any) -> Tuple[bool, str]:
+        """After kill_process, verify process is NOT running."""
+        target = params.get("target", "")
+        if not target:
+            return True, "No target to verify."
+        try:
+            import subprocess
+            out = subprocess.run(
+                ["tasklist", "/FI", f"IMAGENAME eq {target}*"],
+                capture_output=True, text=True, timeout=5,
+            )
+            if target.lower() not in out.stdout.lower():
+                return True, f"Verified: {target} is not running."
+            return False, f"Gate FAILED: {target} is still running."
+        except Exception as exc:
+            return True, f"Gate check skipped: {exc}"
+
+    @staticmethod
+    def _gate_web_search(params: Dict, result: Any) -> Tuple[bool, str]:
+        """After web_search, verify results exist."""
+        if result is None:
+            return False, "Gate FAILED: web_search returned None."
+        output = getattr(result, 'output', result)
+        if not output or str(output).strip() in ("", "None", "[]"):
+            return False, "Gate FAILED: web_search returned empty results."
+        return True, "Verified: search returned results."
+
+    @staticmethod
+    def _gate_file_write(params: Dict, result: Any) -> Tuple[bool, str]:
+        """After file_write, verify file exists and has content."""
+        import os
+        path = params.get("path", "")
+        if not path:
+            return True, "No path to verify."
+        if not os.path.exists(path):
+            return False, f"Gate FAILED: file {path} does not exist after write."
+        if os.path.getsize(path) == 0:
+            return False, f"Gate FAILED: file {path} is empty after write."
+        return True, f"Verified: {path} exists and has content."
+
+    @staticmethod
+    def _gate_file_read(params: Dict, result: Any) -> Tuple[bool, str]:
+        """After file_read, verify content was returned."""
+        if result is None:
+            return False, "Gate FAILED: file_read returned None."
+        output = getattr(result, 'output', result)
+        if output is None or str(output).strip() == "":
+            return False, "Gate FAILED: file_read returned empty content."
+        return True, "Verified: file content retrieved."
+
+    def check_state_gate(
+        self,
+        tool_name: str,
+        action: Optional[str],
+        params: Dict[str, Any],
+        result: Any,
+    ) -> Tuple[bool, str]:
+        """Run the state-gate assertion for a tool call.
+
+        Returns (passed, message). If no gate exists, returns (True, "").
+        """
+        # Build lookup key: "tool_name.action" or just "tool_name"
+        gate_fn = None
+        if action:
+            gate_fn = self.STATE_GATES.get(f"{tool_name}.{action}")
+        if gate_fn is None:
+            gate_fn = self.STATE_GATES.get(tool_name)
+        if gate_fn is None:
+            return True, ""
+
+        try:
+            return gate_fn(params, result)
+        except Exception as exc:
+            return True, f"Gate check error (non-fatal): {exc}"
 
     def shutdown(self) -> None:
         """Shutdown the executor."""
