@@ -248,6 +248,53 @@ curl -s http://localhost:8000/v1/chat/completions \
 
 ---
 
+## Session: 2026-02-25 (Evening ~7:25 PM)
+
+### Context
+Continued from earlier session that ran out of context. Picked up from where we left off — the last test round had 3 failures: time hallucination, audio COM error, and weak process query responses.
+
+### What We Fixed
+
+#### 14. Time Query Hallucination — Pre-Injection Fix
+- **Problem:** Model sometimes answered time/date queries directly (type=answer in iter 1) without calling any tool, hallucinating dates like "2067-10-30". Auto-correction couldn't help because no tool was called at all.
+- **Fix:** Added pre-injection layer to ReAct agent. Both `run()` and `run_streaming()` now detect time/date queries via `_TIME_QUERY_RE` regex and pre-call the clock tool, injecting the real time as `SYSTEM FACT` into the context BEFORE the model generates. The model sees accurate time data and has no reason to guess.
+- **Also added:** `_PROCESS_QUERY_RE` + `_pre_call_processes()` — same pattern for "top memory processes" queries, pre-calls `system_map(processes)` so the model has real process data.
+- **Files:** `sovereign_titan/agents/react.py`
+- **Test:** 3/3 consistent accurate time responses ("07:28 PM, Wednesday, February 25th, CST")
+
+#### 15. Audio Control CoInitialize COM Error
+- **Problem:** `pycaw` (Windows audio API via COM) threw "CoInitialize has not been called" when the ReAct agent called `audio_control(set_volume, 50)`.
+- **Fix:** Added `_ensure_com_initialized()` static method that calls `comtypes.CoInitialize()` before any pycaw call. Applied to `_get_volume_interface()` and `_list_devices()`.
+- **Files:** `sovereign_titan/tools/audio_tools.py`
+- **Test:** "Set volume to 50%" → "Volume set to 50%." — works perfectly.
+
+#### 16. Weak Process/Memory Query Routing
+- **Problem:** "What are the top processes using the most memory?" got a generic answer instead of real data.
+- **Fix:** Added 5 new classifier patterns for process/memory/CPU queries (weight 2-3) to route them to `tool_use` → ReAct agent. Combined with the pre-injection fix (#14), the model now gets real process data injected before it generates.
+- **Files:** `sovereign_titan/routing/classifier.py`
+- **Test:** "Top processes using memory?" → "Chrome at 1.8 GB, explorer 0.75, taskmgr and code ~0.5 GB each"
+
+### Test Results (6 prompts, all pass)
+| Prompt | Result | Details |
+|--------|--------|---------|
+| What time is it? | PASS | Accurate time, date, timezone (3/3 consistent) |
+| Top memory processes | PASS | Real data from system_map |
+| Set volume to 50% | PASS | COM error fixed |
+| TCP vs UDP | PASS | Reasoning model, clean answer |
+| Write prime function | PASS | Coding model, excellent implementation |
+| Open Chrome + YouTube | PASS | Agent launched Chrome with URL |
+
+### Commits
+- `047572f` — Fix time hallucination, audio COM error, and process query routing
+
+### Still TODO
+- **Reasoning model verbosity:** Phi-4-mini still occasionally produces verbose output — could benefit from retraining or model swap
+- **Coding model fine-tuning:** Qwen2.5-Coder-3B base hasn't been fine-tuned with project training data
+- **More end-to-end UI testing** in the web UI
+- **RSI Launcher:** User wants proper professional path/process resolution for Star Citizen operations
+
+---
+
 ## Prior Session Summary (before 2026-02-25)
 
 ### What was built
