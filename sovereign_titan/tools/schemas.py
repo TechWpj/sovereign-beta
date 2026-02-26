@@ -18,10 +18,17 @@ from pydantic import BaseModel, Field, field_validator
 class SystemControlParams(BaseModel):
     """Parameters for system_control tool."""
     action: Literal[
-        "start_program", "kill_process", "start_service",
-        "stop_service", "restart_service",
+        "start_program", "kill_process",
+        "start_service", "stop_service", "restart_service",
+        "set_resolution",
+        "connect_wifi", "disconnect_wifi",
+        "enable_adapter", "disable_adapter",
+        "connect_bluetooth", "disconnect_bluetooth",
+        "print_file",
+        "add_firewall_rule", "remove_firewall_rule",
+        "lock", "sleep", "shutdown", "restart_computer",
     ]
-    target: str = Field(..., min_length=1, max_length=500)
+    target: str = Field(default="", max_length=500)
     params: Optional[str] = None
 
     class Config:
@@ -57,6 +64,7 @@ class CodeExecuteParams(BaseModel):
     """Parameters for code_execute tool."""
     code: str = Field(..., min_length=1, max_length=50000)
     language: str = Field(default="python")
+    timeout: int = Field(default=30, ge=1, le=300)
 
     class Config:
         extra = "forbid"
@@ -73,6 +81,7 @@ class CalculatorParams(BaseModel):
 class FileReadParams(BaseModel):
     """Parameters for file_read tool."""
     path: str = Field(..., min_length=1, max_length=1000)
+    encoding: str = Field(default="utf-8", max_length=50)
 
     class Config:
         extra = "forbid"
@@ -82,6 +91,7 @@ class FileWriteParams(BaseModel):
     """Parameters for file_write tool."""
     path: str = Field(..., min_length=1, max_length=1000)
     content: str = Field(...)
+    mode: Literal["w", "a"] = Field(default="w")
 
     class Config:
         extra = "forbid"
@@ -90,6 +100,7 @@ class FileWriteParams(BaseModel):
 class FileDeleteParams(BaseModel):
     """Parameters for file_delete tool."""
     path: str = Field(..., min_length=1, max_length=1000)
+    recursive: bool = Field(default=False)
 
     class Config:
         extra = "forbid"
@@ -98,6 +109,7 @@ class FileDeleteParams(BaseModel):
 class ShellParams(BaseModel):
     """Parameters for shell tool."""
     command: str = Field(..., min_length=1, max_length=5000)
+    timeout: int = Field(default=60, ge=1, le=600)
 
     class Config:
         extra = "forbid"
@@ -132,7 +144,6 @@ class ScreenCaptureParams(BaseModel):
 class AudioControlParams(BaseModel):
     """Parameters for audio_control tool."""
     action: str = Field(..., min_length=1)
-    text: Optional[str] = None
     value: Optional[str] = None
 
     class Config:
@@ -142,8 +153,8 @@ class AudioControlParams(BaseModel):
 class ContainerControlParams(BaseModel):
     """Parameters for container_control tool."""
     action: str = Field(..., min_length=1)
-    container: Optional[str] = None
-    image: Optional[str] = None
+    target: Optional[str] = None
+    command: Optional[str] = None
 
     class Config:
         extra = "forbid"
@@ -151,7 +162,10 @@ class ContainerControlParams(BaseModel):
 
 class SoftwareControlParams(BaseModel):
     """Parameters for software_control tool."""
-    action: Literal["install", "uninstall", "update", "list"]
+    action: Literal[
+        "search", "install", "uninstall", "list",
+        "upgrade", "upgrade_all", "show",
+    ]
     package: str = Field(default="")
 
     class Config:
@@ -167,10 +181,12 @@ class ScreenInteractParams(BaseModel):
     ]
     x: Optional[int] = Field(default=None, ge=0, le=3840)
     y: Optional[int] = Field(default=None, ge=0, le=2160)
+    x2: Optional[int] = Field(default=None, ge=0, le=3840)
+    y2: Optional[int] = Field(default=None, ge=0, le=2160)
     text: Optional[str] = None
-    key: Optional[str] = None
-    direction: Optional[str] = None
-    amount: Optional[int] = None
+    keys: Optional[str] = None
+    clicks: Optional[int] = None
+    seconds: Optional[float] = Field(default=None, ge=0, le=10)
 
     class Config:
         extra = "forbid"
@@ -183,6 +199,9 @@ class BrowserInteractParams(BaseModel):
     selector: Optional[str] = None
     text: Optional[str] = None
     value: Optional[str] = None
+    key: Optional[str] = None
+    script: Optional[str] = None
+    timeout: Optional[int] = Field(default=None, ge=1, le=60000)
 
     class Config:
         extra = "forbid"

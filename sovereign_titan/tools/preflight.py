@@ -93,6 +93,70 @@ def check_playwright_available(params: Dict[str, Any]) -> Optional[str]:
     return None
 
 
+def check_program_target_nonempty(params: Dict[str, Any]) -> Optional[str]:
+    """Check that start_program has a non-empty target."""
+    target = params.get("target", "")
+    if not target or not target.strip():
+        return "FATAL_ERROR: No program target specified for start_program."
+    return None
+
+
+def check_shell_blocked_commands(params: Dict[str, Any]) -> Optional[str]:
+    """Reject destructive shell commands at preflight time."""
+    command = params.get("command", "")
+    if not command or not command.strip():
+        return "FATAL_ERROR: No shell command specified."
+    from sovereign_titan.tools.shell import ShellTool
+    cmd_lower = command.lower().strip()
+    for blocked in ShellTool.HARD_BLOCKED:
+        if blocked in cmd_lower:
+            return f"FATAL_ERROR: Blocked destructive command: {blocked}"
+    return None
+
+
+def check_pyautogui_available(params: Dict[str, Any]) -> Optional[str]:
+    """Check that pyautogui is importable for screen interaction actions."""
+    try:
+        import importlib
+        importlib.import_module("pyautogui")
+    except ImportError:
+        return "FATAL_ERROR: pyautogui is not installed. Run: pip install pyautogui"
+    return None
+
+
+def check_speak_has_value(params: Dict[str, Any]) -> Optional[str]:
+    """Check that audio_control speak has non-empty value."""
+    value = params.get("value", "")
+    if not value or not value.strip():
+        return "FATAL_ERROR: No text provided for speak action."
+    return None
+
+
+def check_winget_available(params: Dict[str, Any]) -> Optional[str]:
+    """Check that winget CLI is available."""
+    try:
+        import subprocess
+        result = subprocess.run(
+            ["winget", "--version"],
+            capture_output=True, text=True, timeout=5,
+        )
+        if result.returncode != 0:
+            return "FATAL_ERROR: winget is not functioning properly."
+    except FileNotFoundError:
+        return "FATAL_ERROR: winget is not installed."
+    except Exception as exc:
+        return f"FATAL_ERROR: Cannot reach winget: {exc}"
+    return None
+
+
+def check_window_title_provided(params: Dict[str, Any]) -> Optional[str]:
+    """Check that window_control actions needing a title have one."""
+    title = params.get("title", "")
+    if not title or not title.strip():
+        return "FATAL_ERROR: No window title provided."
+    return None
+
+
 # ---------------------------------------------------------------------------
 # Pre-flight registry
 # ---------------------------------------------------------------------------
@@ -100,12 +164,33 @@ def check_playwright_available(params: Dict[str, Any]) -> Optional[str]:
 # Key: (tool_name, action_or_None) -> check function
 # If action is None, the check applies to ALL actions for that tool.
 PREFLIGHT_CHECKS: Dict[Tuple[str, Optional[str]], Callable] = {
+    # Existing checks
     ("system_control", "kill_process"): check_process_exists,
     ("file_read", None): check_file_exists,
     ("file_delete", None): check_file_exists,
     ("file_write", None): check_file_parent_exists,
     ("browser_interact", None): check_playwright_available,
     ("container_control", None): check_docker_running,
+    # New checks
+    ("system_control", "start_program"): check_program_target_nonempty,
+    ("shell", None): check_shell_blocked_commands,
+    ("screen_interact", "click"): check_pyautogui_available,
+    ("screen_interact", "type"): check_pyautogui_available,
+    ("screen_interact", "scroll"): check_pyautogui_available,
+    ("screen_interact", "drag"): check_pyautogui_available,
+    ("screen_interact", "hotkey"): check_pyautogui_available,
+    ("screen_interact", "double_click"): check_pyautogui_available,
+    ("screen_interact", "right_click"): check_pyautogui_available,
+    ("audio_control", "speak"): check_speak_has_value,
+    ("software_control", "install"): check_winget_available,
+    ("software_control", "uninstall"): check_winget_available,
+    ("software_control", "upgrade"): check_winget_available,
+    ("window_control", "focus"): check_window_title_provided,
+    ("window_control", "minimize"): check_window_title_provided,
+    ("window_control", "maximize"): check_window_title_provided,
+    ("window_control", "close"): check_window_title_provided,
+    ("window_control", "snap_left"): check_window_title_provided,
+    ("window_control", "snap_right"): check_window_title_provided,
 }
 
 
@@ -142,9 +227,13 @@ def run_preflight(tool_name: str, params: Dict[str, Any]) -> Optional[str]:
 
 RESOURCE_BOUNDS: Dict[str, Dict[str, Any]] = {
     "code_execute": {"timeout": 30, "max_output_chars": 10000},
-    "shell": {"timeout": 30, "max_output_chars": 10000},
+    "shell": {"timeout": 60, "max_output_chars": 10000},
     "web_fetch": {"timeout": 15, "max_response_bytes": 1_000_000},
     "web_search": {"rate_limit_per_minute": 10},
+    "browser_interact": {"timeout": 30, "rate_limit_per_minute": 30},
+    "system_control": {"timeout": 30},
+    "software_control": {"timeout": 300},
+    "screen_interact": {"timeout": 10},
 }
 
 # Rate limiting state

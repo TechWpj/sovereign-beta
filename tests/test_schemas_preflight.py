@@ -28,11 +28,12 @@ class TestPydanticSchemas:
         with pytest.raises(ValidationError):
             SystemControlParams(action="invalid_action", target="chrome")
 
-    def test_system_control_missing_target(self):
+    def test_system_control_requires_action(self):
+        """target is optional, but action is always required."""
         from sovereign_titan.tools.schemas import SystemControlParams
         from pydantic import ValidationError
         with pytest.raises(ValidationError):
-            SystemControlParams(action="start_program")
+            SystemControlParams(target="chrome")
 
     def test_web_search_empty_query(self):
         from sovereign_titan.tools.schemas import WebSearchParams
@@ -130,6 +131,153 @@ class TestPydanticSchemas:
         p = ClockParams()
         assert p is not None
 
+    # --- New schema tests (Phase 2 expansion) ---
+
+    def test_code_execute_with_timeout(self):
+        from sovereign_titan.tools.schemas import CodeExecuteParams
+        p = CodeExecuteParams(code="x=1", timeout=120)
+        assert p.timeout == 120
+
+    def test_code_execute_timeout_bounds(self):
+        from sovereign_titan.tools.schemas import CodeExecuteParams
+        from pydantic import ValidationError
+        with pytest.raises(ValidationError):
+            CodeExecuteParams(code="x=1", timeout=0)
+        with pytest.raises(ValidationError):
+            CodeExecuteParams(code="x=1", timeout=999)
+
+    def test_shell_with_timeout(self):
+        from sovereign_titan.tools.schemas import ShellParams
+        p = ShellParams(command="echo hi", timeout=300)
+        assert p.timeout == 300
+
+    def test_system_control_all_actions(self):
+        from sovereign_titan.tools.schemas import SystemControlParams
+        all_actions = [
+            "start_program", "kill_process",
+            "start_service", "stop_service", "restart_service",
+            "set_resolution",
+            "connect_wifi", "disconnect_wifi",
+            "enable_adapter", "disable_adapter",
+            "connect_bluetooth", "disconnect_bluetooth",
+            "print_file",
+            "add_firewall_rule", "remove_firewall_rule",
+            "lock", "sleep", "shutdown", "restart_computer",
+        ]
+        for action in all_actions:
+            p = SystemControlParams(action=action)
+            assert p.action == action
+
+    def test_system_control_target_optional_for_power(self):
+        from sovereign_titan.tools.schemas import SystemControlParams
+        for action in ["lock", "sleep", "shutdown", "restart_computer"]:
+            p = SystemControlParams(action=action)
+            assert p.target == ""
+
+    def test_file_read_with_encoding(self):
+        from sovereign_titan.tools.schemas import FileReadParams
+        p = FileReadParams(path="/tmp/f.txt", encoding="latin-1")
+        assert p.encoding == "latin-1"
+
+    def test_file_write_with_mode(self):
+        from sovereign_titan.tools.schemas import FileWriteParams
+        p = FileWriteParams(path="/tmp/f.txt", content="data", mode="a")
+        assert p.mode == "a"
+
+    def test_file_write_rejects_bad_mode(self):
+        from sovereign_titan.tools.schemas import FileWriteParams
+        from pydantic import ValidationError
+        with pytest.raises(ValidationError):
+            FileWriteParams(path="/tmp/f.txt", content="data", mode="x")
+
+    def test_file_delete_with_recursive(self):
+        from sovereign_titan.tools.schemas import FileDeleteParams
+        p = FileDeleteParams(path="/tmp/dir", recursive=True)
+        assert p.recursive is True
+
+    def test_screen_interact_drag_params(self):
+        from sovereign_titan.tools.schemas import ScreenInteractParams
+        p = ScreenInteractParams(action="drag", x=100, y=200, x2=300, y2=400)
+        assert p.x2 == 300
+        assert p.y2 == 400
+
+    def test_screen_interact_hotkey_uses_keys_not_key(self):
+        from sovereign_titan.tools.schemas import ScreenInteractParams
+        from pydantic import ValidationError
+        # 'keys' is valid
+        p = ScreenInteractParams(action="hotkey", keys="ctrl+c")
+        assert p.keys == "ctrl+c"
+        # 'key' is rejected (old field name)
+        with pytest.raises(ValidationError):
+            ScreenInteractParams(action="hotkey", key="ctrl+c")
+
+    def test_screen_interact_scroll_with_clicks(self):
+        from sovereign_titan.tools.schemas import ScreenInteractParams
+        p = ScreenInteractParams(action="scroll", x=500, y=500, clicks=5)
+        assert p.clicks == 5
+
+    def test_screen_interact_wait_with_seconds(self):
+        from sovereign_titan.tools.schemas import ScreenInteractParams
+        p = ScreenInteractParams(action="wait", seconds=3.5)
+        assert p.seconds == 3.5
+
+    def test_screen_interact_rejects_old_key_field(self):
+        from sovereign_titan.tools.schemas import ScreenInteractParams
+        from pydantic import ValidationError
+        with pytest.raises(ValidationError):
+            ScreenInteractParams(action="hotkey", key="alt+tab")
+
+    def test_browser_interact_with_all_params(self):
+        from sovereign_titan.tools.schemas import BrowserInteractParams
+        p = BrowserInteractParams(
+            action="evaluate", script="document.title",
+            key="Enter", timeout=5000,
+        )
+        assert p.script == "document.title"
+        assert p.key == "Enter"
+        assert p.timeout == 5000
+
+    def test_audio_control_rejects_text_param(self):
+        from sovereign_titan.tools.schemas import AudioControlParams
+        from pydantic import ValidationError
+        with pytest.raises(ValidationError):
+            AudioControlParams(action="speak", text="hello")
+
+    def test_audio_control_speak_uses_value(self):
+        from sovereign_titan.tools.schemas import AudioControlParams
+        p = AudioControlParams(action="speak", value="hello world")
+        assert p.value == "hello world"
+
+    def test_container_control_uses_target_and_command(self):
+        from sovereign_titan.tools.schemas import ContainerControlParams
+        p = ContainerControlParams(
+            action="docker_exec", target="mycontainer", command="ls -la",
+        )
+        assert p.target == "mycontainer"
+        assert p.command == "ls -la"
+
+    def test_container_control_rejects_old_fields(self):
+        from sovereign_titan.tools.schemas import ContainerControlParams
+        from pydantic import ValidationError
+        with pytest.raises(ValidationError):
+            ContainerControlParams(action="docker_start", container="mycontainer")
+        with pytest.raises(ValidationError):
+            ContainerControlParams(action="docker_run", image="nginx")
+
+    def test_software_control_all_actions(self):
+        from sovereign_titan.tools.schemas import SoftwareControlParams
+        all_actions = ["search", "install", "uninstall", "list",
+                       "upgrade", "upgrade_all", "show"]
+        for action in all_actions:
+            p = SoftwareControlParams(action=action)
+            assert p.action == action
+
+    def test_software_control_rejects_update(self):
+        from sovereign_titan.tools.schemas import SoftwareControlParams
+        from pydantic import ValidationError
+        with pytest.raises(ValidationError):
+            SoftwareControlParams(action="update")
+
 
 # ---------------------------------------------------------------------------
 # Pre-flight checks tests
@@ -178,6 +326,71 @@ class TestPreflightChecks:
         assert result is not None
         assert "FATAL_ERROR" in result
 
+    # --- New preflight tests ---
+
+    def test_shell_blocked_command_preflight(self):
+        from sovereign_titan.tools.preflight import run_preflight
+        result = run_preflight("shell", {"command": "rm -rf /"})
+        assert result is not None
+        assert "FATAL_ERROR" in result
+        assert "Blocked" in result
+
+    def test_shell_safe_command_passes(self):
+        from sovereign_titan.tools.preflight import run_preflight
+        result = run_preflight("shell", {"command": "echo hello"})
+        assert result is None
+
+    def test_shell_empty_command(self):
+        from sovereign_titan.tools.preflight import run_preflight
+        result = run_preflight("shell", {"command": ""})
+        assert result is not None
+        assert "FATAL_ERROR" in result
+
+    def test_speak_no_value_preflight(self):
+        from sovereign_titan.tools.preflight import run_preflight
+        result = run_preflight("audio_control", {"action": "speak", "value": ""})
+        assert result is not None
+        assert "FATAL_ERROR" in result
+
+    def test_speak_with_value_passes(self):
+        from sovereign_titan.tools.preflight import run_preflight
+        result = run_preflight("audio_control", {"action": "speak", "value": "hello"})
+        assert result is None
+
+    def test_window_focus_requires_title(self):
+        from sovereign_titan.tools.preflight import run_preflight
+        result = run_preflight("window_control", {"action": "focus", "title": ""})
+        assert result is not None
+        assert "FATAL_ERROR" in result
+
+    def test_window_list_no_title_needed(self):
+        from sovereign_titan.tools.preflight import run_preflight
+        result = run_preflight("window_control", {"action": "list"})
+        assert result is None
+
+    def test_window_close_requires_title(self):
+        from sovereign_titan.tools.preflight import run_preflight
+        result = run_preflight("window_control", {"action": "close"})
+        assert result is not None
+        assert "FATAL_ERROR" in result
+
+    def test_start_program_empty_target(self):
+        from sovereign_titan.tools.preflight import run_preflight
+        result = run_preflight("system_control", {"action": "start_program", "target": ""})
+        assert result is not None
+        assert "FATAL_ERROR" in result
+
+    def test_start_program_nonempty_passes(self):
+        from sovereign_titan.tools.preflight import run_preflight
+        result = run_preflight("system_control", {"action": "start_program", "target": "notepad"})
+        assert result is None
+
+    def test_kill_process_nonexistent_pid(self):
+        from sovereign_titan.tools.preflight import run_preflight
+        result = run_preflight("system_control", {"action": "kill_process", "target": "nonexistent_app_xyz_99999"})
+        assert result is not None
+        assert "FATAL_ERROR" in result
+
 
 # ---------------------------------------------------------------------------
 # Resource bounds tests
@@ -209,7 +422,6 @@ class TestResourceBounds:
     def test_get_timeout(self):
         from sovereign_titan.tools.preflight import get_timeout
         assert get_timeout("code_execute") == 30
-        assert get_timeout("shell") == 30
         assert get_timeout("calculator") is None
 
     def test_get_max_output(self):
@@ -217,6 +429,32 @@ class TestResourceBounds:
         assert get_max_output("code_execute") == 10000
         assert get_max_output("shell") == 10000
         assert get_max_output("calculator") is None
+
+    # --- New resource bounds tests ---
+
+    def test_shell_timeout_default_60(self):
+        from sovereign_titan.tools.preflight import get_timeout
+        assert get_timeout("shell") == 60
+
+    def test_get_timeout_browser_interact(self):
+        from sovereign_titan.tools.preflight import get_timeout
+        assert get_timeout("browser_interact") == 30
+
+    def test_get_timeout_system_control(self):
+        from sovereign_titan.tools.preflight import get_timeout
+        assert get_timeout("system_control") == 30
+
+    def test_get_timeout_software_control(self):
+        from sovereign_titan.tools.preflight import get_timeout
+        assert get_timeout("software_control") == 300
+
+    def test_get_timeout_screen_interact(self):
+        from sovereign_titan.tools.preflight import get_timeout
+        assert get_timeout("screen_interact") == 10
+
+    def test_browser_interact_rate_limit(self):
+        from sovereign_titan.tools.preflight import RESOURCE_BOUNDS
+        assert RESOURCE_BOUNDS["browser_interact"]["rate_limit_per_minute"] == 30
 
 
 # ---------------------------------------------------------------------------
