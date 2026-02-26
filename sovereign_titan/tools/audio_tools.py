@@ -60,8 +60,21 @@ class AudioControlTool(BaseTool):
         except (ImportError, OSError):
             pass
 
+    @staticmethod
+    def _ensure_com_initialized():
+        """Ensure COM is initialized on the current thread (required by pycaw)."""
+        try:
+            import comtypes
+            comtypes.CoInitialize()
+        except OSError:
+            # Already initialized — that's fine
+            pass
+        except ImportError:
+            pass
+
     def _get_volume_interface(self):
         """Get the Windows audio endpoint volume interface via pycaw."""
+        self._ensure_com_initialized()
         from pycaw.pycaw import AudioUtilities
         speakers = AudioUtilities.GetSpeakers()
         # pycaw >=20230407 wraps in AudioDevice with .EndpointVolume
@@ -319,6 +332,7 @@ class AudioControlTool(BaseTool):
     def _list_devices(self) -> ToolResult:
         if self._pycaw_available:
             try:
+                self._ensure_com_initialized()
                 from pycaw.pycaw import AudioUtilities
                 sessions = AudioUtilities.GetAllSessions()
                 playback = []

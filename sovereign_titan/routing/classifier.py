@@ -97,6 +97,11 @@ class TaskClassifier:
             # System info queries that need tools
             (r'\b(what apps|installed apps|what programs|what software)\b', 2),
             (r'\b(system info|hardware|cpu usage|ram usage|disk space|gpu)\b', 1),
+            # Process / memory usage queries
+            (r'\b(top|most).*(process|memory|cpu|ram)\b', 3),
+            (r'\b(process|app|program)s?.*(using|consuming|taking).*(memory|cpu|ram)\b', 3),
+            (r'\b(memory|cpu|ram).*(usage|hog)\b', 2),
+            (r'\b(what|which).*(process|app|program)s?.*(running|active)\b', 2),
         ],
     }
 

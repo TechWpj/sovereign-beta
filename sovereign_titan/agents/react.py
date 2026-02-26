@@ -515,6 +515,65 @@ RULES:
     # Main run loop (non-streaming)
     # ------------------------------------------------------------------
 
+    # ------------------------------------------------------------------
+    # Pre-call: inject factual data for queries the model tends to hallucinate
+    # ------------------------------------------------------------------
+
+    _TIME_QUERY_RE = re.compile(
+        r'\b(what time|current time|what.s the time|tell me the time'
+        r'|what.s the date|current date|today.s date|what day is it'
+        r'|what is the date|what date is it|what day of the week)\b',
+        re.IGNORECASE,
+    )
+
+    _PROCESS_QUERY_RE = re.compile(
+        r'\b(top.*(process|memory|cpu|ram)|'
+        r'(process|app|program)s?.*(using|consuming|taking).*(memory|cpu|ram)|'
+        r'(memory|cpu|ram).*(usage|hog|hungry)|'
+        r'what.*(process|app|program)s?.*(running|open|active)|'
+        r'(list|show).*(process|running))\b',
+        re.IGNORECASE,
+    )
+
+    def _pre_call_clock(self) -> Optional[str]:
+        """Call the clock tool and return a context string with current time."""
+        clock_tool = self.tools.get("clock")
+        if not clock_tool:
+            return None
+        try:
+            result = clock_tool()
+            if result.success and isinstance(result.output, dict):
+                d = result.output
+                return (
+                    f"SYSTEM FACT — Current time: {d.get('time', '?')}, "
+                    f"Date: {d.get('date', '?')}, "
+                    f"Timezone: {d.get('timezone', '?')}, "
+                    f"UTC: {d.get('utc', '?')}. "
+                    f"Use this data to answer — do NOT guess."
+                )
+        except Exception:
+            pass
+        return None
+
+    def _pre_call_processes(self) -> Optional[str]:
+        """Call system_map(processes) and return a context string."""
+        sysmap_tool = self.tools.get("system_map")
+        if not sysmap_tool:
+            return None
+        try:
+            result = sysmap_tool(query_type="processes")
+            if result.success:
+                text = str(result.output)
+                if len(text) > 1500:
+                    text = text[:1500] + "..."
+                return (
+                    f"SYSTEM FACT — Current running processes:\n{text}\n"
+                    f"Use this data to answer — do NOT guess."
+                )
+        except Exception:
+            pass
+        return None
+
     def run(self, task: str, context: Optional[str] = None) -> Dict[str, Any]:
         """
         Run the ReAct loop to complete a task.
@@ -532,6 +591,19 @@ RULES:
         messages = []
         if context:
             messages.append(f"Context: {context}\n")
+
+        # Pre-inject factual data for queries the model tends to hallucinate
+        if self._TIME_QUERY_RE.search(task):
+            clock_ctx = self._pre_call_clock()
+            if clock_ctx:
+                messages.append(clock_ctx)
+                self.logger.info("Pre-injected clock data for time query")
+        if self._PROCESS_QUERY_RE.search(task):
+            proc_ctx = self._pre_call_processes()
+            if proc_ctx:
+                messages.append(proc_ctx)
+                self.logger.info("Pre-injected process data for process query")
+
         messages.append(f"Task: {task}")
 
         # Lightweight planning for multi-step tasks
@@ -772,6 +844,19 @@ RULES:
         messages: List[str] = []
         if context:
             messages.append(f"Context: {context}\n")
+
+        # Pre-inject factual data for queries the model tends to hallucinate
+        if self._TIME_QUERY_RE.search(task):
+            clock_ctx = self._pre_call_clock()
+            if clock_ctx:
+                messages.append(clock_ctx)
+                self.logger.info("Pre-injected clock data for time query (streaming)")
+        if self._PROCESS_QUERY_RE.search(task):
+            proc_ctx = self._pre_call_processes()
+            if proc_ctx:
+                messages.append(proc_ctx)
+                self.logger.info("Pre-injected process data for process query (streaming)")
+
         messages.append(f"Task: {task}")
 
         # Lightweight planning for multi-step tasks
