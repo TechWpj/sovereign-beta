@@ -235,6 +235,18 @@ class ClockParams(BaseModel):
         extra = "forbid"
 
 
+class ExternalAIParams(BaseModel):
+    """Parameters for external_ai tool."""
+    provider: Literal["gemini", "claude", "chatgpt"]
+    prompt: str = Field(..., min_length=1, max_length=50000)
+    model: Optional[str] = None
+    max_tokens: int = Field(default=1024, ge=1, le=16384)
+    image_prompt: Optional[str] = Field(default=None, max_length=2000)
+
+    class Config:
+        extra = "forbid"
+
+
 # ---------------------------------------------------------------------------
 # Registry mapping: tool_name -> schema class
 # ---------------------------------------------------------------------------
@@ -261,6 +273,7 @@ TOOL_SCHEMAS: Dict[str, type] = {
     "clipboard": ClipboardParams,
     "clock": ClockParams,
     "memory_search": RAGQueryParams,
+    "external_ai": ExternalAIParams,
 }
 
 

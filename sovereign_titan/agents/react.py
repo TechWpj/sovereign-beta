@@ -36,6 +36,10 @@ class ReActAgent:
     # Small models fall into repetition loops when fed huge text blocks.
     MAX_OBSERVATION_CHARS = 2000
 
+    # Per-tool failure budget — after this many failures a tool is blocked
+    # for the remainder of the session so the model tries alternatives.
+    MAX_TOOL_FAILURES = 2
+
     # Simple action types that don't benefit from a planning step
     SKIP_PLANNING_TYPES = {
         "calculate", "open_url", "open_program", "screenshot",
@@ -71,6 +75,8 @@ TOOL SELECTION — ALWAYS pick the MOST SPECIFIC tool:
 - "list open windows" / "what windows are open" → window_control (action: list)
 - copy/paste between apps, read/write clipboard → clipboard
 - Docker / WSL                       → container_control
+- "ask Claude/ChatGPT/Gemini"        → external_ai (provider, prompt)
+- "generate image with DALL-E"       → external_ai (provider: chatgpt, image_prompt)
 - ONLY use "shell" if no other tool fits. Never use shell to open programs.
 
 CHOOSING BETWEEN SIMILAR TOOLS:
@@ -1487,6 +1493,8 @@ COMMUNICATION RULES:
         reasoning_trace = []
         tools_used = []
         tried_tools: List[str] = []  # All tools attempted this session
+        _tool_failure_counts: Dict[str, int] = {}
+        _blocked_tools: set = set()
         format_failures = 0
         tool_fail_streak = 0
         last_failed_tool: Optional[str] = None
@@ -1605,6 +1613,19 @@ COMMUNICATION RULES:
 
                 if tool_name not in tried_tools:
                     tried_tools.append(tool_name)
+
+                # Per-tool failure budget: block tools that keep failing
+                if tool_name in _blocked_tools:
+                    available = [t for t in self.tools.list_tools() if t not in _blocked_tools]
+                    alt_str = ", ".join(available[:5]) if available else "none"
+                    block_msg = (
+                        f"OBSERVATION: BLOCKED — {tool_name} has failed "
+                        f"{self.MAX_TOOL_FAILURES} times. Try a different tool: {alt_str}"
+                    )
+                    messages.append(block_msg)
+                    reasoning_trace[-1]['observation'] = block_msg
+                    continue
+
                 tools_used.append({"tool": tool_name, "input": tool_input})
 
                 # Capture pre-action window titles for close verification
@@ -1636,6 +1657,9 @@ COMMUNICATION RULES:
                         f"parameters for '{tool_name}'."
                     )
                     reasoning_trace[-1]['observation'] = f"TypeError: {te_str}"
+                    _tool_failure_counts[tool_name] = _tool_failure_counts.get(tool_name, 0) + 1
+                    if _tool_failure_counts[tool_name] >= self.MAX_TOOL_FAILURES:
+                        _blocked_tools.add(tool_name)
                     continue
 
                 # Record outcome
@@ -1648,6 +1672,12 @@ COMMUNICATION RULES:
                 # Track last error for HUD
                 if not result.success:
                     self._last_error = str(result.error)[:120] if result.error else "Unknown"
+
+                # Per-tool failure budget tracking
+                if not result.success:
+                    _tool_failure_counts[tool_name] = _tool_failure_counts.get(tool_name, 0) + 1
+                    if _tool_failure_counts[tool_name] >= self.MAX_TOOL_FAILURES:
+                        _blocked_tools.add(tool_name)
 
                 # Track consecutive failures of the same tool
                 if not result.success:
@@ -1947,6 +1977,8 @@ COMMUNICATION RULES:
         format_failures = 0
         tool_fail_streak = 0
         tried_tools: List[str] = []
+        _tool_failure_counts: Dict[str, int] = {}
+        _blocked_tools: set = set()
         last_failed_tool: Optional[str] = None
         last_action_sig: Optional[str] = None
         last_dupe_sig: Optional[str] = None
@@ -1955,6 +1987,8 @@ COMMUNICATION RULES:
         for iteration in range(self.max_iterations):
             messages = self._compress_context(messages, iteration)
             full_prompt = "\n\n".join(messages)
+
+            yield {"type": "status", "content": "thinking..."}
 
             response = self.model.generate(
                 prompt=full_prompt,
@@ -2053,7 +2087,20 @@ COMMUNICATION RULES:
                 if tool_name not in tried_tools:
                     tried_tools.append(tool_name)
 
+                # Per-tool failure budget: block tools that keep failing
+                if tool_name in _blocked_tools:
+                    available = [t for t in self.tools.list_tools() if t not in _blocked_tools]
+                    alt_str = ", ".join(available[:5]) if available else "none"
+                    block_msg = (
+                        f"OBSERVATION: BLOCKED — {tool_name} has failed "
+                        f"{self.MAX_TOOL_FAILURES} times. Try a different tool: {alt_str}"
+                    )
+                    yield {"type": "tool_blocked", "tool": tool_name, "content": block_msg}
+                    messages.append(block_msg)
+                    continue
+
                 yield {"type": "tool_call", "tool": tool_name, "input": tool_input}
+                yield {"type": "status", "content": f"running {tool_name}..."}
 
                 # Capture pre-action window titles for close verification
                 pre_titles = None
@@ -2087,6 +2134,9 @@ COMMUNICATION RULES:
                         f"Rewrite your ACTION_INPUT JSON to include all required "
                         f"parameters for '{tool_name}'."
                     )
+                    _tool_failure_counts[tool_name] = _tool_failure_counts.get(tool_name, 0) + 1
+                    if _tool_failure_counts[tool_name] >= self.MAX_TOOL_FAILURES:
+                        _blocked_tools.add(tool_name)
                     continue
 
                 yield {
@@ -2106,6 +2156,12 @@ COMMUNICATION RULES:
                 # Track last error for HUD
                 if not result.success:
                     self._last_error = str(result.error)[:120] if result.error else "Unknown"
+
+                # Per-tool failure budget tracking
+                if not result.success:
+                    _tool_failure_counts[tool_name] = _tool_failure_counts.get(tool_name, 0) + 1
+                    if _tool_failure_counts[tool_name] >= self.MAX_TOOL_FAILURES:
+                        _blocked_tools.add(tool_name)
 
                 # Track consecutive failures
                 if not result.success:

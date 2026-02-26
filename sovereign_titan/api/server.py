@@ -1503,6 +1503,22 @@ class TitanAPIServer:
                     answer_text = step["content"]
                     break
 
+                # Emit status events with a dedicated "status" field
+                if step["type"] == "status":
+                    chunk = {
+                        "id": completion_id,
+                        "object": "chat.completion.chunk",
+                        "created": int(time.time()),
+                        "model": model,
+                        "choices": [{
+                            "index": 0,
+                            "delta": {"content": "", "status": step["content"]},
+                            "finish_reason": None,
+                        }],
+                    }
+                    yield f"data: {json.dumps(chunk)}\n\n"
+                    continue
+
                 # Emit intermediate step as tool_meta SSE event
                 chunk = {
                     "id": completion_id,

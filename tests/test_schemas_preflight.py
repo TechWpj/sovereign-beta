@@ -420,9 +420,10 @@ class TestResourceBounds:
         assert result is None
 
     def test_get_timeout(self):
-        from sovereign_titan.tools.preflight import get_timeout
+        from sovereign_titan.tools.preflight import get_timeout, DEFAULT_TOOL_TIMEOUT
         assert get_timeout("code_execute") == 30
-        assert get_timeout("calculator") is None
+        # calculator has no explicit entry, so it falls back to the default
+        assert get_timeout("calculator") == DEFAULT_TOOL_TIMEOUT
 
     def test_get_max_output(self):
         from sovereign_titan.tools.preflight import get_max_output

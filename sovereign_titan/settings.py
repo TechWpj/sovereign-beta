@@ -224,3 +224,10 @@ TITAN_FINETUNED_MODEL_DIR: str = os.environ.get("TITAN_FINETUNED_MODEL_DIR", "./
 
 TITAN_VALIDATION_THRESHOLD: float = float(os.environ.get("TITAN_VALIDATION_THRESHOLD", "0.8"))
 """Minimum accuracy (0-1) required for a fine-tuned model to be approved for deployment."""
+
+# ---------------------------------------------------------------------------
+# External AI Provider Keys
+# ---------------------------------------------------------------------------
+TITAN_GEMINI_API_KEY: Optional[str] = os.environ.get("TITAN_GEMINI_API_KEY")
+TITAN_CLAUDE_API_KEY: Optional[str] = os.environ.get("TITAN_CLAUDE_API_KEY")
+TITAN_OPENAI_API_KEY: Optional[str] = os.environ.get("TITAN_OPENAI_API_KEY")

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import concurrent.futures
 import inspect
 import time
 import logging
@@ -101,13 +102,25 @@ class BaseTool(ABC):
         return known
 
     def __call__(self, **kwargs) -> ToolResult:
-        """Execute with timing, kwarg sanitization, resource bounds, and error handling."""
+        """Execute with timing, kwarg sanitization, timeout, resource bounds, and error handling."""
         start = time.time()
         self.call_count += 1
 
+        # Resolve timeout
+        try:
+            from sovereign_titan.tools.preflight import get_timeout
+            timeout = get_timeout(self.name)
+        except ImportError:
+            timeout = 30
+
         try:
             clean_kwargs = self._sanitize_kwargs(kwargs)
-            result = self.execute(**clean_kwargs)
+
+            # Run execute() in a thread with timeout enforcement
+            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+                future = pool.submit(self.execute, **clean_kwargs)
+                result = future.result(timeout=timeout)
+
             elapsed = time.time() - start
             self.total_time += elapsed
 
@@ -122,6 +135,11 @@ class BaseTool(ABC):
                 pass
 
             return result
+        except (concurrent.futures.TimeoutError, TimeoutError):
+            self.errors += 1
+            self.total_time += time.time() - start
+            self.logger.error(f"Tool '{self.name}' timed out after {timeout}s")
+            return ToolResult(False, None, f"Tool '{self.name}' timed out after {timeout}s")
         except Exception as e:
             self.errors += 1
             self.total_time += time.time() - start

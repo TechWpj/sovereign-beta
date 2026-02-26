@@ -225,6 +225,8 @@ def run_preflight(tool_name: str, params: Dict[str, Any]) -> Optional[str]:
 # Resource bounds
 # ---------------------------------------------------------------------------
 
+DEFAULT_TOOL_TIMEOUT = 30  # seconds — applies to any tool without an explicit entry
+
 RESOURCE_BOUNDS: Dict[str, Dict[str, Any]] = {
     "code_execute": {"timeout": 30, "max_output_chars": 10000},
     "shell": {"timeout": 60, "max_output_chars": 10000},
@@ -234,6 +236,7 @@ RESOURCE_BOUNDS: Dict[str, Dict[str, Any]] = {
     "system_control": {"timeout": 30},
     "software_control": {"timeout": 300},
     "screen_interact": {"timeout": 10},
+    "external_ai": {"timeout": 120, "max_output_chars": 50000},
 }
 
 # Rate limiting state
@@ -266,10 +269,10 @@ def check_rate_limit(tool_name: str) -> Optional[str]:
     return None
 
 
-def get_timeout(tool_name: str) -> Optional[int]:
-    """Get the timeout bound for a tool, or None if no bound."""
+def get_timeout(tool_name: str) -> int:
+    """Get the timeout bound for a tool, falling back to DEFAULT_TOOL_TIMEOUT."""
     bounds = RESOURCE_BOUNDS.get(tool_name, {})
-    return bounds.get("timeout")
+    return bounds.get("timeout", DEFAULT_TOOL_TIMEOUT)
 
 
 def get_max_output(tool_name: str) -> Optional[int]:

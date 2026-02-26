@@ -19,6 +19,7 @@ from sovereign_titan.tools.screen_interact import ScreenInteractTool
 from sovereign_titan.tools.browser_interact import BrowserInteractTool
 from sovereign_titan.tools.window_control import WindowControlTool
 from sovereign_titan.tools.clipboard_tool import ClipboardTool
+from sovereign_titan.tools.external_ai import ExternalAITool
 
 
 class ToolRegistry:
@@ -54,6 +55,7 @@ class ToolRegistry:
             WindowControlTool(),
             ClipboardTool(),
             ClockTool(),
+            ExternalAITool(),
         ]
 
         for tool in default_tools:
