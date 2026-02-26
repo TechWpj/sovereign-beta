@@ -8,33 +8,11 @@ from __future__ import annotations
 
 import logging
 import time
-from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from sovereign_titan.tools.base import ToolResult
 
 logger = logging.getLogger("FallbackCascades")
-
-
-# ---------------------------------------------------------------------------
-# Recovery action types
-# ---------------------------------------------------------------------------
-
-@dataclass
-class RecoveryAction:
-    """A single recovery action in a cascade."""
-    name: str
-    execute: Callable[..., Optional[ToolResult]]
-    description: str = ""
-
-
-@dataclass
-class RecoveryTree:
-    """Ordered list of recovery actions to try when a tool fails."""
-    tool_name: str
-    error_pattern: str  # regex or "*" for catch-all
-    actions: List[RecoveryAction] = field(default_factory=list)
-    description: str = ""
 
 
 # ---------------------------------------------------------------------------
@@ -47,6 +25,9 @@ NULL_STATE_ALERTS: Dict[str, str] = {
     "file_read": "SYSTEM_ALERT: File exists but is empty (0 bytes).",
     "window_control": "SYSTEM_ALERT: No matching windows found.",
     "system_control": "SYSTEM_ALERT: Process/program not found on system.",
+    "rag_query": "SYSTEM_ALERT: No matching documents found. Try broader search terms.",
+    "software_control": "SYSTEM_ALERT: No matching packages found. Try 'search' with different terms.",
+    "clipboard": "SYSTEM_ALERT: Clipboard is empty.",
 }
 
 
@@ -93,6 +74,8 @@ class ToolHealthTracker:
         self._reroute_map: Dict[str, str] = {
             "browser_interact": "screen_interact",
             "screen_interact": "browser_interact",
+            "web_fetch": "web_search",
+            "web_search": "web_fetch",
         }
 
     def record_failure(self, tool_name: str) -> None:
@@ -255,6 +238,73 @@ class FallbackCascadeEngine:
         # code_execute + security → security error, no retry
         self._recovery_trees[("code_execute", "security")] = [
             _action_return_security_error,
+        ]
+
+        # web_fetch + timeout → suggest retry or web_search fallback
+        self._recovery_trees[("web_fetch", "timeout")] = [
+            lambda tn, err, params, **kw: ToolResult(
+                False, None,
+                "SYSTEM_ALERT: URL timed out. Retry with shorter timeout or use web_search.",
+            ),
+        ]
+
+        # web_fetch + connection → DNS/connection errors
+        self._recovery_trees[("web_fetch", "connection")] = [
+            lambda tn, err, params, **kw: ToolResult(
+                False, None,
+                "SYSTEM_ALERT: Connection failed. Check URL is correct. Use web_search as fallback.",
+            ),
+        ]
+
+        # file_read + permission → locked/protected files
+        self._recovery_trees[("file_read", "permission")] = [
+            lambda tn, err, params, **kw: ToolResult(
+                False, None,
+                "SYSTEM_ALERT: Permission denied. File may be locked by another process.",
+            ),
+        ]
+
+        # file_delete + permission → locked/protected files
+        self._recovery_trees[("file_delete", "permission")] = [
+            lambda tn, err, params, **kw: ToolResult(
+                False, None,
+                "SYSTEM_ALERT: Permission denied. File may be in use or protected.",
+            ),
+        ]
+
+        # container_control + not found → suggest docker_ps
+        self._recovery_trees[("container_control", "not found")] = [
+            lambda tn, err, params, **kw: ToolResult(
+                False, None,
+                "SYSTEM_ALERT: Container not found. Use docker_ps to list running containers.",
+            ),
+        ]
+
+        # screen_interact + pyautogui → mark offline, reroute
+        self._recovery_trees[("screen_interact", "pyautogui")] = [
+            lambda tn, err, params, **kw: (
+                self.health.mark_offline("screen_interact") or
+                ToolResult(
+                    False, None,
+                    "SYSTEM_ALERT: pyautogui not available. Use browser_interact for web tasks.",
+                )
+            ),
+        ]
+
+        # audio_control + device → wrong device name
+        self._recovery_trees[("audio_control", "device")] = [
+            lambda tn, err, params, **kw: ToolResult(
+                False, None,
+                "SYSTEM_ALERT: Audio device not found. Use list_devices to see available devices.",
+            ),
+        ]
+
+        # software_control + winget → winget failures
+        self._recovery_trees[("software_control", "winget")] = [
+            lambda tn, err, params, **kw: ToolResult(
+                False, None,
+                "SYSTEM_ALERT: winget not available or package not found. Try 'search' action first.",
+            ),
         ]
 
     def get_recovery(

@@ -53,7 +53,7 @@ class TestToolHealthTracker:
 
     def test_reroute_no_alternative(self):
         tracker = ToolHealthTracker()
-        assert tracker.get_reroute("web_search") is None
+        assert tracker.get_reroute("calculator") is None
 
     def test_reset_clears_all(self):
         tracker = ToolHealthTracker()
@@ -195,3 +195,202 @@ class TestFallbackCascadeEngine:
         result = ToolResult(True, "Valid data", None)
         alert = engine.check_null_result("web_search", result)
         assert alert is None
+
+
+# ---------------------------------------------------------------------------
+# New recovery tree tests
+# ---------------------------------------------------------------------------
+
+class TestNewRecoveryTrees:
+
+    def test_web_fetch_timeout_recovery(self):
+        engine = FallbackCascadeEngine()
+        result = engine.get_recovery("web_fetch", "TimeoutError: request timed out")
+        assert result is not None
+        assert "timed out" in str(result).lower()
+
+    def test_web_fetch_connection_recovery(self):
+        engine = FallbackCascadeEngine()
+        result = engine.get_recovery("web_fetch", "ConnectionError: failed to connect")
+        assert result is not None
+        assert "connection failed" in str(result).lower()
+
+    def test_file_read_permission_denied(self):
+        engine = FallbackCascadeEngine()
+        result = engine.get_recovery("file_read", "PermissionError: permission denied")
+        assert result is not None
+        assert "permission denied" in str(result).lower()
+
+    def test_file_delete_permission_denied(self):
+        engine = FallbackCascadeEngine()
+        result = engine.get_recovery("file_delete", "PermissionError: permission denied")
+        assert result is not None
+        assert "permission denied" in str(result).lower()
+
+    def test_container_not_found_recovery(self):
+        engine = FallbackCascadeEngine()
+        result = engine.get_recovery("container_control", "Error: container not found")
+        assert result is not None
+        assert "not found" in str(result).lower()
+        assert "docker_ps" in str(result).lower()
+
+    def test_screen_interact_pyautogui_marks_offline(self):
+        engine = FallbackCascadeEngine()
+        result = engine.get_recovery("screen_interact", "ModuleNotFoundError: pyautogui")
+        assert result is not None
+        assert engine.health.is_offline("screen_interact")
+        assert "browser_interact" in str(result).lower()
+
+    def test_audio_device_not_found(self):
+        engine = FallbackCascadeEngine()
+        result = engine.get_recovery("audio_control", "Audio device not found")
+        assert result is not None
+        assert "device" in str(result).lower()
+        assert "list_devices" in str(result).lower()
+
+    def test_software_winget_recovery(self):
+        engine = FallbackCascadeEngine()
+        result = engine.get_recovery("software_control", "winget: command not found")
+        assert result is not None
+        assert "winget" in str(result).lower()
+
+
+# ---------------------------------------------------------------------------
+# Expanded reroute tests
+# ---------------------------------------------------------------------------
+
+class TestExpandedReroutes:
+
+    def test_reroute_web_fetch_to_web_search(self):
+        tracker = ToolHealthTracker()
+        tracker.mark_offline("web_fetch")
+        assert tracker.get_reroute("web_fetch") == "web_search"
+
+    def test_reroute_web_search_to_web_fetch(self):
+        tracker = ToolHealthTracker()
+        tracker.mark_offline("web_search")
+        assert tracker.get_reroute("web_search") == "web_fetch"
+
+    def test_no_circular_reroute_both_offline(self):
+        tracker = ToolHealthTracker()
+        tracker.mark_offline("web_fetch")
+        tracker.mark_offline("web_search")
+        assert tracker.get_reroute("web_fetch") is None
+        assert tracker.get_reroute("web_search") is None
+
+
+# ---------------------------------------------------------------------------
+# New null-state alert tests
+# ---------------------------------------------------------------------------
+
+class TestNewNullStateAlerts:
+
+    def test_null_state_rag_query_empty(self):
+        result = ToolResult(True, "", None)
+        alert = check_null_state("rag_query", result)
+        assert alert is not None
+        assert "No matching documents" in alert
+
+    def test_null_state_software_control(self):
+        result = ToolResult(True, "[]", None)
+        alert = check_null_state("software_control", result)
+        assert alert is not None
+        assert "No matching packages" in alert
+
+    def test_null_state_clipboard_empty(self):
+        result = ToolResult(True, None, None)
+        alert = check_null_state("clipboard", result)
+        assert alert is not None
+        assert "empty" in alert.lower()
+
+
+# ---------------------------------------------------------------------------
+# Success tracking tests
+# ---------------------------------------------------------------------------
+
+class TestSuccessTracking:
+
+    def test_success_resets_failure_in_engine(self):
+        """get_recovery 2x, then record_success, then 2 more → NOT offline."""
+        engine = FallbackCascadeEngine()
+        engine.get_recovery("web_fetch", "timeout error")
+        engine.get_recovery("web_fetch", "timeout error")
+        # Success resets counter
+        engine.health.record_success("web_fetch")
+        # Two more failures after reset — total is 2, not 4
+        engine.get_recovery("web_fetch", "timeout error")
+        engine.get_recovery("web_fetch", "timeout error")
+        assert not engine.health.is_offline("web_fetch")
+
+    def test_success_after_offline_stays_offline(self):
+        """Once marked offline, record_success doesn't bring it back."""
+        engine = FallbackCascadeEngine()
+        for _ in range(3):
+            engine.get_recovery("web_fetch", "timeout error")
+        assert engine.health.is_offline("web_fetch")
+        engine.health.record_success("web_fetch")
+        # Still offline — offline is sticky within a session
+        assert engine.health.is_offline("web_fetch")
+
+    def test_multiple_tools_independent_counters(self):
+        """Tool A failures don't affect tool B."""
+        engine = FallbackCascadeEngine()
+        engine.get_recovery("web_fetch", "timeout error")
+        engine.get_recovery("web_fetch", "timeout error")
+        assert engine.health.get_failure_count("web_fetch") == 2
+        assert engine.health.get_failure_count("web_search") == 0
+
+
+# ---------------------------------------------------------------------------
+# Integration pattern tests
+# ---------------------------------------------------------------------------
+
+class TestIntegrationPatterns:
+
+    def test_offline_tool_reroute_message_format(self):
+        """Verify SYSTEM_ALERT format for offline reroute."""
+        engine = FallbackCascadeEngine()
+        engine.health.mark_offline("browser_interact")
+        result = engine.get_recovery("browser_interact", "any error")
+        msg = str(result)
+        assert "SYSTEM_ALERT" in msg
+        assert "OFFLINE" in msg
+
+    def test_recovery_returns_none_for_unknown_tool(self):
+        """No tree → returns None."""
+        engine = FallbackCascadeEngine()
+        result = engine.get_recovery("nonexistent_tool", "some error")
+        assert result is None
+
+    def test_pattern_matching_case_insensitive(self):
+        """'TimeoutError' matches 'timeout' tree."""
+        engine = FallbackCascadeEngine()
+        result = engine.get_recovery("web_fetch", "TimeoutError: request failed")
+        assert result is not None
+        assert "timed out" in str(result).lower()
+
+    def test_wildcard_catches_any_error(self):
+        """Shell '*' tree catches any error string."""
+        engine = FallbackCascadeEngine()
+        result = engine.get_recovery(
+            "shell", "completely novel error xyz",
+            {"command": "taskkill /F /IM something.exe"}
+        )
+        assert result is not None
+
+
+# ---------------------------------------------------------------------------
+# Dataclass removal test
+# ---------------------------------------------------------------------------
+
+class TestDataclassRemoval:
+
+    def test_recovery_action_not_importable(self):
+        """RecoveryAction was removed — verify it's gone."""
+        import sovereign_titan.agents.fallback_cascades as fc
+        assert not hasattr(fc, "RecoveryAction")
+
+    def test_recovery_tree_not_importable(self):
+        """RecoveryTree was removed — verify it's gone."""
+        import sovereign_titan.agents.fallback_cascades as fc
+        assert not hasattr(fc, "RecoveryTree")

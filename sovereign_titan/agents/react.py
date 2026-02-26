@@ -1342,6 +1342,8 @@ RULES:
                 else:
                     tool_fail_streak = 0
                     last_failed_tool = None
+                    if self.fallback_engine:
+                        self.fallback_engine.health.record_success(tool_name)
 
                 clean_response = self._strip_hallucinated_observation(response)
                 messages.append(clean_response)
@@ -1762,9 +1764,28 @@ RULES:
                 else:
                     tool_fail_streak = 0
                     last_failed_tool = None
+                    if self.fallback_engine:
+                        self.fallback_engine.health.record_success(tool_name)
 
                 clean_response = self._strip_hallucinated_observation(response)
                 messages.append(clean_response)
+
+                # Try deterministic recovery first
+                if self.fallback_engine and not result.success:
+                    recovery = self.fallback_engine.get_recovery(
+                        tool_name, str(result.error), tool_input,
+                    )
+                    if recovery:
+                        observation = str(recovery)
+                        messages.append(f"OBSERVATION: {observation}")
+                        continue
+
+                    # Check null-state
+                    null_alert = self.fallback_engine.check_null_result(tool_name, result)
+                    if null_alert:
+                        observation = null_alert
+                        messages.append(f"OBSERVATION: {observation}")
+                        continue
 
                 if not result.success and tool_fail_streak >= 2:
                     messages.append(self._build_streak_failure_hint(
