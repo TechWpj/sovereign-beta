@@ -249,9 +249,6 @@ class TruthEngine:
         - "no_division_by_zero": Check for division by zero
         - "bounds_check": Check array bounds
         """
-        if not self.z3_available:
-            return {"status": "unavailable", "property": property_name}
-
         try:
             tree = ast.parse(code)
         except SyntaxError as e:
@@ -373,10 +370,6 @@ class TruthEngine:
     # ------------------------------------------------------------------
     # State-Gate Assertions
     # ------------------------------------------------------------------
-
-    # Maps tool actions to post-execution verification functions.
-    # Each function takes (params, result) and returns (passed: bool, msg: str).
-    STATE_GATES: Dict[str, Callable] = {}
 
     @staticmethod
     def _gate_start_program(params: Dict, result: Any) -> Tuple[bool, str]:

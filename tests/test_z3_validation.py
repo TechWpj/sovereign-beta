@@ -266,9 +266,169 @@ class TestTruthEngineBasics:
         assert engine.executor is None
 
     def test_verify_code_no_z3(self, engine):
-        """verify_code_property should work even without Z3 for syntax checks."""
+        """verify_code_property uses AST only, works without Z3."""
         result = engine.verify_code_property("x = 1 / y", "no_division_by_zero")
+        # AST check doesn't need Z3, should always return a real result
+        assert result["status"] == "warning"
+        assert len(result["details"]) >= 1
+
+
+# ---------------------------------------------------------------------------
+# Code property verification tests
+# ---------------------------------------------------------------------------
+
+class TestCodePropertyVerification:
+
+    def test_terminates_while_true_warns(self, engine):
+        """while True loop should produce 'warning' status."""
+        result = engine.verify_code_property("while True:\n    pass", "terminates")
+        assert result["status"] == "warning"
+        assert any(d["type"] == "while_true" for d in result["details"])
+
+    def test_terminates_safe_code(self, engine):
+        """Code without infinite loops should be 'likely_terminates'."""
+        result = engine.verify_code_property("x = 1\ny = x + 2", "terminates")
+        assert result["status"] == "likely_terminates"
+        assert result["details"] == []
+
+    def test_syntax_error_handled(self, engine):
+        """Invalid Python code should return 'syntax_error'."""
+        result = engine.verify_code_property("def :", "no_division_by_zero")
+        assert result["status"] == "syntax_error"
+        assert "error" in result
+
+    def test_no_division_safe_code(self, engine):
+        """Code without division should return 'safe'."""
+        result = engine.verify_code_property("x = 1 + 2\ny = x * 3", "no_division_by_zero")
+        assert result["status"] == "safe"
+        assert result["details"] == []
+
+    def test_unknown_property_returns_unknown(self, engine):
+        """Unrecognized property name should return 'unknown' status."""
+        result = engine.verify_code_property("x = 1", "some_future_property")
+        assert result["status"] == "unknown"
+        assert result["property"] == "some_future_property"
+
+
+# ---------------------------------------------------------------------------
+# Extended state-gate tests
+# ---------------------------------------------------------------------------
+
+class TestStateGatesExtended:
+
+    def test_kill_process_gate_verified(self, engine):
+        """kill_process gate should pass when target is NOT in tasklist."""
+        from unittest.mock import patch, MagicMock
+        mock_result = MagicMock()
+        mock_result.stdout = "INFO: No tasks are running which match the specified criteria."
+        with patch("subprocess.run", return_value=mock_result):
+            passed, msg = engine.check_state_gate(
+                "system_control", "kill_process", {"target": "notepad.exe"}, None
+            )
+            assert passed is True
+            assert "not running" in msg.lower() or "Verified" in msg
+
+    def test_kill_process_gate_still_running(self, engine):
+        """kill_process gate should fail when target IS still in tasklist."""
+        from unittest.mock import patch, MagicMock
+        mock_result = MagicMock()
+        mock_result.stdout = "notepad.exe                  12345 Console                    1     10,000 K"
+        with patch("subprocess.run", return_value=mock_result):
+            passed, msg = engine.check_state_gate(
+                "system_control", "kill_process", {"target": "notepad.exe"}, None
+            )
+            assert passed is False
+            assert "FAILED" in msg
+
+    def test_gate_exception_nonfatal(self, engine):
+        """If a gate function raises, check_state_gate returns (True, error msg)."""
+        from unittest.mock import patch
+        # Patch subprocess.run to raise inside the start_program gate
+        with patch("subprocess.run", side_effect=OSError("tasklist not found")):
+            passed, msg = engine.check_state_gate(
+                "system_control", "start_program", {"target": "chrome"}, None
+            )
+            assert passed is True
+            assert "skipped" in msg.lower() or "error" in msg.lower()
+
+    def test_file_write_gate_empty_file(self, engine, tmp_path):
+        """file_write gate should fail when the file exists but is empty."""
+        empty_file = tmp_path / "empty.txt"
+        empty_file.write_text("")
+        result = ToolResult(True, "Written", None)
+        passed, msg = engine.check_state_gate(
+            "file_write", None, {"path": str(empty_file)}, result
+        )
+        assert passed is False
+        assert "empty" in msg.lower()
+
+    def test_start_program_gate_running(self, engine):
+        """start_program gate should pass when target IS in tasklist."""
+        from unittest.mock import patch, MagicMock
+        mock_result = MagicMock()
+        mock_result.stdout = "chrome.exe                   12345 Console                    1     50,000 K"
+        with patch("subprocess.run", return_value=mock_result):
+            passed, msg = engine.check_state_gate(
+                "system_control", "start_program", {"target": "chrome"}, None
+            )
+            assert passed is True
+            assert "Verified" in msg
+
+
+# ---------------------------------------------------------------------------
+# Extended engine basics tests
+# ---------------------------------------------------------------------------
+
+class TestTruthEngineExtended:
+
+    def test_stats_hit_rate(self, engine):
+        """hit_rate should reflect cache hits / total verifications."""
+        # Run same constraints twice — second should be a cache hit
+        engine.verify_constraints(["x > 0"], {"x": "int"})
+        engine.verify_constraints(["x > 0"], {"x": "int"})
+        stats = engine.get_stats()
+        assert stats["verifications"] == 2
         if engine.z3_available:
-            assert result["status"] in ("warning", "safe")
+            assert stats["cache_hits"] == 1
+            assert abs(stats["hit_rate"] - 0.5) < 0.01
         else:
-            assert result["status"] == "unavailable" or result["property"] == "no_division_by_zero"
+            # Without Z3, result is "unavailable" (not cached)
+            assert stats["hit_rate"] >= 0.0
+
+    def test_executor_lazy_init(self, engine):
+        """Executor should be None initially, created lazily."""
+        assert engine.executor is None
+        executor = engine._get_executor()
+        assert executor is not None
+        assert engine.executor is executor
+        engine.shutdown()
+
+    def test_verify_constraints_no_z3(self, engine):
+        """When Z3 is unavailable, verify_constraints returns 'unavailable'."""
+        original = engine.z3_available
+        engine.z3_available = False
+        result = engine.verify_constraints(["x > 0"], {"x": "int"})
+        assert result["status"] == "unavailable"
+        assert "not installed" in result["error"].lower()
+        engine.z3_available = original
+
+
+# ---------------------------------------------------------------------------
+# Extended plan validation tests
+# ---------------------------------------------------------------------------
+
+class TestPlanValidationExtended:
+
+    def test_single_step_valid(self, engine):
+        """A minimal valid plan with one step and no deps should pass."""
+        steps = [{"tool": "web_search", "params": {"query": "hello"}}]
+        result = engine.validate_plan(steps, ["web_search"])
+        assert result["valid"] is True
+        assert result["execution_order"] == [0]
+
+    def test_negative_dependency_rejected(self, engine):
+        """depends_on with negative index should be rejected."""
+        steps = [{"tool": "web_search", "params": {}, "depends_on": [-1]}]
+        result = engine.validate_plan(steps, ["web_search"])
+        assert result["valid"] is False
+        assert any("out of range" in e for e in result["errors"])
