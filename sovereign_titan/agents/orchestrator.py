@@ -13,6 +13,7 @@ from sovereign_titan.agents.specialized import (
     ResearchAgent,
     WriterAgent,
 )
+from sovereign_titan.agents.step_graph import StepGraph, StepNode, StepOrderError
 
 if TYPE_CHECKING:
     from sovereign_titan.models.nexus import ModelNexus
@@ -56,6 +57,39 @@ class AgentOrchestrator:
             "failures": 0
         }
 
+    def _build_step_graph(self, plan: Dict) -> Optional[StepGraph]:
+        """Build a StepGraph from the planner's output for validation.
+
+        Returns None if the plan has no steps or graph construction fails.
+        """
+        steps = plan.get("steps", [])
+        if not steps:
+            return None
+
+        try:
+            graph = StepGraph()
+            for step in steps:
+                step_num = step.get("step", 0)
+                node_id = f"o{step_num}"
+                depends_on = step.get("depends_on", [])
+                requires = {f"o{d}" for d in depends_on}
+
+                node = StepNode(
+                    id=node_id,
+                    tool=step.get("agent", "Researcher"),
+                    description=step.get("task", ""),
+                    requires=requires,
+                )
+                graph.add_step(node)
+            graph.validate()
+            return graph
+        except StepOrderError as exc:
+            self.logger.warning("Plan graph validation failed: %s", exc)
+            return None
+        except Exception as exc:
+            self.logger.debug("Graph construction failed: %s", exc)
+            return None
+
     def solve(self, task: str, max_iterations: int = 10) -> Dict[str, Any]:
         """
         Solve a complex task using multiple agents.
@@ -86,11 +120,37 @@ class AgentOrchestrator:
         plan = plan_result["plan"]
         self.execution_log.append({"phase": "planning", "plan": plan})
 
-        # Step 2: Execute plan steps
+        # Step 2: Build and validate step graph
+        graph = self._build_step_graph(plan)
+        if graph is not None:
+            try:
+                execution_order = graph.topological_order()
+                # Build a lookup from node ID to plan step
+                step_lookup = {}
+                for step in plan.get("steps", []):
+                    node_id = f"o{step.get('step', 0)}"
+                    step_lookup[node_id] = step
+                ordered_steps = [
+                    step_lookup[nid] for nid in execution_order
+                    if nid in step_lookup
+                ]
+            except StepOrderError as exc:
+                self.logger.error("Circular dependency in plan: %s", exc)
+                return {
+                    "success": False,
+                    "summary": f"Plan has circular dependencies: {exc}",
+                    "execution_time": time.time() - start_time,
+                    "execution_log": self.execution_log,
+                }
+        else:
+            # No graph — use original step order
+            ordered_steps = plan.get("steps", [])
+
+        # Step 3: Execute plan steps in validated order
         results = {}
         iteration = 0
 
-        for step in plan.get("steps", []):
+        for step in ordered_steps:
             if iteration >= max_iterations:
                 break
 
@@ -101,12 +161,26 @@ class AgentOrchestrator:
             step_task = step.get("task", "")
             step_num = step.get("step", iteration)
 
-            # Check dependencies
+            # Check dependencies — verify all required steps completed
             depends_on = step.get("depends_on", [])
+            if graph is not None:
+                node_id = f"o{step_num}"
+                node = graph.get_step(node_id)
+                if node:
+                    # Verify all requires are completed in the graph
+                    for req_id in node.requires:
+                        req_node = graph.get_step(req_id)
+                        if req_node and req_node.status != "completed":
+                            self.logger.warning(
+                                "Step %s depends on %s which is not completed",
+                                node_id, req_id,
+                            )
+
+            # Pass full results between dependent steps (not truncated to 500)
             context = {}
             for dep in depends_on:
                 if dep in results:
-                    context[f"step_{dep}_result"] = results[dep].get("result", "")[:500]
+                    context[f"step_{dep}_result"] = results[dep].get("result", "")[:2000]
 
             # Execute step
             agent = self.agents.get(agent_name)
@@ -118,6 +192,14 @@ class AgentOrchestrator:
 
             step_result = agent.process_task(step_task, context)
             results[step_num] = step_result
+
+            # Update graph status
+            if graph is not None:
+                node_id = f"o{step_num}"
+                if step_result.get("success"):
+                    graph.mark_completed(node_id, step_result.get("result", ""))
+                else:
+                    graph.mark_failed(node_id, str(step_result.get("error", "")))
 
             self.execution_log.append({
                 "phase": "execution",
@@ -131,10 +213,10 @@ class AgentOrchestrator:
             if not step_result.get("success"):
                 self._stats["failures"] += 1
 
-        # Step 3: Aggregate results
+        # Step 4: Aggregate results
         final_result = self._aggregate_results(task, results, plan)
 
-        # Step 4: Optional critic review
+        # Step 5: Optional critic review
         if "Critic" in self.agents and len(results) > 1:
             critic = self.agents["Critic"]
             review = critic.review(final_result.get("summary", ""), "task result")

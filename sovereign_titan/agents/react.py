@@ -97,6 +97,17 @@ MULTI-STEP TASKS: Some tasks need multiple tool calls. For example:
 - "What's the weather?" → Step 1: web_search for "weather [city]" → Step 2: ANSWER with the result
 After each OBSERVATION, decide if you have enough information to ANSWER or need another ACTION.
 
+STEP ORDERING — CRITICAL RULES:
+Before executing any multi-step plan, verify the ordering makes logical sense:
+- SEARCH before OPEN: You must have search results before you can open a URL from them
+- FIND before USE: You must obtain data (URL, file path, process name) before using it
+- FOCUS before INTERACT: Focus a window before clicking/typing in it
+- ACT before VERIFY: Take an action before taking a screenshot to verify it
+- READ before WRITE: If modifying a file, read it first to understand its contents
+If your plan has more than 3 steps, pause and ask yourself:
+  "Does each step have the data it needs from a PREVIOUS step? Am I doing things in the right order?"
+  If step 3 needs a URL, did step 1 or 2 produce that URL? If not, reorder.
+
 If a PLAN was provided above, follow it step-by-step. After each OBSERVATION, check which plan step you just completed and move to the next one.
 
 Response format — pick ONE per turn:
@@ -205,6 +216,9 @@ COMMUNICATION RULES:
 
         # Detect model role from FleetProxy for role-specific prompts
         self._model_role: Optional[str] = getattr(model_nexus, '_role', None)
+
+        # Structured plan graph for step tracking
+        self._plan_graph = None  # Optional[StepGraph]
 
         # Execution history
         self.history: List[Dict[str, Any]] = []
@@ -403,15 +417,37 @@ COMMUNICATION RULES:
     # Lightweight planning
     # ------------------------------------------------------------------
 
+    # Known tool names for plan parsing
+    _KNOWN_TOOLS = {
+        "web_search", "system_control", "screen_interact", "browser_interact",
+        "audio_control", "system_map", "calculator", "clock", "file_read",
+        "file_write", "file_delete", "code_execute", "shell", "screen_capture",
+        "software_control", "window_control", "clipboard", "container_control",
+        "web_fetch",
+    }
+
+    # Variable flow heuristics for plan parsing
+    _PLAN_FLOW_PATTERNS = [
+        # (step_description_pattern, provides, needs)
+        (re.compile(r'\bsearch\b.*\b(?:url|link|result)', re.I), {"found_url"}, set()),
+        (re.compile(r'\bweb_search\b', re.I), {"found_url"}, set()),
+        (re.compile(r'\bopen\b.*\b(?:url|link|result|found)', re.I), set(), {"found_url"}),
+        (re.compile(r'\bsystem_control\b.*\b(?:url|chrome|browser)', re.I), set(), {"found_url"}),
+    ]
+
     def _generate_plan(self, task: str, system_prompt: str,
                        context: Optional[str] = None) -> Optional[str]:
         """Generate a short plan for multi-step tasks.
 
         Returns None for simple action types (zero overhead) or a
         ``"PLAN:\\n..."`` string for complex tasks.
+
+        Also builds a ``StepGraph`` for structured tracking (stored
+        in ``self._plan_graph``).
         """
         action_type = self._classify_task(task)
         if action_type in self.SKIP_PLANNING_TYPES:
+            self._plan_graph = None
             return None
 
         plan_prompt = (
@@ -419,6 +455,12 @@ COMMUNICATION RULES:
             f"{'Context: ' + context if context else ''}\n\n"
             "Think step-by-step. What are the 2-4 actions needed to complete "
             "this task? Be specific about which tools to use. Keep it brief.\n\n"
+            "IMPORTANT — Step ordering rules:\n"
+            "- You MUST search for information BEFORE opening/using it\n"
+            "- You MUST have a URL BEFORE opening it in a browser\n"
+            "- You MUST focus a window BEFORE interacting with its UI\n"
+            "- You MUST take an action BEFORE verifying its result\n"
+            "- If step N produces data that step M needs, N must come before M\n\n"
             "Respond ONLY with a numbered list, e.g.:\n"
             "1. web_search for ...\n"
             "2. system_control to open ...\n"
@@ -433,11 +475,70 @@ COMMUNICATION RULES:
             )
             # Only keep it if it actually has numbered steps
             if raw_plan and re.search(r'\d+\.', raw_plan):
+                # Parse into structured StepGraph
+                self._plan_graph = self._parse_plan_to_graph(raw_plan)
                 return f"PLAN:\n{raw_plan.strip()}"
         except Exception as exc:
             self.logger.debug("Plan generation failed: %s", exc)
 
+        self._plan_graph = None
         return None
+
+    def _parse_plan_to_graph(self, raw_plan: str):
+        """Parse a numbered text plan into a StepGraph for tracking.
+
+        Returns a StepGraph or None if parsing fails.
+        """
+        from sovereign_titan.agents.step_graph import StepGraph, StepNode, StepOrderError
+
+        lines = re.findall(r'\d+\.\s*(.+?)(?=\n\d+\.|\Z)', raw_plan, re.DOTALL)
+        if not lines:
+            return None
+
+        try:
+            graph = StepGraph()
+            for i, line in enumerate(lines):
+                line = line.strip()
+                # Extract tool name
+                tool = "unknown"
+                for known in self._KNOWN_TOOLS:
+                    if re.search(r'\b' + re.escape(known) + r'\b', line, re.I):
+                        tool = known
+                        break
+
+                # Infer provides/needs from flow patterns
+                provides = set()
+                needs = set()
+                for pattern, prov, nd in self._PLAN_FLOW_PATTERNS:
+                    if pattern.search(line):
+                        provides |= prov
+                        needs |= nd
+
+                node = StepNode(
+                    id=f"p{i + 1}",
+                    tool=tool,
+                    description=line,
+                    provides=provides,
+                    needs=needs,
+                )
+                graph.add_step(node)
+
+            graph.validate()
+
+            # Run semantic rules
+            from sovereign_titan.agents.step_rules import StepOrderValidator
+            validator = StepOrderValidator()
+            violations = validator.validate(graph)
+            errors = [v for v in violations if v.severity == "error"]
+            if errors:
+                self.logger.warning(
+                    "Plan has ordering issues: %s", errors[0].message
+                )
+
+            return graph
+        except (StepOrderError, Exception) as exc:
+            self.logger.debug("Plan graph parsing failed: %s", exc)
+            return None
 
     # ------------------------------------------------------------------
     # Visual verification for program launches
@@ -618,18 +719,58 @@ COMMUNICATION RULES:
                              last_tool: str, success: bool) -> Optional[str]:
         """Build a plan progress note after a successful tool call.
 
-        Extracts numbered steps from the plan string and reports which
-        step was likely just completed based on the iteration count.
+        If a StepGraph exists (``self._plan_graph``), matches the
+        ``last_tool`` to the correct step node instead of guessing
+        from iteration count. Falls back to iteration-based logic
+        if no graph is available.
         """
         if not plan:
             return None
-        # Extract numbered steps from the plan
+
+        # --- Graph-based tracking (preferred) ---
+        if self._plan_graph is not None and success:
+            graph = self._plan_graph
+            # Find the first pending/running step that matches the tool
+            matched_id = None
+            for sid in graph.topological_order():
+                node = graph.get_step(sid)
+                if node and node.status == "pending" and node.tool == last_tool:
+                    matched_id = sid
+                    break
+            # Fallback: first pending step regardless of tool
+            if matched_id is None:
+                for sid in graph.topological_order():
+                    node = graph.get_step(sid)
+                    if node and node.status == "pending":
+                        matched_id = sid
+                        break
+
+            if matched_id:
+                graph.mark_completed(matched_id)
+                ready = graph.get_ready_steps()
+                total = len(graph)
+                completed = sum(
+                    1 for n in graph.nodes.values()
+                    if n.status == "completed"
+                )
+                if graph.all_completed():
+                    return f"PLAN PROGRESS: All {total} steps complete."
+                elif ready:
+                    next_node = graph.get_step(ready[0])
+                    next_desc = next_node.description if next_node else "next step"
+                    return (
+                        f"PLAN PROGRESS: Completed step {completed}/{total}. "
+                        f"Next: {next_desc}"
+                    )
+                else:
+                    return f"PLAN PROGRESS: Completed {completed}/{total} steps."
+
+        # --- Fallback: iteration-based logic ---
         steps = re.findall(r'\d+\.\s*(.+?)(?=\n\d+\.|\Z)', plan, re.DOTALL)
         if not steps:
             return None
 
         total = len(steps)
-        # Map iteration to step (1-indexed)
         current_step = min(iteration + 1, total)
 
         if success:

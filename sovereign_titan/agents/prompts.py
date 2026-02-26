@@ -125,6 +125,13 @@ COMMUNICATION RULES:
 - Translate JSON/structured data into natural sentences — never show raw JSON to the user.
 - If a tool failed, explain in plain language what went wrong and what you'll try next.
 
+MULTI-STEP ORDERING — Before your next ACTION, ask yourself:
+"Am I doing this in the right order? Does this step have data from a previous step?"
+- To open a YouTube video: FIRST web_search → get URL → THEN system_control to open it
+- To interact with a window: FIRST window_control focus → THEN screen_interact click/type
+- To verify an action worked: FIRST do the action → THEN screen_interact look
+- NEVER open a URL you haven't found yet. NEVER click in a window you haven't focused.
+
 CRITICAL RULES:
 - ACTION_INPUT must be flat JSON with double quotes. Never nest objects.
 - Always include the URL when opening websites: "target": "chrome https://youtube.com"
@@ -188,6 +195,8 @@ RULES:
 - When you do use tools, follow the THOUGHT/ACTION/ACTION_INPUT format exactly.
 - ACTION_INPUT must be flat JSON with double quotes.
 - Do NOT write OBSERVATION — the system provides it.
+- MULTI-STEP ORDER CHECK: Before each tool call, verify you have all needed data from prior steps.
+  Search before open, focus before interact, act before verify.
 """
 
 

@@ -124,6 +124,15 @@ class ToolRegistry:
                 param_parts.append(f"{pname}: {desc}{marker}")
             params_str = ", ".join(param_parts)
             lines.append(f"  - {name}({params_str}): {tool.description}")
+
+        # Step ordering hints appended to tool descriptions
+        lines.append("")
+        lines.append("STEP ORDERING (when using multiple tools in sequence):")
+        lines.append("  - SEARCH before OPEN: Get a URL from web_search BEFORE opening it with system_control")
+        lines.append("  - FIND before USE: Obtain data (URL, path, name) BEFORE passing it to another tool")
+        lines.append("  - FOCUS before INTERACT: Use window_control to focus BEFORE screen_interact click/type")
+        lines.append("  - ACT before VERIFY: Perform the action BEFORE using screen_interact look to verify")
+        lines.append("  - Ask yourself: 'Does this step have what it needs from a PREVIOUS step?'")
         return "\n".join(lines)
 
     def get_stats(self) -> Dict[str, Any]:

@@ -29,6 +29,8 @@ if TYPE_CHECKING:
     from sovereign_titan.tools.registry import ToolRegistry
     from sovereign_titan.models.nexus import ModelNexus
 
+from sovereign_titan.agents.step_graph import StepGraph, StepNode, StepOrderError
+
 logger = logging.getLogger("ExecutionPaths")
 
 
@@ -113,12 +115,16 @@ class ExecutionStep:
             a dict of extracted variables to pass to the next step.
         description: Human-readable description of what this step does.
         delay: Seconds to wait after this step (for UI to settle).
+        provides: Variable names this step's extract() produces.
+        needs: Variable names this step's build_params() requires.
     """
     tool: str
     build_params: Callable[..., Dict[str, Any]]
     extract: Optional[Callable[..., Dict[str, str]]] = None
     description: str = ""
     delay: float = 0.0
+    provides: set = field(default_factory=set)
+    needs: set = field(default_factory=set)
 
 
 # ---------------------------------------------------------------------------
@@ -769,12 +775,14 @@ class ExecutionPathRouter:
                     build_params=_build_web_search_params,
                     extract=lambda result, variables={}: _extract_url_from_search_with_keyword(result, variables),
                     description="Search for the media on YouTube",
+                    provides={"found_url"},
                 ),
                 ExecutionStep(
                     tool="system_control",
                     build_params=_build_open_url_in_chrome,
                     description="Open the found YouTube URL in Chrome",
                     delay=1.0,
+                    needs={"found_url"},
                 ),
             ],
             description="Search for media on YouTube, then open the URL in Chrome",
@@ -799,12 +807,14 @@ class ExecutionPathRouter:
                     build_params=_build_web_search_params,
                     extract=lambda result, variables={}: _extract_url_from_search_with_keyword(result, variables),
                     description="Search for the requested content",
+                    provides={"found_url"},
                 ),
                 ExecutionStep(
                     tool="system_control",
                     build_params=_build_open_url_in_chrome,
                     description="Open the found URL in Chrome",
                     delay=1.0,
+                    needs={"found_url"},
                 ),
             ],
             description="Search for something, then open the found URL",
@@ -1139,6 +1149,41 @@ class ExecutionPathRouter:
     # Path execution
     # ------------------------------------------------------------------
 
+    def _build_step_graph(self, path: ExecutionPath) -> StepGraph:
+        """Build a StepGraph from an ExecutionPath's steps."""
+        graph = StepGraph()
+        for i, step in enumerate(path.steps):
+            node = StepNode(
+                id=f"s{i + 1}",
+                tool=step.tool,
+                description=step.description,
+                provides=set(step.provides) if step.provides else set(),
+                needs=set(step.needs) if step.needs else set(),
+            )
+            graph.add_step(node)
+        return graph
+
+    def _validate_path(self, path: ExecutionPath) -> Optional[str]:
+        """Validate a path's step ordering via StepGraph.
+
+        Returns None if valid, or an error message string if invalid.
+        """
+        try:
+            graph = self._build_step_graph(path)
+            graph.validate()
+            # Also run semantic rules
+            from sovereign_titan.agents.step_rules import StepOrderValidator
+            validator = StepOrderValidator()
+            violations = validator.validate(graph)
+            errors = [v for v in violations if v.severity == "error"]
+            if errors:
+                return errors[0].message
+        except StepOrderError as exc:
+            return str(exc)
+        except Exception as exc:
+            logger.debug("Step graph validation skipped: %s", exc)
+        return None
+
     def execute(
         self,
         path: ExecutionPath,
@@ -1158,6 +1203,20 @@ class ExecutionPathRouter:
                 "success": bool,
             }
         """
+        # Validate step ordering before execution
+        validation_error = self._validate_path(path)
+        if validation_error:
+            logger.error("Path '%s' failed validation: %s", path.name, validation_error)
+            self.record_outcome(path.name, False, validation_error)
+            return {
+                "answer": f"Workflow '{path.name}' has an ordering error: {validation_error}",
+                "reasoning_trace": [],
+                "tools_used": [],
+                "iterations": 0,
+                "path_name": path.name,
+                "success": False,
+            }
+
         variables = dict(params)
         reasoning_trace = []
         tools_used = []
@@ -1172,6 +1231,33 @@ class ExecutionPathRouter:
                 path.name, step_num, len(path.steps),
                 step.tool, step.description,
             )
+
+            # Check that all needed variables exist before building params
+            if step.needs:
+                missing = {v for v in step.needs if v not in variables or not variables.get(v)}
+                if missing:
+                    logger.error(
+                        "Step %d requires %s but they are missing from variables",
+                        step_num, missing,
+                    )
+                    success = False
+                    # Identify which prior step should have provided the variable
+                    for var in missing:
+                        provider = None
+                        for j, prev_step in enumerate(path.steps[:i]):
+                            if var in prev_step.provides:
+                                provider = j + 1
+                        if provider:
+                            answer_parts.append(
+                                f"Step {step_num} requires '{var}' from step "
+                                f"{provider}, but it was not produced"
+                            )
+                        else:
+                            answer_parts.append(
+                                f"Step {step_num} requires '{var}' but no "
+                                f"prior step provides it"
+                            )
+                    break
 
             # Build parameters for this step
             try:
@@ -1226,6 +1312,20 @@ class ExecutionPathRouter:
                     variables.update(extracted)
                     logger.debug("Extracted variables: %s", extracted)
 
+                    # Verify provides were actually produced
+                    if step.provides:
+                        for var in step.provides:
+                            if var in extracted and not extracted[var]:
+                                success = False
+                                answer_parts.append(
+                                    f"Step {step_num} was expected to produce "
+                                    f"'{var}' but returned an empty value"
+                                )
+                                break
+
+                    if not success:
+                        break
+
                     # Abort if we needed a URL but didn't find one
                     if "found_url" in extracted and not extracted["found_url"]:
                         success = False
@@ -1270,6 +1370,14 @@ class ExecutionPathRouter:
 
         Yields the same event types as ReActAgent.run_streaming().
         """
+        # Validate step ordering before execution
+        validation_error = self._validate_path(path)
+        if validation_error:
+            logger.error("Path '%s' failed validation: %s", path.name, validation_error)
+            self.record_outcome(path.name, False, validation_error)
+            yield {"type": "answer", "content": f"Workflow '{path.name}' has an ordering error: {validation_error}"}
+            return
+
         variables = dict(params)
         tools_used = []
         last_result = None
@@ -1283,6 +1391,30 @@ class ExecutionPathRouter:
 
         for i, step in enumerate(path.steps):
             step_num = i + 1
+
+            # Check that all needed variables exist before building params
+            if step.needs:
+                missing = {v for v in step.needs if v not in variables or not variables.get(v)}
+                if missing:
+                    provider_info = []
+                    for var in missing:
+                        provider = None
+                        for j, prev_step in enumerate(path.steps[:i]):
+                            if var in prev_step.provides:
+                                provider = j + 1
+                        if provider:
+                            provider_info.append(
+                                f"Step {step_num} requires '{var}' from step "
+                                f"{provider}, but it was not produced"
+                            )
+                        else:
+                            provider_info.append(
+                                f"Step {step_num} requires '{var}' but no "
+                                f"prior step provides it"
+                            )
+                    success = False
+                    error_msg = "; ".join(provider_info)
+                    break
 
             # Build parameters
             try:
@@ -1333,6 +1465,20 @@ class ExecutionPathRouter:
                 try:
                     extracted = step.extract(result, variables)
                     variables.update(extracted)
+
+                    # Verify provides were actually produced
+                    if step.provides:
+                        for var in step.provides:
+                            if var in extracted and not extracted[var]:
+                                success = False
+                                error_msg = (
+                                    f"Step {step_num} was expected to produce "
+                                    f"'{var}' but returned an empty value"
+                                )
+                                break
+                    if not success:
+                        break
+
                     if "found_url" in extracted and not extracted["found_url"]:
                         success = False
                         error_msg = "Could not find a URL in the search results."
