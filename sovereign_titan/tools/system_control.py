@@ -364,13 +364,14 @@ class SystemControlTool(BaseTool):
         if found:
             self.logger.info("Resolved '%s' to '%s'", name, found)
             return found
-        return name  # return original if we can't resolve
+
+        # Nothing resolved — return None so caller can produce a helpful error
+        self.logger.warning("Could not resolve program: '%s'", name)
+        return None
 
     def _find_program(self, name: str) -> Optional[str]:
         """Search common install locations for a program .exe."""
         name = name.lower().strip().removesuffix(".exe")
-        # Normalize spaces to search for folder names too
-        # e.g. "rsi launcher" matches folder "RSI Launcher"
         search_dirs = [
             os.path.expandvars(r"%ProgramFiles%"),
             os.path.expandvars(r"%ProgramFiles(x86)%"),
@@ -380,23 +381,26 @@ class SystemControlTool(BaseTool):
             if not os.path.isdir(base):
                 continue
             try:
-                # Walk 3 levels deep looking for matching .exe
                 for root, dirs, files in os.walk(base):
                     depth = root.replace(base, "").count(os.sep)
                     if depth > 3:
-                        dirs.clear()  # Don't go deeper
+                        dirs.clear()
                         continue
                     for f in files:
                         if f.lower().endswith(".exe"):
                             f_bare = f.lower().removesuffix(".exe")
-                            # Match: exact name, or name with spaces → matches folder name
+                            # Exact: filename matches query
                             if f_bare == name or f_bare == name.replace(" ", ""):
                                 return os.path.join(root, f)
-                            # Fuzzy: all words from name appear in the path
-                            full_path_lower = os.path.join(root, f).lower()
+                            # Multi-word: check words against filename + parent
+                            # dir only (NOT full path — avoids "Program Files"
+                            # false positives)
                             words = name.split()
-                            if len(words) > 1 and all(w in full_path_lower for w in words):
-                                return os.path.join(root, f)
+                            if len(words) > 1:
+                                parent = os.path.basename(root).lower()
+                                check_str = f"{parent} {f_bare}"
+                                if all(w in check_str for w in words):
+                                    return os.path.join(root, f)
             except PermissionError:
                 continue
         return None
@@ -495,7 +499,7 @@ class SystemControlTool(BaseTool):
                 # Multi-word programs like "RSI Launcher" get destroyed by naive splitting
                 # (program="RSI", args="Launcher" → Start-Process -FilePath "RSI" fails).
                 full_resolved = self._resolve_program(target)
-                if full_resolved != target or os.path.isfile(target):
+                if full_resolved is not None:
                     # Full target resolved to a real path — use it whole
                     program = full_resolved
                 else:
@@ -517,7 +521,18 @@ class SystemControlTool(BaseTool):
             args = args[:2000]
 
         # Resolve short browser names to full paths (chrome → C:\...\chrome.exe)
-        program = self._resolve_program(program)
+        # Skip if already resolved to a valid path (e.g. multi-word target matched above)
+        if not os.path.isfile(program):
+            resolved = self._resolve_program(program)
+            if resolved is None:
+                # Program not found — produce a helpful error with suggestions
+                msg = f"Program '{program}' not found."
+                if self._app_discovery:
+                    suggestions = self._app_discovery.suggest_similar(program)
+                    if suggestions:
+                        msg += f" Did you mean: {', '.join(suggestions)}?"
+                return ToolResult(False, None, msg)
+            program = resolved
 
         # --- Browser profile handling ---
         # Auto-add --profile-directory=Default for Chrome/Edge to skip profile picker

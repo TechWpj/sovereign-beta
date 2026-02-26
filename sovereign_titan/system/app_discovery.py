@@ -22,19 +22,35 @@ class AppDiscovery:
 
     # Built-in aliases: common nicknames → canonical app name
     _BUILTIN_ALIASES: Dict[str, str] = {
+        # Editors / IDEs
         "vscode": "code",
         "vs code": "code",
         "visual studio code": "code",
-        "ps": "powershell",
-        "cmd": "command prompt",
-        "explorer": "file explorer",
-        "files": "file explorer",
+        "npp": "notepad++",
+        "notepad plus": "notepad++",
+        "notepad plus plus": "notepad++",
+        # Browsers
         "edge": "microsoft edge",
         "ie": "internet explorer",
+        # Office
         "word": "microsoft word",
         "excel": "microsoft excel",
         "ppt": "microsoft powerpoint",
         "powerpoint": "microsoft powerpoint",
+        "outlook": "microsoft outlook",
+        "onenote": "microsoft onenote",
+        "access": "microsoft access",
+        "teams": "microsoft teams",
+        # Adobe
+        "acrobat": "adobe acrobat",
+        "photoshop": "adobe photoshop",
+        "illustrator": "adobe illustrator",
+        "premiere": "adobe premiere pro",
+        # Windows built-ins
+        "ps": "powershell",
+        "cmd": "command prompt",
+        "explorer": "file explorer",
+        "files": "file explorer",
         "calc": "calculator",
         "paint": "mspaint",
         "task manager": "taskmgr",
@@ -44,6 +60,16 @@ class AppDiscovery:
         "snipping tool": "snippingtool",
         "terminal": "windows terminal",
         "wt": "windows terminal",
+        # Media
+        "obs": "obs64",
+        "obs studio": "obs64",
+        "vlc": "vlc media player",
+        # Games
+        "rsi": "rsi launcher",
+        "star citizen": "rsi launcher",
+        # Archives
+        "7zip": "7-zip",
+        "7z": "7-zip",
     }
 
     # Well-known apps with guaranteed paths. These take highest priority
@@ -92,11 +118,7 @@ class AppDiscovery:
             r"C:\Program Files\obs-studio\bin\64bit\obs64.exe",
         ],
         "blender": [
-            r"C:\Program Files\Blender Foundation\Blender 4.3\blender.exe",
-            r"C:\Program Files\Blender Foundation\Blender 4.2\blender.exe",
-            r"C:\Program Files\Blender Foundation\Blender 4.1\blender.exe",
-            r"C:\Program Files\Blender Foundation\Blender 4.0\blender.exe",
-            r"C:\Program Files\Blender Foundation\Blender 3.6\blender.exe",
+            r"C:\Program Files\Blender Foundation\Blender*\blender.exe",
         ],
         "gimp": [
             r"C:\Program Files\GIMP 2\bin\gimp-2.10.exe",
@@ -203,16 +225,37 @@ class AppDiscovery:
                     return path
 
         # 4. Substring match — "spotify" in "spotify music", "discord" in "discord inc"
+        # Guard: the overlapping portion must be ≥80% of the longer string
+        # to prevent "notepad" matching "notepad++" (7/9 = 0.78 → blocked).
+        best_sub: Optional[str] = None
+        best_sub_ratio = 0.0
         for cached_name in self._cache:
+            if name_lower == cached_name:
+                continue  # exact already checked
             if name_lower in cached_name or cached_name in name_lower:
-                path = self._cache[cached_name]
-                if os.path.isfile(path):
-                    return path
+                shorter = min(len(name_lower), len(cached_name))
+                longer = max(len(name_lower), len(cached_name))
+                ratio = shorter / longer if longer else 0
+                if ratio >= 0.8 and ratio > best_sub_ratio:
+                    path = self._cache[cached_name]
+                    if os.path.isfile(path):
+                        best_sub = path
+                        best_sub_ratio = ratio
+        if best_sub:
+            return best_sub
 
-        # 5. Fuzzy match (high cutoff to avoid false positives)
+        # 5. Fuzzy match (strict cutoff + first-char check to avoid
+        # false positives like "spotify" → "mpnotify")
         all_names = list(self._cache.keys()) + list(self._aliases.keys())
-        matches = difflib.get_close_matches(name_lower, all_names, n=3, cutoff=0.8)
+        matches = difflib.get_close_matches(name_lower, all_names, n=3, cutoff=0.85)
         for match in matches:
+            # Extra guard: first character must match to prevent wild mismatches
+            if match and name_lower and match[0] != name_lower[0]:
+                continue
+            # Length guard: fuzzy match is for typos (±1 char), not different
+            # programs ("notepad++" ≠ "notepad", diff=2)
+            if abs(len(match) - len(name_lower)) > 1:
+                continue
             if match in self._cache:
                 path = self._cache[match]
                 if os.path.isfile(path):
@@ -224,6 +267,34 @@ class AppDiscovery:
                     return path
 
         return None
+
+    def suggest_similar(self, name: str, max_suggestions: int = 3) -> List[str]:
+        """Return close app name matches for 'did you mean?' suggestions.
+
+        Only returns names that start with the same letter and pass a
+        reasonable similarity threshold, to avoid confusing suggestions
+        like 'spotfy' → 'mpnotify'.
+        """
+        if time.time() - self._last_scan > self._cache_ttl:
+            self.scan()
+        name_lower = name.lower().strip()
+        all_names = sorted(set(list(self._cache.keys()) + list(self._aliases.keys())))
+        # Use a moderate cutoff — 0.6 is enough to catch typos
+        raw = difflib.get_close_matches(name_lower, all_names, n=max_suggestions * 2, cutoff=0.6)
+        # Filter: first character must match to avoid wild mismatches
+        filtered = []
+        seen = set()
+        for match in raw:
+            if match and name_lower and match[0] != name_lower[0]:
+                continue
+            # De-duplicate: if an alias and its canonical name are both present, keep one
+            if match in seen:
+                continue
+            seen.add(match)
+            filtered.append(match)
+            if len(filtered) >= max_suggestions:
+                break
+        return filtered
 
     def list_apps(self) -> List[Dict[str, str]]:
         """List all discovered apps with names and paths."""
