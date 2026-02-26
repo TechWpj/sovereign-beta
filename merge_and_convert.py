@@ -22,7 +22,7 @@ MODEL_CONFIGS = {
         "dir": "./finetuned_models/reasoning",
     },
     "coding": {
-        "base": "deepseek-ai/deepseek-coder-1.3b-instruct",
+        "base": "Qwen/Qwen2.5-Coder-3B-Instruct",
         "dir": "./finetuned_models/coding",
     },
 }
@@ -147,10 +147,9 @@ def merge_and_convert(role: str) -> None:
     print(f"F16 GGUF created: {gguf_f16}")
     print(f"Size: {os.path.getsize(gguf_f16) / 1e9:.2f} GB\n")
 
-    # Step 3: Quantize (Q8_0 for small models, Q4_K_M for larger)
-    # Small models (<2B params) lose too much quality at Q4_K_M
-    quant_type = "Q8_0" if role == "coding" else "Q4_K_M"
-    quant_ftype = 7 if role == "coding" else 15  # 7=Q8_0, 15=Q4_K_M
+    # Step 3: Quantize to Q4_K_M (all models are 3B+ now)
+    quant_type = "Q4_K_M"
+    quant_ftype = 15  # 15=Q4_K_M
     print(f"=== Step 3: Quantizing to {quant_type} ===")
     try:
         from llama_cpp import llama_model_quantize, llama_model_quantize_params

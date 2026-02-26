@@ -74,8 +74,23 @@ class KnowledgeGraph:
         entity_ids = self._type_index.get(entity_type, set())
         return [self.entities[eid] for eid in entity_ids if eid in self.entities]
 
+    @staticmethod
+    def _is_valid_entity_name(name: str) -> bool:
+        """Reject names that are LLM output dumps, paragraphs, or vague fragments."""
+        if not name or len(name) > 100:
+            return False
+        if name.count(". ") >= 2 or "\n" in name:
+            return False
+        _bad_prefixes = (
+            "based on", "after researching", "note:", "1.", "2.", "3.",
+            "<think>", "a process of", "a type of", "a capability of",
+        )
+        if name.lower().strip().startswith(_bad_prefixes):
+            return False
+        return True
+
     def add_relation(self, source: str, relation_type: str, target: str,
-                     properties: Optional[Dict] = None) -> KnowledgeRelation:
+                     properties: Optional[Dict] = None) -> Optional[KnowledgeRelation]:
         """
         Add a relationship between entities.
 
@@ -84,14 +99,23 @@ class KnowledgeGraph:
             relation_type: Type of relationship
             target: Target entity ID or name
             properties: Additional properties
+
+        Returns:
+            The created relation, or None if source/target names were invalid.
         """
         # Resolve names to IDs
         source_entity = self.entities.get(source) or self.find_entity(source)
         target_entity = self.entities.get(target) or self.find_entity(target)
 
         if not source_entity:
+            if not self._is_valid_entity_name(source):
+                self.logger.warning("Rejected bad entity (source): %s...", source[:60])
+                return None
             source_entity = self.add_entity(source, "unknown")
         if not target_entity:
+            if not self._is_valid_entity_name(target):
+                self.logger.warning("Rejected bad entity (target): %s...", target[:60])
+                return None
             target_entity = self.add_entity(target, "unknown")
 
         relation = KnowledgeRelation(

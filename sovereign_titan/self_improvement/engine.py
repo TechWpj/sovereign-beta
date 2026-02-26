@@ -92,6 +92,25 @@ class SelfImprovementEngine:
         """Quick negative feedback."""
         return self.add_feedback(query, response, 0.0, reason)
 
+    @staticmethod
+    def _sanitize_json(text: str) -> str:
+        """Clean common LLM JSON mistakes before parsing.
+
+        Handles: control chars, trailing commas, unquoted keys,
+        single-quoted strings, and <think> tag leakage.
+        """
+        # Strip <think>...</think> blocks that leak into output
+        text = re.sub(r'<think>.*?</think>\s*', '', text, flags=re.DOTALL)
+        # Remove control characters except \n \r \t
+        text = re.sub(r'[\x00-\x08\x0b\x0c\x0e-\x1f]', '', text)
+        # Remove trailing commas before } or ]
+        text = re.sub(r',\s*([}\]])', r'\1', text)
+        # Fix single-quoted strings -> double-quoted
+        # Only apply if no double quotes present (avoid mangling valid JSON)
+        if '"' not in text and "'" in text:
+            text = text.replace("'", '"')
+        return text
+
     def _auto_learn(self):
         """Automatically extract patterns from accumulated feedback.
 
@@ -127,12 +146,12 @@ class SelfImprovementEngine:
             for f in batch
         ])
 
-        prompt = f"""Analyze these poor responses and identify patterns:
+        prompt = f"""Analyze these poor responses and identify patterns.
 
 {feedback_text}
 
 Identify common issues and suggest improvements.
-Output JSON:
+Return ONLY valid JSON with no extra text:
 {{
     "patterns": [
         {{
@@ -147,25 +166,45 @@ Output JSON:
 
         try:
             json_match = re.search(r'\{[\s\S]*\}', response)
-            if json_match:
-                data = json.loads(json_match.group())
+            if not json_match:
+                self.logger.warning("Auto-learn: no JSON object found in response")
+                return
 
-                for pattern_data in data.get("patterns", []):
-                    pattern = ResponsePattern(
-                        pattern_type="improvement",
-                        trigger=pattern_data.get("trigger", ""),
-                        preferred_response=pattern_data.get("improvement", ""),
-                        confidence=0.7
-                    )
-                    self.patterns[pattern.id] = pattern
-                    self._stats["patterns_learned"] += 1
+            raw_json = self._sanitize_json(json_match.group())
+            try:
+                data = json.loads(raw_json)
+            except json.JSONDecodeError:
+                # Second attempt: try to fix unquoted keys
+                fixed = re.sub(
+                    r'(?<=[{,])\s*(\w+)\s*:', r' "\1":', raw_json,
+                )
+                data = json.loads(fixed)
 
-                # Mark the analyzed batch as processed
-                for f in batch:
-                    f.processed = True
+            for pattern_data in data.get("patterns", []):
+                trigger = pattern_data.get("trigger", "")
+                improvement = pattern_data.get("improvement", "")
+                if not trigger or not improvement:
+                    continue
+                pattern = ResponsePattern(
+                    pattern_type="improvement",
+                    trigger=trigger,
+                    preferred_response=improvement,
+                    confidence=0.7
+                )
+                self.patterns[pattern.id] = pattern
+                self._stats["patterns_learned"] += 1
 
+            # Mark the analyzed batch as processed
+            for f in batch:
+                f.processed = True
+
+        except json.JSONDecodeError as e:
+            self.logger.warning("Auto-learn: JSON parse failed after cleanup: %s", e)
+            # Mark batch as processed anyway to avoid retrying the same bad batch
+            for f in batch:
+                f.processed = True
         except Exception as e:
-            self.logger.error(f"Auto-learn failed: {e}")
+            self.logger.error("Auto-learn failed: %s", e)
 
     def get_improvement_suggestions(self, query: str) -> List[str]:
         """Get improvement suggestions for a query based on learned patterns."""

@@ -997,6 +997,10 @@ class InnerMonologue:
                 rel = ins.get("relation", "").strip()
                 obj = ins.get("object", "").strip()
                 etype = ins.get("type", "concept").strip()
+                if not self._is_valid_entity(subj) or not self._is_valid_entity(obj):
+                    continue
+                if not rel or len(rel) > 50:
+                    continue
                 if subj and rel and obj:
                     self._knowledge_graph.add_entity(subj, etype)
                     self._knowledge_graph.add_entity(obj, etype)
@@ -1036,6 +1040,120 @@ class InnerMonologue:
         except Exception as exc:
             logger.error("LEARN cycle error: %s", exc)
             return False
+
+    # ------------------------------------------------------------------
+    # Knowledge graph quality guards
+    # ------------------------------------------------------------------
+
+    _ENTITY_BLACKLIST_PREFIXES = (
+        "based on", "after researching", "note:", "the assistant",
+        "i extracted", "1.", "2.", "3.", "nuanced queries",
+        "<think>", "a process of", "a type of", "a capability of",
+        "used in various", "exists in multiple", "currently at",
+        "in simple terms", "in 2 sentences",
+    )
+
+    _ENTITY_BLACKLIST_EXACT = frozenset({
+        "hello", "the system", "tools", "routine tasks",
+        "research_finding", "several limitations",
+    })
+
+    @staticmethod
+    def _is_valid_entity(name: str) -> bool:
+        """Reject entity names that are LLM dumps, fragments, or vague."""
+        if not name:
+            return False
+        name_stripped = name.strip()
+        # Too short or too long
+        if len(name_stripped) < 2 or len(name_stripped) > 100:
+            return False
+        # Exact blacklist
+        if name_stripped.lower() in InnerMonologue._ENTITY_BLACKLIST_EXACT:
+            return False
+        # Prefix blacklist (LLM preambles)
+        if name_stripped.lower().startswith(InnerMonologue._ENTITY_BLACKLIST_PREFIXES):
+            return False
+        # Looks like a full sentence / paragraph (has period + space pattern)
+        if name_stripped.count(". ") >= 2:
+            return False
+        # Contains newlines (multi-line dump)
+        if "\n" in name_stripped:
+            return False
+        # Ephemeral system stats
+        if re.search(r'(?:at|currently) \d+%', name_stripped, re.IGNORECASE):
+            return False
+        return True
+
+    async def _extract_and_store_knowledge(
+        self,
+        loop: asyncio.AbstractEventLoop,
+        text: str,
+        source_topic: str,
+    ) -> int:
+        """Extract structured triples from text via LLM and store in KG.
+
+        Returns the number of triples stored.
+        """
+        if not self._knowledge_graph or not self._model:
+            return 0
+
+        prompt = (
+            "Extract factual knowledge from this text as JSON triples.\n\n"
+            f"TEXT:\n{text[:500]}\n\n"
+            "Output a JSON array of objects, each with:\n"
+            '  {"subject": "short noun phrase", "relation": "verb_phrase", "object": "short noun phrase", "type": "concept|fact|person|tool|preference"}\n\n'
+            "RULES:\n"
+            "- subject and object must be SHORT noun phrases (1-5 words), NOT sentences\n"
+            "- relation must be a simple verb like is_a, has, uses, created_by, part_of, related_to\n"
+            '- BAD: {"subject": "Based on the search results, AI is...", ...}\n'
+            '- GOOD: {"subject": "GPT-4", "relation": "is_a", "object": "large language model", "type": "concept"}\n\n'
+            "If nothing factual, output []. Output ONLY the JSON array."
+        )
+
+        try:
+            async with model_lock:
+                raw: str = await loop.run_in_executor(
+                    None,
+                    lambda: self._model.generate(
+                        prompt=prompt,
+                        temperature=0.1,
+                        max_tokens=300,
+                    ),
+                )
+
+            json_match = re.search(r'\[[\s\S]*?\]', raw)
+            if not json_match:
+                return 0
+
+            triples = json.loads(json_match.group())
+            count = 0
+            for t in triples[:3]:
+                subj = t.get("subject", "").strip()
+                rel = t.get("relation", "").strip()
+                obj = t.get("object", "").strip()
+                etype = t.get("type", "fact").strip()
+
+                if not self._is_valid_entity(subj) or not self._is_valid_entity(obj):
+                    continue
+                if not rel or len(rel) > 50:
+                    continue
+
+                self._knowledge_graph.add_entity(subj, etype)
+                self._knowledge_graph.add_entity(obj, etype)
+                self._knowledge_graph.add_relation(subj, rel, obj)
+                count += 1
+
+            if count > 0:
+                try:
+                    self._knowledge_graph._save()
+                except Exception:
+                    pass
+                logger.debug("Extracted %d triples from %s", count, source_topic[:50])
+
+            return count
+        except Exception as exc:
+            logger.debug("Knowledge extraction failed: %s", exc)
+            return 0
 
     # ------------------------------------------------------------------
     # Mode: REFLECT — review performance via SelfImprovementEngine
@@ -1545,13 +1663,12 @@ class InnerMonologue:
             )
 
             if answer and len(answer.strip()) > 20:
-                # Store in KG if possible
-                if self._knowledge_graph:
+                # Store in KG via structured extraction (not raw dump)
+                if self._knowledge_graph and self._model:
                     try:
-                        # Simple extraction: store as a research finding
-                        self._knowledge_graph.add_entity("research_finding", "fact")
-                        self._knowledge_graph.add_relation("research_finding", "discovered", answer[:200])
-                        self._knowledge_graph._save()
+                        await self._extract_and_store_knowledge(
+                            loop, answer[:500], topic[:100]
+                        )
                     except Exception:
                         pass
 

@@ -1,5 +1,61 @@
 {
-  "active_goals": [],
+  "active_goals": [
+    {
+      "id": "f65e317365ed",
+      "goal": "Connect audio interface and display",
+      "priority": 0.8,
+      "status": "active",
+      "created": 1772036349.4329596,
+      "subtasks": [],
+      "metadata": {},
+      "progress": [
+        {
+          "note": "ACT submitted: Connect audio interface to the host via USB",
+          "timestamp": 1772037207.2432723
+        },
+        {
+          "note": "Learned: current_focus is Connect Aud",
+          "timestamp": 1772037757.8758175
+        },
+        {
+          "note": "ACT submitted: Connect audio interface via USB to the host machine",
+          "timestamp": 1772038509.441484
+        },
+        {
+          "note": "ACT submitted: Connect audio interface via USB to test audio functionality",
+          "timestamp": 1772055830.304243
+        },
+        {
+          "note": "Learned: audio interface connect_to USB",
+          "timestamp": 1772055922.9304185
+        },
+        {
+          "note": "ACT submitted: Connect audio interface via USB to the host machine",
+          "timestamp": 1772056204.7384737
+        },
+        {
+          "note": "ACT submitted: Connect audio interface",
+          "timestamp": 1772058988.900801
+        },
+        {
+          "note": "ACT submitted: Connect audio interface",
+          "timestamp": 1772060802.8211298
+        },
+        {
+          "note": "ACT submitted: Connect audio interface via USB",
+          "timestamp": 1772063837.3808327
+        },
+        {
+          "note": "Learned: My audio interface connection is_connected_to USB-C wire",
+          "timestamp": 1772068820.169372
+        },
+        {
+          "note": "ACT submitted: check_audio_interface_connectivity",
+          "timestamp": 1772084577.0211122
+        }
+      ]
+    }
+  ],
   "completed_goals": [
     {
       "id": "0baf0fc895cc",

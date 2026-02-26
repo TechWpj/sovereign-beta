@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 
 class EmbeddedDataLoader:
@@ -16,15 +16,19 @@ class EmbeddedDataLoader:
         self.loaded_count = 0
         self.calibration_data: List[Dict[str, Any]] = []
 
-    def load_embedded_data(self, embedded_training_data: List[str]) -> int:
+    def load_embedded_data(self, embedded_training_data: Optional[List[str]] = None) -> int:
         """Load embedded training data.
 
         Args:
             embedded_training_data: List of JSON-encoded training example strings.
+                If None or empty, returns 0 (no data to load).
 
         Returns:
             Number of examples successfully loaded.
         """
+        if not embedded_training_data:
+            self.logger.info("No embedded training data provided; skipping.")
+            return 0
         self.logger.info("Loading embedded training data...")
         self._embedded_training_data = embedded_training_data
 

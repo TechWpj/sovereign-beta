@@ -113,12 +113,23 @@ class DeepAnalysisPipeline:
 
         return self._parse_plan(response, task)
 
+    @staticmethod
+    def _sanitize_json(text: str) -> str:
+        """Clean common LLM JSON mistakes before parsing."""
+        # Strip <think>...</think> blocks
+        text = re.sub(r'<think>.*?</think>\s*', '', text, flags=re.DOTALL)
+        # Remove control characters except \n \r \t
+        text = re.sub(r'[\x00-\x08\x0b\x0c\x0e-\x1f]', '', text)
+        # Remove trailing commas before } or ]
+        text = re.sub(r',\s*([}\]])', r'\1', text)
+        return text
+
     def _parse_plan(self, response: str, task: str = "") -> List[Dict[str, str]]:
         """Parse the LLM's phase plan from JSON."""
-        # Try to extract JSON array from response
         # Strip markdown code fences if present
         cleaned = re.sub(r"```(?:json)?\s*", "", response)
         cleaned = cleaned.strip().rstrip("`")
+        cleaned = self._sanitize_json(cleaned)
 
         # Find the array bounds
         start = cleaned.find("[")
@@ -128,20 +139,27 @@ class DeepAnalysisPipeline:
             json_str = cleaned[start : end + 1]
             try:
                 phases = json.loads(json_str)
-                if isinstance(phases, list) and len(phases) > 0:
-                    # Validate each phase has required fields
-                    valid = []
-                    for p in phases:
-                        if isinstance(p, dict) and "phase_name" in p and "description" in p:
-                            valid.append({
-                                "phase_name": str(p["phase_name"]),
-                                "description": str(p["description"]),
-                                "tools_to_use": str(p.get("tools_to_use", "")),
-                            })
-                    if valid:
-                        return valid
             except json.JSONDecodeError:
-                pass
+                # Second attempt: fix single quotes and unquoted keys
+                fixed = json_str.replace("'", '"')
+                fixed = re.sub(r'(?<=[{\[,])\s*(\w+)\s*:', r' "\1":', fixed)
+                try:
+                    phases = json.loads(fixed)
+                except json.JSONDecodeError:
+                    phases = None
+
+            if isinstance(phases, list) and len(phases) > 0:
+                # Validate each phase has required fields
+                valid = []
+                for p in phases:
+                    if isinstance(p, dict) and "phase_name" in p and "description" in p:
+                        valid.append({
+                            "phase_name": str(p["phase_name"]),
+                            "description": str(p["description"]),
+                            "tools_to_use": str(p.get("tools_to_use", "")),
+                        })
+                if valid:
+                    return valid
 
         # Fallback: create a simple 3-phase plan
         self.logger.warning("Could not parse phase plan, using default 3-phase plan")

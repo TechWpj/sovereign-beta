@@ -24,9 +24,8 @@ MODEL_CONFIGS = {
         "gguf": "./finetuned_models/reasoning/model.gguf",
         "chat_format": "phi3",
         "validator_class": "ReasoningValidator",
-        # Phi-4-mini needs smaller n_batch to fit Vulkan single-allocation limit
-        "n_gpu_layers": 20,
-        "n_batch": 16,
+        "n_gpu_layers": -1,
+        "n_batch": 512,
     },
     "coding": {
         "gguf": "./finetuned_models/coding/model.gguf",

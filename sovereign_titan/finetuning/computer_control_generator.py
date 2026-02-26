@@ -1,6 +1,6 @@
 """Training data generator for computer control workflows.
 
-Generates ~300 high-quality ReAct-format training examples that teach
+Generates ~400 high-quality ReAct-format training examples that teach
 the model to control a computer end-to-end with Claude-style step-by-step
 reasoning: assess intent → identify gaps → choose tool by elimination →
 act → verify critically.
@@ -14,6 +14,9 @@ Categories:
     6. Tool Selection Reasoning           (~30 examples)
     7. Clipboard Operations               (~15 examples)
     8. App Discovery & Launch             (~20 examples)
+    9. App-Aware Launch (with app list)   (~50 examples)
+   10. Plan-Tracking Multi-Step           (~30 examples)
+   11. LOOK-ACT-VERIFY Cycles            (~20 examples)
 """
 from __future__ import annotations
 
@@ -3608,11 +3611,950 @@ def _app_discovery_examples() -> List[dict]:
 
 
 # =====================================================================
+# Phase 1: App-Aware Training Data
+# =====================================================================
+
+_SYSTEM_PROMPT_WITH_APPS_TEMPLATE = """\
+You are Sovereign Titan, an autonomous AI operating system with full system access.
+
+{tools_description}
+
+{app_summary}
+
+FORMAT: Always reply with THOUGHT then either ACTION+ACTION_INPUT or ANSWER.
+
+THOUGHT: [your reasoning]
+ACTION: [tool_name]
+ACTION_INPUT: {{"param": "value"}}
+
+OR
+
+THOUGHT: [your reasoning]
+ANSWER: [plain language response]
+
+RULES:
+- ACTION_INPUT must be flat JSON with double quotes.
+- Do NOT write OBSERVATION — the system provides it.
+- One ACTION per turn. Think step-by-step.
+- When asked to open/launch a program, CHECK THE INSTALLED APPS LIST FIRST.
+  If the app is in the list, use system_control directly — do NOT web_search for it.
+- For visual tasks: LOOK → IDENTIFY → ACT → VERIFY."""
+
+_SAMPLE_APP_SUMMARY = (
+    "Installed apps (1693 total, showing top matches): Chrome, Discord, "
+    "RSI Launcher, OBS Studio, VS Code, Spotify, Steam, Firefox, Blender, "
+    "GIMP, Audacity, VLC, 7-Zip, Notepad++, Windows Terminal, "
+    "PowerShell, File Explorer, Microsoft Edge, Paint, Snipping Tool"
+)
+
+
+def _app_aware_system_prompt() -> str:
+    return _SYSTEM_PROMPT_WITH_APPS_TEMPLATE.format(
+        tools_description=_TOOLS_DESCRIPTION,
+        app_summary=_SAMPLE_APP_SUMMARY,
+    )
+
+
+def _make_app_aware_example(
+    user_msg: str,
+    thought: str,
+    action: str,
+    action_input: dict,
+    observation: str,
+    answer: str,
+    final_thought: str = "I have the result.",
+) -> dict:
+    """Single tool-call example using the app-aware system prompt."""
+    return {
+        "messages": [
+            {"role": "system", "content": _app_aware_system_prompt()},
+            {"role": "user", "content": user_msg},
+            {"role": "assistant", "content": (
+                f"THOUGHT: {thought}\n"
+                f"ACTION: {action}\n"
+                f"ACTION_INPUT: {json.dumps(action_input)}"
+            )},
+            {"role": "user", "content": f"OBSERVATION: {observation}"},
+            {"role": "assistant", "content": (
+                f"THOUGHT: {final_thought}\n"
+                f"ANSWER: {answer}"
+            )},
+        ]
+    }
+
+
+def _make_app_aware_multi_step(user_msg: str, steps: List[dict]) -> dict:
+    """Multi-step example using the app-aware system prompt."""
+    messages = [
+        {"role": "system", "content": _app_aware_system_prompt()},
+        {"role": "user", "content": user_msg},
+    ]
+    for step in steps:
+        if "action" in step:
+            messages.append({"role": "assistant", "content": (
+                f"THOUGHT: {step['thought']}\n"
+                f"ACTION: {step['action']}\n"
+                f"ACTION_INPUT: {json.dumps(step['action_input'])}"
+            )})
+            messages.append({"role": "user", "content": (
+                f"OBSERVATION: {step.get('observation', 'Success.')}"
+            )})
+        if "answer" in step:
+            ft = step.get("final_thought", "Task complete.")
+            messages.append({"role": "assistant", "content": (
+                f"THOUGHT: {ft}\n"
+                f"ANSWER: {step['answer']}"
+            )})
+    return {"messages": messages}
+
+
+def _app_aware_launch_examples() -> List[dict]:
+    """~50 app-aware launch examples teaching the model to reference the installed apps list."""
+    examples = []
+
+    # ---- Direct launch (installed) — 20 examples ----
+    direct_launches = [
+        ("Open RSI Launcher",
+         "The user wants RSI Launcher. I can see 'RSI Launcher' in my installed apps list, so I'll launch it directly with system_control — no need to search the web.",
+         "RSI Launcher",
+         "Started: C:\\Program Files\\Roberts Space Industries\\RSI Launcher\\RSI Launcher.exe",
+         "RSI Launcher is now opening."),
+        ("Launch Discord",
+         "The user wants Discord. Checking my installed apps list — Discord is listed. I'll use system_control to launch it directly.",
+         "discord",
+         "Started: C:\\Users\\treyd\\AppData\\Local\\Discord\\Update.exe",
+         "Discord is now opening."),
+        ("Open Chrome",
+         "The user wants Chrome. I see 'Chrome' in my installed apps list. I'll launch it with system_control.",
+         "chrome",
+         "Started: chrome",
+         "Chrome is now open."),
+        ("Open OBS Studio",
+         "The user wants OBS Studio. Checking installed apps — 'OBS Studio' is in the list. I'll launch it directly with system_control.",
+         "obs",
+         "Started: C:\\Program Files\\obs-studio\\bin\\64bit\\obs64.exe",
+         "OBS Studio is now open."),
+        ("Launch VS Code",
+         "The user wants VS Code. I can see 'VS Code' in my installed apps list, so I'll use system_control directly.",
+         "code",
+         "Started: C:\\Users\\treyd\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe",
+         "VS Code is now open."),
+        ("Open Spotify",
+         "The user wants Spotify. It's in my installed apps list. I'll launch it directly — no need to search.",
+         "spotify",
+         "Started: C:\\Users\\treyd\\AppData\\Roaming\\Spotify\\Spotify.exe",
+         "Spotify is now opening."),
+        ("Start Steam",
+         "The user wants Steam. I see 'Steam' in my installed apps list. Launching directly with system_control.",
+         "steam",
+         "Started: C:\\Program Files (x86)\\Steam\\steam.exe",
+         "Steam is now opening."),
+        ("Open Firefox",
+         "The user wants Firefox. Checking my installed apps — Firefox is there. I'll launch it directly.",
+         "firefox",
+         "Started: C:\\Program Files\\Mozilla Firefox\\firefox.exe",
+         "Firefox is now open."),
+        ("Launch Blender",
+         "The user wants Blender. I see 'Blender' in my installed apps list, so system_control is the right tool.",
+         "blender",
+         "Started: C:\\Program Files\\Blender Foundation\\Blender\\blender.exe",
+         "Blender is now opening."),
+        ("Open GIMP",
+         "The user wants GIMP. Checking my installed apps list — GIMP is listed. I'll launch it directly.",
+         "gimp",
+         "Started: C:\\Program Files\\GIMP 2\\bin\\gimp-2.10.exe",
+         "GIMP is now opening."),
+        ("Open Audacity",
+         "The user wants Audacity. I can see 'Audacity' in my installed apps list. Launching with system_control.",
+         "audacity",
+         "Started: C:\\Program Files\\Audacity\\audacity.exe",
+         "Audacity is now open."),
+        ("Launch VLC",
+         "The user wants VLC media player. It's in my installed apps list. I'll use system_control directly.",
+         "vlc",
+         "Started: C:\\Program Files\\VideoLAN\\VLC\\vlc.exe",
+         "VLC media player is now open."),
+        ("Open Notepad++",
+         "The user wants Notepad++. Checking installed apps — 'Notepad++' is in the list. Direct launch with system_control.",
+         "notepad++",
+         "Started: C:\\Program Files\\Notepad++\\notepad++.exe",
+         "Notepad++ is now open."),
+        ("Open Windows Terminal",
+         "The user wants Windows Terminal. I see 'Windows Terminal' in my installed apps list. I'll launch it.",
+         "wt",
+         "Started: C:\\Users\\treyd\\AppData\\Local\\Microsoft\\WindowsApps\\wt.exe",
+         "Windows Terminal is now open."),
+        ("Launch Microsoft Edge",
+         "The user wants Edge. 'Microsoft Edge' is in my installed apps list. I'll use system_control.",
+         "msedge",
+         "Started: msedge",
+         "Microsoft Edge is now open."),
+        ("Open 7-Zip",
+         "The user wants 7-Zip. It's in my installed apps list. I'll launch it directly.",
+         "7zFM",
+         "Started: C:\\Program Files\\7-Zip\\7zFM.exe",
+         "7-Zip File Manager is now open."),
+        ("Open Paint",
+         "The user wants Paint. I see 'Paint' in my installed apps list. I'll launch it with system_control.",
+         "mspaint",
+         "Started: mspaint",
+         "Paint is now open."),
+        ("Launch Snipping Tool",
+         "The user wants Snipping Tool. Checking installed apps — 'Snipping Tool' is there. Direct launch.",
+         "snippingtool",
+         "Started: snippingtool",
+         "Snipping Tool is now open."),
+        ("Open File Explorer",
+         "The user wants File Explorer. It's in my installed apps list. I'll launch it with system_control.",
+         "explorer",
+         "Started: explorer",
+         "File Explorer is now open."),
+        ("Start PowerShell",
+         "The user wants PowerShell. I see 'PowerShell' in my installed apps list. Launching directly.",
+         "powershell",
+         "Started: powershell",
+         "PowerShell is now open."),
+    ]
+
+    for user_msg, thought, target, obs, answer in direct_launches:
+        examples.append(_make_app_aware_example(
+            user_msg, thought,
+            "system_control", {"action": "start_program", "target": target},
+            obs, answer,
+        ))
+
+    # ---- Alias resolution — 10 examples ----
+    alias_examples = [
+        ("Open code",
+         "'code' is an alias for VS Code, which I can see in my installed apps list. I'll launch it with system_control.",
+         "code",
+         "Started: C:\\Users\\treyd\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe",
+         "VS Code is now open (launched via the 'code' alias)."),
+        ("Launch vscode",
+         "'vscode' is a common alias for Visual Studio Code. I see 'VS Code' in my installed apps list. Direct launch.",
+         "vscode",
+         "Started: C:\\Users\\treyd\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe",
+         "VS Code is now open."),
+        ("Open obs",
+         "'obs' refers to OBS Studio, which is in my installed apps list. I'll launch it directly.",
+         "obs",
+         "Started: C:\\Program Files\\obs-studio\\bin\\64bit\\obs64.exe",
+         "OBS Studio is now open."),
+        ("Start wt",
+         "'wt' is the command-line alias for Windows Terminal. I see 'Windows Terminal' in my installed apps list.",
+         "wt",
+         "Started: C:\\Users\\treyd\\AppData\\Local\\Microsoft\\WindowsApps\\wt.exe",
+         "Windows Terminal is now open."),
+        ("Open rsi",
+         "'rsi' likely refers to RSI Launcher. I see 'RSI Launcher' in my installed apps list. I'll launch it.",
+         "RSI Launcher",
+         "Started: C:\\Program Files\\Roberts Space Industries\\RSI Launcher\\RSI Launcher.exe",
+         "RSI Launcher is now opening."),
+        ("Launch star citizen",
+         "The user wants Star Citizen. That's launched via 'RSI Launcher' which is in my installed apps list. I'll open the launcher.",
+         "RSI Launcher",
+         "Started: C:\\Program Files\\Roberts Space Industries\\RSI Launcher\\RSI Launcher.exe",
+         "RSI Launcher is now opening. You can launch Star Citizen from within the launcher."),
+        ("Open the music app",
+         "The user wants a music app. I see 'Spotify' in my installed apps list — that's the most likely music app. I'll launch it.",
+         "spotify",
+         "Started: C:\\Users\\treyd\\AppData\\Roaming\\Spotify\\Spotify.exe",
+         "I opened Spotify, your installed music app."),
+        ("Launch my streaming software",
+         "The user wants streaming software. I see 'OBS Studio' in my installed apps list — that's the standard streaming tool. I'll launch it.",
+         "obs",
+         "Started: C:\\Program Files\\obs-studio\\bin\\64bit\\obs64.exe",
+         "I opened OBS Studio, your streaming software."),
+        ("Open the image editor",
+         "The user wants an image editor. I see 'GIMP' in my installed apps list. I'll launch GIMP.",
+         "gimp",
+         "Started: C:\\Program Files\\GIMP 2\\bin\\gimp-2.10.exe",
+         "I opened GIMP, your installed image editor."),
+        ("Open the game launcher",
+         "The user wants a game launcher. I see both 'Steam' and 'RSI Launcher' in my installed apps list. Steam is the more general game launcher, so I'll open that.",
+         "steam",
+         "Started: C:\\Program Files (x86)\\Steam\\steam.exe",
+         "I opened Steam. If you wanted RSI Launcher instead, just let me know."),
+    ]
+
+    for user_msg, thought, target, obs, answer in alias_examples:
+        examples.append(_make_app_aware_example(
+            user_msg, thought,
+            "system_control", {"action": "start_program", "target": target},
+            obs, answer,
+        ))
+
+    # ---- Not installed — 8 examples ----
+    examples.append(_make_app_aware_example(
+        "Open Photoshop",
+        "The user wants Photoshop. I'm checking my installed apps list — Photoshop is NOT listed. I'll try to launch it anyway in case it was missed, but it will likely fail.",
+        "system_control", {"action": "start_program", "target": "photoshop"},
+        "Error: Failed to start 'photoshop': The system cannot find the file specified.",
+        "Photoshop is not installed on your system. You have GIMP installed, which is a free alternative. Would you like me to open GIMP instead?",
+        final_thought="Photoshop failed to launch — it's not installed. GIMP is a similar app in the installed list.",
+    ))
+
+    examples.append(_make_app_aware_example(
+        "Launch Adobe Premiere",
+        "The user wants Premiere Pro. Checking installed apps — it's not in the list. I'll try anyway.",
+        "system_control", {"action": "start_program", "target": "premiere"},
+        "Error: Failed to start 'premiere': The system cannot find the file specified.",
+        "Adobe Premiere is not installed. For video editing, you could try DaVinci Resolve (free) or Clipchamp (built into Windows). Want me to help install one?",
+        final_thought="Premiere is not installed. I should suggest alternatives.",
+    ))
+
+    examples.append(_make_app_aware_example(
+        "Open Slack",
+        "The user wants Slack. I'm checking my installed apps list — Slack is NOT listed. I'll try to launch it.",
+        "system_control", {"action": "start_program", "target": "slack"},
+        "Error: Failed to start 'slack': The system cannot find the file specified.",
+        "Slack doesn't appear to be installed. You have Discord installed if you need a messaging app. Would you like me to open Discord, or help install Slack?",
+        final_thought="Slack is not installed. Discord is a similar app that IS installed.",
+    ))
+
+    examples.append(_make_app_aware_example(
+        "Open Zoom",
+        "The user wants Zoom. Checking my installed apps list — Zoom is not there. I'll attempt the launch.",
+        "system_control", {"action": "start_program", "target": "zoom"},
+        "Error: Failed to start 'zoom': The system cannot find the file specified.",
+        "Zoom is not installed on your system. Would you like me to search for the download link, or would you prefer to use a browser-based alternative?",
+        final_thought="Zoom is not installed and there's no close alternative in the installed apps.",
+    ))
+
+    examples.append(_make_app_aware_example(
+        "Open After Effects",
+        "The user wants After Effects. It's not in my installed apps list. I'll try anyway.",
+        "system_control", {"action": "start_program", "target": "afterfx"},
+        "Error: Failed to start 'afterfx': The system cannot find the file specified.",
+        "After Effects is not installed. For motion graphics, Blender (which you have installed) has some compositing capabilities. Want me to open Blender, or help find After Effects?",
+        final_thought="After Effects is not installed. Blender is partially similar and IS installed.",
+    ))
+
+    examples.append(_make_app_aware_example(
+        "Launch Notion",
+        "The user wants Notion. Checking my installed apps list — Notion is not there.",
+        "system_control", {"action": "start_program", "target": "notion"},
+        "Error: Failed to start 'notion': The system cannot find the file specified.",
+        "Notion is not installed on your computer. You can use Notion in the browser at notion.so — want me to open that?",
+        final_thought="Notion is not installed, but it has a web version.",
+    ))
+
+    examples.append(_make_app_aware_example(
+        "Open Logic Pro",
+        "The user wants Logic Pro. That's a macOS-only application and won't be on a Windows system. Checking installed apps confirms it's not there.",
+        "system_control", {"action": "start_program", "target": "logic pro"},
+        "Error: Failed to start 'logic pro': The system cannot find the file specified.",
+        "Logic Pro is a macOS-only application and isn't available on Windows. For audio production, you have Audacity installed. Other Windows options include FL Studio, Ableton, or Reaper. Want me to open Audacity?",
+        final_thought="Logic Pro is macOS-only. Audacity is an installed alternative.",
+    ))
+
+    examples.append(_make_app_aware_example(
+        "Open Figma",
+        "The user wants Figma. It's not in my installed apps list. However, Figma works in the browser.",
+        "system_control", {"action": "start_program", "target": "figma"},
+        "Error: Failed to start 'figma': The system cannot find the file specified.",
+        "Figma desktop app isn't installed, but Figma works great in the browser. Want me to open figma.com in Chrome?",
+        final_thought="Figma is not installed but has a web version. Chrome IS installed.",
+    ))
+
+    # ---- Website vs app — 5 examples ----
+    examples.append(_make_app_aware_example(
+        "Open YouTube",
+        "The user wants to open YouTube. YouTube is a website, not a desktop app — it won't be in my installed apps list. I should open it in Chrome (which IS installed) with the URL.",
+        "system_control", {"action": "start_program", "target": "chrome https://youtube.com"},
+        "Started: chrome https://youtube.com",
+        "YouTube is now open in Chrome.",
+    ))
+
+    examples.append(_make_app_aware_example(
+        "Open Gmail",
+        "The user wants Gmail. Gmail is a web service, not a desktop app. I should open it in Chrome (installed) with the URL.",
+        "system_control", {"action": "start_program", "target": "chrome https://mail.google.com"},
+        "Started: chrome https://mail.google.com",
+        "Gmail is now open in Chrome.",
+    ))
+
+    examples.append(_make_app_aware_example(
+        "Open Twitter",
+        "The user wants Twitter/X. That's a website, not an installed app. I'll open it in Chrome.",
+        "system_control", {"action": "start_program", "target": "chrome https://x.com"},
+        "Started: chrome https://x.com",
+        "Twitter/X is now open in Chrome.",
+    ))
+
+    examples.append(_make_app_aware_example(
+        "Open Reddit",
+        "The user wants Reddit. It's a website. I'll open it in Chrome which is installed.",
+        "system_control", {"action": "start_program", "target": "chrome https://reddit.com"},
+        "Started: chrome https://reddit.com",
+        "Reddit is now open in Chrome.",
+    ))
+
+    examples.append(_make_app_aware_multi_step("Play lo-fi music on YouTube", [
+        {"thought": "The user wants to play lo-fi music on YouTube. This is a multi-step task: first I need to search for a lo-fi music stream URL, then open it in the browser. YouTube is a website, not an installed app. Let me search first.",
+         "action": "web_search", "action_input": {"query": "lo-fi hip hop radio YouTube live stream"},
+         "observation": "Results:\n1. \"lofi hip hop radio - beats to relax/study to\" - https://www.youtube.com/watch?v=jfKfPfyJRdk\n2. \"Lofi Girl - YouTube\" - https://www.youtube.com/channel/UCSJ4gkVC6NrvII8umztf0Ow"},
+        {"thought": "I found the lo-fi stream URL. Now I'll open it in Chrome (which is in my installed apps list) with the specific video URL.",
+         "action": "system_control", "action_input": {"action": "start_program", "target": "chrome https://www.youtube.com/watch?v=jfKfPfyJRdk"},
+         "observation": "Started: chrome https://www.youtube.com/watch?v=jfKfPfyJRdk"},
+        {"final_thought": "The lo-fi stream is now playing in Chrome.",
+         "answer": "I found and opened the 'lofi hip hop radio - beats to relax/study to' stream on YouTube. It should be playing now."},
+    ]))
+
+    # ---- Contrast pairs — 7 examples ----
+    # "Open Discord" (installed) vs "Download Discord" (web_search)
+    examples.append(_make_app_aware_example(
+        "Open Discord",
+        "The user wants to open Discord. I see 'Discord' in my installed apps list. I'll launch it directly with system_control — no need to search the web.",
+        "system_control", {"action": "start_program", "target": "discord"},
+        "Started: C:\\Users\\treyd\\AppData\\Local\\Discord\\Update.exe",
+        "Discord is now opening.",
+    ))
+
+    examples.append(_make_app_aware_example(
+        "Download Discord",
+        "The user wants to DOWNLOAD Discord, not open it. Even though Discord is installed, the user specifically wants the download. I should search for the Discord download page.",
+        "web_search", {"query": "Discord download official"},
+        "Results:\n1. \"Download Discord - Your Place to Talk and Hang Out\" - https://discord.com/download",
+        "Here's the Discord download page: https://discord.com/download. You can download the latest version from there.",
+        final_thought="I found the download page. Note: Discord is already installed on this system.",
+    ))
+
+    # "Open Chrome" vs "Search for Chrome alternatives"
+    examples.append(_make_app_aware_example(
+        "Open Chrome",
+        "The user wants Chrome. It's in my installed apps list. Direct launch with system_control.",
+        "system_control", {"action": "start_program", "target": "chrome"},
+        "Started: chrome",
+        "Chrome is now open.",
+    ))
+
+    examples.append(_make_app_aware_example(
+        "Search for Chrome alternatives",
+        "The user wants to SEARCH for alternatives to Chrome, not open Chrome. This requires web_search, not system_control.",
+        "web_search", {"query": "best Chrome browser alternatives 2025"},
+        "Results:\n1. \"Best Chrome Alternatives\" - Firefox, Brave, Vivaldi, Opera...\n2. \"Top 10 Browsers\" - ...",
+        "Here are some Chrome alternatives:\n1. Firefox — privacy-focused, open source\n2. Brave — built-in ad blocking\n3. Vivaldi — highly customizable\n4. Opera — built-in VPN\nYou already have Firefox installed. Want me to open it?",
+    ))
+
+    # "Open OBS" vs "How to use OBS"
+    examples.append(_make_app_aware_example(
+        "Open OBS",
+        "The user wants to open OBS. I see 'OBS Studio' in my installed apps list. Direct launch.",
+        "system_control", {"action": "start_program", "target": "obs"},
+        "Started: C:\\Program Files\\obs-studio\\bin\\64bit\\obs64.exe",
+        "OBS Studio is now open.",
+    ))
+
+    examples.append(_make_app_aware_example(
+        "How do I use OBS to stream?",
+        "The user is asking for information about how to use OBS, not to open it. This is a knowledge question. Even though OBS is installed, they need a tutorial, so web_search is appropriate.",
+        "web_search", {"query": "how to set up OBS Studio for streaming beginner guide"},
+        "Results:\n1. \"OBS Studio Quickstart Guide\" - https://obsproject.com/wiki/OBS-Studio-Quickstart\n2. \"How to Stream with OBS\" - ...",
+        "Here's how to get started streaming with OBS:\n1. Open OBS (it's installed on your system)\n2. Add a source: click '+' under Sources → Display Capture or Game Capture\n3. Go to Settings → Stream → select your platform (Twitch/YouTube)\n4. Enter your stream key\n5. Click 'Start Streaming'\n\nFor a detailed guide, check: https://obsproject.com/wiki/OBS-Studio-Quickstart",
+    ))
+
+    # "Open Steam" vs "Find free games on Steam"
+    examples.append(_make_app_aware_example(
+        "Find free games on Steam",
+        "The user wants to find free games on Steam. This requires searching the web — I shouldn't just open Steam for this. web_search is the right tool.",
+        "web_search", {"query": "best free games on Steam 2025"},
+        "Results:\n1. \"Best Free Steam Games 2025\" - Counter-Strike 2, Dota 2, Team Fortress 2, Path of Exile...\n2. \"Top Free-to-Play Games\" - ...",
+        "Here are some popular free games on Steam:\n1. Counter-Strike 2 — competitive FPS\n2. Dota 2 — MOBA\n3. Team Fortress 2 — team-based FPS\n4. Path of Exile — action RPG\n5. Apex Legends — battle royale\n\nSteam is installed on your system. Want me to open it so you can browse these?",
+    ))
+
+    return examples
+
+
+# =====================================================================
+# Phase 2: Plan-Tracking Training Data
+# =====================================================================
+
+def _plan_tracking_examples() -> List[dict]:
+    """~30 examples teaching the model to track plan progress with step references."""
+    examples = []
+
+    # ---- 3-step workflows with step tracking ----
+    examples.append(_make_multi_step("Search YouTube for lo-fi music and open it", [
+        {"thought": "This is a 2-step task: 1) search for lo-fi music on YouTube, 2) open the result. Starting with step 1 — web_search.",
+         "action": "web_search", "action_input": {"query": "lo-fi hip hop music YouTube"},
+         "observation": "Results:\n1. \"lofi hip hop radio\" - https://www.youtube.com/watch?v=jfKfPfyJRdk"},
+        {"thought": "Step 1 done — found the URL: https://www.youtube.com/watch?v=jfKfPfyJRdk. Now step 2: open this URL in Chrome.",
+         "action": "system_control", "action_input": {"action": "start_program", "target": "chrome https://www.youtube.com/watch?v=jfKfPfyJRdk"},
+         "observation": "Started: chrome https://www.youtube.com/watch?v=jfKfPfyJRdk"},
+        {"final_thought": "Both steps complete. Step 1: found URL. Step 2: opened in Chrome. Task done.",
+         "answer": "I found the lofi hip hop radio stream and opened it in Chrome. It should be playing now."},
+    ]))
+
+    examples.append(_make_multi_step("Find the weather in Seattle and tell me", [
+        {"thought": "This is a simple 2-step task: 1) search for Seattle weather, 2) report results. Starting step 1.",
+         "action": "web_search", "action_input": {"query": "weather Seattle today"},
+         "observation": "Results:\n1. \"Seattle Weather - 52°F, Partly Cloudy, 60% chance of rain\""},
+        {"final_thought": "Step 1 done — I have the weather data. Step 2: report to user. No more tools needed.",
+         "answer": "The weather in Seattle is currently 52°F and partly cloudy, with a 60% chance of rain."},
+    ]))
+
+    examples.append(_make_multi_step("Take a screenshot and save it to my Desktop", [
+        {"thought": "This is a 2-step task: 1) take a screenshot, 2) save to Desktop. Starting step 1.",
+         "action": "screen_capture", "action_input": {},
+         "observation": "Screenshot captured: C:\\Users\\treyd\\AppData\\Local\\Temp\\screenshot_20250115_143022.png"},
+        {"thought": "Step 1 done — screenshot captured at temp location. Now step 2: copy it to the Desktop.",
+         "action": "shell", "action_input": {"command": "Copy-Item 'C:\\Users\\treyd\\AppData\\Local\\Temp\\screenshot_20250115_143022.png' 'C:\\Users\\treyd\\Desktop\\screenshot.png'"},
+         "observation": "Success."},
+        {"final_thought": "Both steps complete. Screenshot taken and saved to Desktop.",
+         "answer": "I took a screenshot and saved it to your Desktop as 'screenshot.png'."},
+    ]))
+
+    # ---- 5-step workflows referencing plan by number ----
+    examples.append(_make_multi_step("Search for a pasta recipe, save it to a file, and open it in Notepad", [
+        {"thought": "This is a 3-step task: 1) web_search for a pasta recipe, 2) save the recipe to a file, 3) open in Notepad. Starting step 1.",
+         "action": "web_search", "action_input": {"query": "simple pasta recipe"},
+         "observation": "Results:\n1. \"Classic Spaghetti Aglio e Olio\" - Boil pasta. Sauté garlic in olive oil. Toss with pasta, red pepper flakes, parsley. 15 mins total."},
+        {"thought": "Step 1 done — found a pasta recipe. Now step 2: save it to a file.",
+         "action": "file_write", "action_input": {"path": "C:\\Users\\treyd\\Desktop\\recipe.txt", "content": "Classic Spaghetti Aglio e Olio\n\nIngredients:\n- Spaghetti\n- 4 cloves garlic, sliced\n- 1/4 cup olive oil\n- Red pepper flakes\n- Fresh parsley\n\nDirections:\n1. Boil pasta until al dente\n2. Sauté sliced garlic in olive oil until golden\n3. Toss drained pasta with garlic oil\n4. Add red pepper flakes and parsley\n\nTotal time: 15 minutes"},
+         "observation": "File written: C:\\Users\\treyd\\Desktop\\recipe.txt (312 bytes)"},
+        {"thought": "Step 2 done — recipe saved to Desktop. Now step 3: open it in Notepad.",
+         "action": "system_control", "action_input": {"action": "start_program", "target": "notepad C:\\Users\\treyd\\Desktop\\recipe.txt"},
+         "observation": "Started: notepad C:\\Users\\treyd\\Desktop\\recipe.txt"},
+        {"final_thought": "All 3 steps complete. 1) Found recipe. 2) Saved to file. 3) Opened in Notepad.",
+         "answer": "Done! I found a pasta recipe (Spaghetti Aglio e Olio), saved it to your Desktop as 'recipe.txt', and opened it in Notepad."},
+    ]))
+
+    examples.append(_make_multi_step("Check what's on my screen, find the search bar, type 'hello', press Enter, then tell me what happened", [
+        {"thought": "This is a 5-step task: 1) look at screen, 2) find search bar, 3) type 'hello', 4) press Enter, 5) report results. Starting step 1.",
+         "action": "screen_interact", "action_input": {"action": "look"},
+         "observation": "Screen (1920x1080): Chrome browser open on Google.com. Search bar centered at (~960, 400). Google logo above."},
+        {"thought": "Step 1 done — I can see Chrome with Google. Step 2: the search bar is at (960, 400). I'll click it to focus it.",
+         "action": "screen_interact", "action_input": {"action": "click", "x": 960, "y": 400},
+         "observation": "Clicked at (960, 400)"},
+        {"thought": "Step 2 done — clicked the search bar. Step 3: type 'hello'.",
+         "action": "screen_interact", "action_input": {"action": "type", "text": "hello"},
+         "observation": "Typed: hello"},
+        {"thought": "Step 3 done — typed 'hello'. Step 4: press Enter to search.",
+         "action": "screen_interact", "action_input": {"action": "hotkey", "keys": "enter"},
+         "observation": "Pressed: enter"},
+        {"thought": "Step 4 done — pressed Enter. Step 5: look at the screen to see what happened.",
+         "action": "screen_interact", "action_input": {"action": "look"},
+         "observation": "Screen (1920x1080): Chrome showing Google search results for 'hello'. Results include dictionary definition, translations, and the movie 'Hello' (2017)."},
+        {"final_thought": "All 5 steps complete. I can report the results to the user.",
+         "answer": "Here's what happened: I looked at your screen (Chrome was on Google), clicked the search bar, typed 'hello', and pressed Enter. Google now shows search results for 'hello' including the dictionary definition and translations."},
+    ]))
+
+    # ---- Failure at step 3 → adapt plan ----
+    examples.append(_make_multi_step("Search for a cat video, open it in Chrome, and set volume to 80", [
+        {"thought": "This is a 3-step task: 1) search for a cat video, 2) open in Chrome, 3) set volume. Starting step 1.",
+         "action": "web_search", "action_input": {"query": "funny cat video YouTube"},
+         "observation": "Results:\n1. \"Funny Cats Compilation\" - https://www.youtube.com/watch?v=abc123"},
+        {"thought": "Step 1 done — found URL. Step 2: open it in Chrome.",
+         "action": "system_control", "action_input": {"action": "start_program", "target": "chrome https://www.youtube.com/watch?v=abc123"},
+         "observation": "Started: chrome https://www.youtube.com/watch?v=abc123"},
+        {"thought": "Step 2 done — video opened. Step 3: set volume to 80%.",
+         "action": "audio_control", "action_input": {"action": "set_volume", "value": 80},
+         "observation": "Error: Audio control service not available."},
+        {"thought": "Step 3 failed — audio_control didn't work. I'll adapt and try using shell to set volume via PowerShell.",
+         "action": "shell", "action_input": {"command": "Set-AudioDevice -PlaybackVolume 80"},
+         "observation": "Error: Set-AudioDevice is not recognized."},
+        {"final_thought": "Steps 1 and 2 succeeded but step 3 failed. I should be honest about this.",
+         "answer": "I found and opened a funny cat video in Chrome. However, I wasn't able to set the volume to 80% — the audio control tools aren't responding. You can adjust the volume manually using the speaker icon in your taskbar."},
+    ]))
+
+    # ---- Examples with PROGRESS SO FAR blocks (simulating compressed context) ----
+    examples.append(_make_multi_step("Search for Python tutorial, open the best result, and bookmark it", [
+        {"thought": "This is a 3-step task. Starting step 1: search for Python tutorial.",
+         "action": "web_search", "action_input": {"query": "best Python tutorial for beginners"},
+         "observation": "Results:\n1. \"Python Tutorial - W3Schools\" - https://www.w3schools.com/python/"},
+        {"thought": "PROGRESS SO FAR: Step 1 complete — found W3Schools Python tutorial. Moving to step 2: open the URL.",
+         "action": "system_control", "action_input": {"action": "start_program", "target": "chrome https://www.w3schools.com/python/"},
+         "observation": "Started: chrome https://www.w3schools.com/python/"},
+        {"thought": "PROGRESS SO FAR: Steps 1-2 complete. Found URL and opened it. Step 3: bookmark this page using Ctrl+D.",
+         "action": "screen_interact", "action_input": {"action": "hotkey", "keys": "ctrl+d"},
+         "observation": "Pressed: ctrl+d"},
+        {"final_thought": "All 3 steps complete. Searched → opened → bookmarked.",
+         "answer": "Done! I found the W3Schools Python tutorial, opened it in Chrome, and bookmarked it (Ctrl+D). You can find it in your bookmarks bar."},
+    ]))
+
+    # ---- More plan-tracking examples ----
+    examples.append(_make_multi_step("Copy the text from Notepad and paste it into a new file on Desktop", [
+        {"thought": "2-step task: 1) select all and copy from Notepad, 2) save to new file. I'll start by selecting all text in Notepad.",
+         "action": "screen_interact", "action_input": {"action": "hotkey", "keys": "ctrl+a"},
+         "observation": "Pressed: ctrl+a"},
+        {"thought": "Step 1a done — text selected. Now copy it.",
+         "action": "screen_interact", "action_input": {"action": "hotkey", "keys": "ctrl+c"},
+         "observation": "Pressed: ctrl+c"},
+        {"thought": "Step 1 done — text is in clipboard. Now step 2: read clipboard and write to new file.",
+         "action": "clipboard", "action_input": {"action": "read"},
+         "observation": "Clipboard content: This is my important note about the project deadline."},
+        {"thought": "Got the clipboard text. Now write it to a file on Desktop.",
+         "action": "file_write", "action_input": {"path": "C:\\Users\\treyd\\Desktop\\copied_text.txt", "content": "This is my important note about the project deadline."},
+         "observation": "File written: C:\\Users\\treyd\\Desktop\\copied_text.txt"},
+        {"final_thought": "All steps done: selected text, copied, read clipboard, saved to file.",
+         "answer": "Done! I selected all text in Notepad, copied it, and saved it to 'copied_text.txt' on your Desktop."},
+    ]))
+
+    examples.append(_make_multi_step("List open windows, focus Discord, then type a message 'hello everyone'", [
+        {"thought": "3-step task: 1) list windows, 2) focus Discord, 3) type message. Starting step 1.",
+         "action": "window_control", "action_input": {"action": "list"},
+         "observation": "Open windows (4):\n  [chrome] \"Google - Chrome\" (PID 1234)\n  [Discord] \"Discord\" (PID 5678)\n  [Code] \"main.py - VS Code\" (PID 9012)\n  [explorer] \"Documents\" (PID 3456)"},
+        {"thought": "Step 1 done — I can see Discord is open (PID 5678). Step 2: focus the Discord window.",
+         "action": "window_control", "action_input": {"action": "focus", "title": "Discord"},
+         "observation": "Focused window: Discord"},
+        {"thought": "Step 2 done — Discord is now focused. Step 3: type the message.",
+         "action": "screen_interact", "action_input": {"action": "type", "text": "hello everyone"},
+         "observation": "Typed: hello everyone"},
+        {"final_thought": "All 3 steps complete: listed windows → focused Discord → typed message.",
+         "answer": "Done! I listed the open windows, switched to Discord, and typed 'hello everyone'. Press Enter to send the message."},
+    ]))
+
+    examples.append(_make_multi_step("Search for the current Bitcoin price and tell me", [
+        {"thought": "Simple 2-step task: 1) search for Bitcoin price, 2) report. Starting step 1.",
+         "action": "web_search", "action_input": {"query": "Bitcoin price today USD"},
+         "observation": "Results:\n1. \"Bitcoin Price: $43,521.34 USD (+2.3% today)\""},
+        {"final_thought": "Step 1 done with result. I have all the information needed to answer.",
+         "answer": "Bitcoin is currently priced at $43,521.34 USD, up 2.3% today."},
+    ]))
+
+    examples.append(_make_multi_step("Open Chrome, go to github.com, and look at the screen", [
+        {"thought": "3-step task: 1) open Chrome with github.com, 2) wait for it to load, 3) look at screen. Step 1: launch Chrome with GitHub URL.",
+         "action": "system_control", "action_input": {"action": "start_program", "target": "chrome https://github.com"},
+         "observation": "Started: chrome https://github.com"},
+        {"thought": "Step 1 done — Chrome launched with GitHub. Step 2: wait a moment for the page to load.",
+         "action": "screen_interact", "action_input": {"action": "wait", "seconds": 2.0},
+         "observation": "Waited 2.0 seconds"},
+        {"thought": "Step 2 done — waited for page load. Step 3: look at the screen to describe what we see.",
+         "action": "screen_interact", "action_input": {"action": "look"},
+         "observation": "Screen (1920x1080): Chrome showing GitHub homepage. Navigation bar at top with 'Product', 'Solutions', 'Open Source', 'Pricing'. Center shows 'Let's build from here' hero text with sign-up form."},
+        {"final_thought": "All 3 steps complete. I can describe the screen to the user.",
+         "answer": "I opened GitHub in Chrome. The page shows the GitHub homepage with the 'Let's build from here' hero section, navigation links for Product, Solutions, Open Source, and Pricing, and a sign-up form."},
+    ]))
+
+    # ---- More examples with varying step counts ----
+    examples.append(_make_multi_step("Find out what time it is in Tokyo and London", [
+        {"thought": "The user wants time in two cities. I'll search for both. Step 1: search for current time.",
+         "action": "web_search", "action_input": {"query": "current time in Tokyo and London"},
+         "observation": "Results:\n1. \"Tokyo: 2:30 AM JST (Tuesday), London: 5:30 PM GMT (Monday)\""},
+        {"final_thought": "Step 1 done — I have both times. Can answer directly.",
+         "answer": "Current times:\n- Tokyo: 2:30 AM JST (Tuesday)\n- London: 5:30 PM GMT (Monday)"},
+    ]))
+
+    examples.append(_make_multi_step("Close Notepad and open VS Code", [
+        {"thought": "2-step task: 1) close Notepad, 2) open VS Code. Starting step 1.",
+         "action": "window_control", "action_input": {"action": "close", "title": "Notepad"},
+         "observation": "Closed window: Notepad"},
+        {"thought": "Step 1 done — Notepad closed. Step 2: open VS Code.",
+         "action": "system_control", "action_input": {"action": "start_program", "target": "code"},
+         "observation": "Started: C:\\Users\\treyd\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe"},
+        {"final_thought": "Both steps done: closed Notepad, opened VS Code.",
+         "answer": "Done! I closed Notepad and opened VS Code."},
+    ]))
+
+    examples.append(_make_multi_step("Mute the volume, open Discord, and type 'brb'", [
+        {"thought": "3-step task: 1) mute volume, 2) open Discord, 3) type message. Starting step 1.",
+         "action": "audio_control", "action_input": {"action": "mute"},
+         "observation": "Volume muted."},
+        {"thought": "Step 1 done — volume muted. Step 2: open Discord.",
+         "action": "system_control", "action_input": {"action": "start_program", "target": "discord"},
+         "observation": "Started: C:\\Users\\treyd\\AppData\\Local\\Discord\\Update.exe"},
+        {"thought": "Step 2 done — Discord opening. Step 3: I need to wait for Discord to load, then type. Let me wait.",
+         "action": "screen_interact", "action_input": {"action": "wait", "seconds": 3.0},
+         "observation": "Waited 3.0 seconds"},
+        {"thought": "Waited for Discord to load. Now I'll type 'brb'.",
+         "action": "screen_interact", "action_input": {"action": "type", "text": "brb"},
+         "observation": "Typed: brb"},
+        {"final_thought": "All steps complete: muted → opened Discord → typed 'brb'.",
+         "answer": "Done! I muted the volume, opened Discord, and typed 'brb'. Press Enter to send it."},
+    ]))
+
+    examples.append(_make_multi_step("Search for the best pizza places near me and open the first result", [
+        {"thought": "2-step task: 1) search for pizza places, 2) open first result. Starting step 1.",
+         "action": "web_search", "action_input": {"query": "best pizza places near me"},
+         "observation": "Results:\n1. \"Joe's Pizza - 4.8 stars\" - https://maps.google.com/place/joes-pizza\n2. \"Tony's Pizzeria - 4.6 stars\""},
+        {"thought": "Step 1 done — found results. First result is Joe's Pizza. Step 2: open it in Chrome.",
+         "action": "system_control", "action_input": {"action": "start_program", "target": "chrome https://maps.google.com/place/joes-pizza"},
+         "observation": "Started: chrome https://maps.google.com/place/joes-pizza"},
+        {"final_thought": "Both steps done: searched → opened top result.",
+         "answer": "I found Joe's Pizza (4.8 stars) as the top result and opened it in Chrome on Google Maps."},
+    ]))
+
+    # ---- Examples specifically showing PROGRESS SO FAR in context ----
+    examples.append(_make_multi_step("Look up how to take a screenshot on Windows, summarize it, and save to a file", [
+        {"thought": "3-step task: 1) search for screenshot instructions, 2) summarize, 3) save. Step 1.",
+         "action": "web_search", "action_input": {"query": "how to take screenshot Windows 11"},
+         "observation": "Results:\n1. \"4 Ways to Screenshot on Windows 11: Win+Shift+S (Snipping Tool), Print Screen, Win+Print Screen, Game Bar (Win+G)\""},
+        {"thought": "PROGRESS SO FAR: Step 1 done — found 4 methods. Step 2 is summarize (can do mentally). Step 3: save to file.",
+         "action": "file_write", "action_input": {"path": "C:\\Users\\treyd\\Desktop\\screenshot_tips.txt", "content": "How to Take Screenshots on Windows 11\n\n1. Win+Shift+S — Snipping Tool (select region)\n2. Print Screen — Full screen to clipboard\n3. Win+Print Screen — Save full screen to Pictures\\Screenshots\n4. Win+G — Game Bar screenshots and recording"},
+         "observation": "File written: C:\\Users\\treyd\\Desktop\\screenshot_tips.txt"},
+        {"final_thought": "PROGRESS: All 3 steps complete — searched, summarized, saved to file.",
+         "answer": "Here are 4 ways to take screenshots on Windows 11:\n1. Win+Shift+S — Snipping Tool\n2. Print Screen — full screen to clipboard\n3. Win+Print Screen — save to Pictures\n4. Win+G — Game Bar\n\nI also saved these tips to 'screenshot_tips.txt' on your Desktop."},
+    ]))
+
+    # More 2-step plan tracking
+    for user_msg, search_query, search_result, url, final_answer in [
+        ("Find a React tutorial and open it",
+         "React tutorial for beginners",
+         "1. \"React Tutorial - W3Schools\" - https://www.w3schools.com/react/",
+         "chrome https://www.w3schools.com/react/",
+         "I found and opened the W3Schools React tutorial in Chrome."),
+        ("Search for the latest Python version and tell me",
+         "latest Python version 2025",
+         "1. \"Python 3.13.1 is the latest stable release\"",
+         None,
+         "The latest stable Python version is 3.13.1."),
+        ("Look up Rust programming language docs and open them",
+         "Rust programming language official documentation",
+         "1. \"The Rust Programming Language\" - https://doc.rust-lang.org/book/",
+         "chrome https://doc.rust-lang.org/book/",
+         "I opened The Rust Programming Language book in Chrome."),
+        ("Find a free VPN and open the download page",
+         "best free VPN download",
+         "1. \"ProtonVPN Free\" - https://protonvpn.com/free-vpn",
+         "chrome https://protonvpn.com/free-vpn",
+         "I found ProtonVPN (free tier available) and opened the download page in Chrome."),
+    ]:
+        steps = [
+            {"thought": f"Step 1 of {'1' if url is None else '2'}: search for the information.",
+             "action": "web_search", "action_input": {"query": search_query},
+             "observation": f"Results:\n{search_result}"},
+        ]
+        if url:
+            steps.append({
+                "thought": f"Step 1 done. Step 2: open the URL in Chrome.",
+                "action": "system_control", "action_input": {"action": "start_program", "target": url},
+                "observation": f"Started: {url}",
+            })
+        steps.append({
+            "final_thought": "All steps complete." if url else "Step 1 done — I have the answer.",
+            "answer": final_answer,
+        })
+        examples.append(_make_multi_step(user_msg, steps))
+
+    # ---- Failure recovery with plan tracking ----
+    examples.append(_make_multi_step("Open Telegram and send a message", [
+        {"thought": "2-step task: 1) open Telegram, 2) type a message. Starting step 1.",
+         "action": "system_control", "action_input": {"action": "start_program", "target": "telegram"},
+         "observation": "Error: Failed to start 'telegram': The system cannot find the file specified."},
+        {"thought": "Step 1 failed — Telegram is not installed. I need to adapt the plan. I'll let the user know.",
+         "answer": "Telegram doesn't appear to be installed on your system. Would you like me to:\n1. Open Telegram Web in Chrome\n2. Help you install the Telegram desktop app\n3. Open Discord (which is installed) instead?"},
+    ]))
+
+    examples.append(_make_multi_step("Maximize the Chrome window and take a screenshot", [
+        {"thought": "2-step task: 1) maximize Chrome, 2) screenshot. Starting step 1.",
+         "action": "window_control", "action_input": {"action": "maximize", "title": "Chrome"},
+         "observation": "Error: No window found with title matching 'Chrome'."},
+        {"thought": "Step 1 failed — Chrome isn't open. I need to adapt: open Chrome first, then maximize, then screenshot.",
+         "action": "system_control", "action_input": {"action": "start_program", "target": "chrome"},
+         "observation": "Started: chrome"},
+        {"thought": "Adapted plan: Chrome is now open. Retry step 1: maximize.",
+         "action": "window_control", "action_input": {"action": "maximize", "title": "Chrome"},
+         "observation": "Maximized: Google Chrome"},
+        {"thought": "Step 1 done (after adaptation). Step 2: take screenshot.",
+         "action": "screen_capture", "action_input": {},
+         "observation": "Screenshot captured: C:\\Users\\treyd\\AppData\\Local\\Temp\\screenshot.png"},
+        {"final_thought": "Plan adapted and completed: opened Chrome → maximized → screenshot taken.",
+         "answer": "Chrome wasn't open so I launched it first, then maximized the window and took a screenshot."},
+    ]))
+
+    return examples
+
+
+# =====================================================================
+# Phase 3: LOOK-ACT-VERIFY Training Data
+# =====================================================================
+
+def _verify_cycle_examples() -> List[dict]:
+    """~20 examples teaching the model to interpret [Active window: ...] and [Verified: ...] tags."""
+    examples = []
+
+    # ---- click → [Active window: ...] ----
+    examples.append(_make_multi_step("Click the Discord icon in the taskbar", [
+        {"thought": "I need to find the Discord icon in the taskbar. Let me look at the screen.",
+         "action": "screen_interact", "action_input": {"action": "look"},
+         "observation": "Screen (1920x1080): Desktop with taskbar at bottom. Pinned apps: Chrome (~400, 1060), Discord (~460, 1060), VS Code (~520, 1060), Spotify (~580, 1060)."},
+        {"thought": "I see Discord at approximately (460, 1060) in the taskbar. I'll click it.",
+         "action": "screen_interact", "action_input": {"action": "click", "x": 460, "y": 1060},
+         "observation": "Clicked at (460, 1060). [Active window: Discord]"},
+        {"final_thought": "The active window is now Discord, confirming my click worked. Task complete.",
+         "answer": "I clicked the Discord icon in the taskbar. Discord is now the active window."},
+    ]))
+
+    examples.append(_make_multi_step("Click the Chrome icon to switch to it", [
+        {"thought": "I need to find Chrome in the taskbar or on screen.",
+         "action": "screen_interact", "action_input": {"action": "look"},
+         "observation": "Screen (1920x1080): VS Code is active. Taskbar at bottom with Chrome (~400, 1060)."},
+        {"thought": "I see Chrome at (400, 1060) in the taskbar. I'll click to switch to it.",
+         "action": "screen_interact", "action_input": {"action": "click", "x": 400, "y": 1060},
+         "observation": "Clicked at (400, 1060). [Active window: Google Chrome]"},
+        {"final_thought": "The active window changed to Google Chrome, confirming the switch worked.",
+         "answer": "I clicked Chrome in the taskbar. Chrome is now the active window."},
+    ]))
+
+    # ---- type → [Active window: ...] ----
+    examples.append(_make_multi_step("Type 'test message' in the chat", [
+        {"thought": "I need to see where the chat input is. Let me look at the screen.",
+         "action": "screen_interact", "action_input": {"action": "look"},
+         "observation": "Screen (1920x1080): Discord is open with a chat channel. Message input box at bottom (~960, 1000)."},
+        {"thought": "I see the message input at (960, 1000). I'll click it and type.",
+         "action": "screen_interact", "action_input": {"action": "click", "x": 960, "y": 1000},
+         "observation": "Clicked at (960, 1000). [Active window: Discord]"},
+        {"thought": "Active window is still Discord, good. Now I'll type the message.",
+         "action": "screen_interact", "action_input": {"action": "type", "text": "test message"},
+         "observation": "Typed: test message. [Active window: Discord]"},
+        {"final_thought": "Typed the message and the active window is still Discord, confirming I typed in the right place.",
+         "answer": "I typed 'test message' in the Discord chat. Press Enter to send it."},
+    ]))
+
+    # ---- scroll → [Active window: unchanged] ----
+    examples.append(_make_example(
+        "Scroll down in the browser",
+        "I'll scroll down. The browser should remain active.",
+        "screen_interact", {"action": "scroll", "clicks": -5},
+        "Scrolled down 5 clicks. [Active window: Google Chrome]",
+        "I scrolled down in Chrome.",
+    ))
+
+    examples.append(_make_example(
+        "Scroll up in VS Code",
+        "I'll scroll up to see earlier code.",
+        "screen_interact", {"action": "scroll", "clicks": 3},
+        "Scrolled up 3 clicks. [Active window: Visual Studio Code]",
+        "I scrolled up in VS Code.",
+    ))
+
+    # ---- window_control close → [Verified: window is closed] ----
+    examples.append(_make_example(
+        "Close the Notepad window",
+        "I'll use window_control to close Notepad.",
+        "window_control", {"action": "close", "title": "Notepad"},
+        "Closed window: Notepad. [Verified: 'Notepad' window is closed]",
+        "I closed the Notepad window. It has been verified as closed.",
+    ))
+
+    examples.append(_make_example(
+        "Close Chrome",
+        "I'll close the Chrome window.",
+        "window_control", {"action": "close", "title": "Chrome"},
+        "Closed window: Chrome. [Verified: 'Chrome' window is closed]",
+        "I closed the Chrome window. Verified it's no longer open.",
+    ))
+
+    # ---- window_control focus → [Active window: ...] ----
+    examples.append(_make_example(
+        "Focus the VS Code window",
+        "I'll bring VS Code to the foreground.",
+        "window_control", {"action": "focus", "title": "VS Code"},
+        "Focused window: Visual Studio Code. [Active window: Visual Studio Code]",
+        "VS Code is now the active window.",
+    ))
+
+    examples.append(_make_example(
+        "Switch to the Discord window",
+        "I'll focus Discord to bring it to the front.",
+        "window_control", {"action": "focus", "title": "Discord"},
+        "Focused window: Discord. [Active window: Discord]",
+        "Discord is now the active window.",
+    ))
+
+    # ---- window_control maximize/minimize → [Verified: state changed] ----
+    examples.append(_make_example(
+        "Maximize the Chrome window",
+        "I'll maximize Chrome to fill the screen.",
+        "window_control", {"action": "maximize", "title": "Chrome"},
+        "Maximized: Google Chrome. [Verified: 'Chrome' window state changed]",
+        "I maximized the Chrome window.",
+    ))
+
+    examples.append(_make_example(
+        "Minimize Discord",
+        "I'll minimize Discord to the taskbar.",
+        "window_control", {"action": "minimize", "title": "Discord"},
+        "Minimized: Discord. [Verified: 'Discord' window state changed]",
+        "I minimized Discord to the taskbar.",
+    ))
+
+    # ---- snap → [Verified: state changed] ----
+    examples.append(_make_example(
+        "Snap Chrome to the left half of the screen",
+        "I'll snap Chrome to the left using window_control.",
+        "window_control", {"action": "snap_left", "title": "Chrome"},
+        "Snapped Chrome to left. [Verified: 'Chrome' window state changed]",
+        "I snapped Chrome to the left half of the screen.",
+    ))
+
+    # ---- hotkey → [Active window: ...] ----
+    examples.append(_make_example(
+        "Press Alt+Tab to switch windows",
+        "Alt+Tab cycles through windows.",
+        "screen_interact", {"action": "hotkey", "keys": "alt+tab"},
+        "Pressed: alt+tab. [Active window: Discord]",
+        "I pressed Alt+Tab. The active window is now Discord.",
+    ))
+
+    # ---- Multi-step with verification references in THOUGHTs ----
+    examples.append(_make_multi_step("Click on the VS Code icon and open a new file", [
+        {"thought": "I need to find VS Code on screen. Let me look.",
+         "action": "screen_interact", "action_input": {"action": "look"},
+         "observation": "Screen (1920x1080): Desktop with taskbar. VS Code at (~520, 1060)."},
+        {"thought": "I see VS Code at (520, 1060). I'll click it.",
+         "action": "screen_interact", "action_input": {"action": "click", "x": 520, "y": 1060},
+         "observation": "Clicked at (520, 1060). [Active window: Visual Studio Code]"},
+        {"thought": "The verification shows active window is Visual Studio Code — my click worked. Now I'll use Ctrl+N to create a new file.",
+         "action": "screen_interact", "action_input": {"action": "hotkey", "keys": "ctrl+n"},
+         "observation": "Pressed: ctrl+n. [Active window: Visual Studio Code]"},
+        {"final_thought": "VS Code is still active after Ctrl+N, which means the new file was created in VS Code as expected.",
+         "answer": "I clicked VS Code in the taskbar and created a new file with Ctrl+N."},
+    ]))
+
+    examples.append(_make_multi_step("Close the File Explorer window and verify it's gone", [
+        {"thought": "I need to close File Explorer. I'll use window_control.",
+         "action": "window_control", "action_input": {"action": "close", "title": "File Explorer"},
+         "observation": "Closed window: File Explorer. [Verified: 'File Explorer' window is closed]"},
+        {"final_thought": "The verification confirms File Explorer is closed. No need for additional checking.",
+         "answer": "I closed File Explorer. The system verified that the window is no longer open."},
+    ]))
+
+    examples.append(_make_multi_step("Snap VS Code to the left and Chrome to the right", [
+        {"thought": "2-step task: 1) snap VS Code left, 2) snap Chrome right. Starting step 1.",
+         "action": "window_control", "action_input": {"action": "snap_left", "title": "VS Code"},
+         "observation": "Snapped VS Code to left. [Verified: 'VS Code' window state changed]"},
+        {"thought": "Step 1 verified — VS Code is snapped left. Step 2: snap Chrome right.",
+         "action": "window_control", "action_input": {"action": "snap_right", "title": "Chrome"},
+         "observation": "Snapped Chrome to right. [Verified: 'Chrome' window state changed]"},
+        {"final_thought": "Both windows verified: VS Code left, Chrome right. Side-by-side layout achieved.",
+         "answer": "I snapped VS Code to the left and Chrome to the right in a side-by-side layout."},
+    ]))
+
+    # ---- drag → [Active window: ...] ----
+    examples.append(_make_multi_step("Drag the file to the trash", [
+        {"thought": "I need to see the screen to find the file and Recycle Bin.",
+         "action": "screen_interact", "action_input": {"action": "look"},
+         "observation": "Screen (1920x1080): Desktop with 'old_notes.txt' at (80, 200) and Recycle Bin at (80, 980)."},
+        {"thought": "I see the file at (80, 200) and Recycle Bin at (80, 980). I'll drag between them.",
+         "action": "screen_interact", "action_input": {"action": "drag", "x": 80, "y": 200, "x2": 80, "y2": 980},
+         "observation": "Dragged from (80, 200) to (80, 980). [Active window: Desktop]"},
+        {"final_thought": "The drag completed and the active window is Desktop, which is expected. The file should be in the Recycle Bin now.",
+         "answer": "I dragged 'old_notes.txt' to the Recycle Bin."},
+    ]))
+
+    # ---- double_click → verification ----
+    examples.append(_make_multi_step("Double-click the Chrome shortcut on the desktop", [
+        {"thought": "I need to find the Chrome shortcut on the desktop.",
+         "action": "screen_interact", "action_input": {"action": "look"},
+         "observation": "Screen (1920x1080): Desktop with shortcuts: Chrome at (80, 200), Steam at (80, 320)."},
+        {"thought": "I see Chrome at (80, 200). I'll double-click to open it.",
+         "action": "screen_interact", "action_input": {"action": "double_click", "x": 80, "y": 200},
+         "observation": "Double-clicked at (80, 200). [Active window: Google Chrome]"},
+        {"final_thought": "The active window is now Google Chrome, confirming the double-click successfully launched Chrome.",
+         "answer": "I double-clicked the Chrome shortcut and Chrome is now open."},
+    ]))
+
+    return examples
+
+
+# =====================================================================
 # Public API
 # =====================================================================
 
 def generate_all() -> List[dict]:
-    """Generate all computer control training examples (~300 total).
+    """Generate all computer control training examples (~400 total).
 
     Returns a list of training example dicts in messages format.
     """
@@ -3625,10 +4567,14 @@ def generate_all() -> List[dict]:
     examples.extend(_tool_selection_examples())
     examples.extend(_clipboard_examples())
     examples.extend(_app_discovery_examples())
+    examples.extend(_app_aware_launch_examples())
+    examples.extend(_plan_tracking_examples())
+    examples.extend(_verify_cycle_examples())
 
     logger.info(
         "Generated %d computer control training examples "
-        "(screen:%d browser:%d window:%d multi-step:%d error:%d selection:%d clipboard:%d app:%d)",
+        "(screen:%d browser:%d window:%d multi-step:%d error:%d selection:%d "
+        "clipboard:%d app:%d app_aware:%d plan_track:%d verify:%d)",
         len(examples),
         len(_screen_interaction_examples()),
         len(_browser_automation_examples()),
@@ -3638,6 +4584,9 @@ def generate_all() -> List[dict]:
         len(_tool_selection_examples()),
         len(_clipboard_examples()),
         len(_app_discovery_examples()),
+        len(_app_aware_launch_examples()),
+        len(_plan_tracking_examples()),
+        len(_verify_cycle_examples()),
     )
     return examples
 

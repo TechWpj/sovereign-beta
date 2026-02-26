@@ -118,6 +118,7 @@ if FASTAPI_AVAILABLE:
         model: str
         choices: List[ChatCompletionChoice]
         usage: Usage
+        metadata: Optional[Dict[str, Any]] = None
 
     class MemoryAddRequest(BaseModel):
         text: str
@@ -518,14 +519,17 @@ class TitanAPIServer:
                     task_type = TaskClassifier.classify(last_user_msg)
                     if task_type == "tool_use":
                         use_agent = True
+                    elif task_type == "math":
+                        # Math → ReAct agent (has calculator tool) rather than
+                        # raw reasoning model which hallucinates numbers
+                        use_agent = True
                     elif task_type == "code" and fleet:
                         fleet_role = "coding"
-                    elif task_type == "math" and fleet:
-                        fleet_role = "reasoning"
                     elif task_type == "analysis" and fleet:
                         fleet_role = "reasoning"
 
                 loop = asyncio.get_event_loop()
+                agent_metadata = None
 
                 if fleet_role and fleet:
                     # Direct fleet role routing (e.g. sovereign-titan-coding)
@@ -591,6 +595,12 @@ class TitanAPIServer:
                             lambda: self.react_agent.run(last_user_msg, context=agent_context or None),
                         )
                     response_text = result["answer"]
+                    agent_metadata = {
+                        "tools_used": result.get("tools_used", []),
+                        "iterations": result.get("iterations", 0),
+                        "incomplete": result.get("incomplete", False),
+                        "route": "react_agent",
+                    }
                 else:
                     # Default: route through fleet (auto-classifies) or model_nexus
                     model_nexus = None
@@ -687,6 +697,7 @@ class TitanAPIServer:
                         completion_tokens=len(response_text) // 4,
                         total_tokens=(len(last_user_msg) + len(response_text)) // 4,
                     ),
+                    metadata=agent_metadata,
                 )
 
             except HTTPException:

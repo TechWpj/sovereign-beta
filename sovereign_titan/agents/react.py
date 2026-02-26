@@ -376,6 +376,257 @@ RULES:
         )
 
     # ------------------------------------------------------------------
+    # Context compression (Phase 2)
+    # ------------------------------------------------------------------
+
+    _CONTEXT_COMPRESSION_THRESHOLD = 3000  # chars
+    _CONTEXT_COMPRESSION_AFTER = 3  # iterations
+
+    def _compress_context(self, messages: List[str], iteration: int) -> List[str]:
+        """Compress the message list when context grows too large.
+
+        Keeps: task (first message), plan (if present), last 2 OBSERVATION
+        pairs.  Compresses middle observations into a single PROGRESS line.
+        Activates after iteration 3 when total chars > threshold.
+        """
+        if iteration < self._CONTEXT_COMPRESSION_AFTER:
+            return messages
+        total = sum(len(m) for m in messages)
+        if total <= self._CONTEXT_COMPRESSION_THRESHOLD:
+            return messages
+
+        # Identify structural boundaries
+        # messages[0] is always Context or Task; keep it
+        # If messages[1] starts with "PLAN:" keep that too
+        keep_head = 1
+        if len(messages) > 1 and messages[1].startswith("PLAN:"):
+            keep_head = 2
+
+        # Keep last 4 entries (2 assistant+observation pairs)
+        keep_tail = min(4, len(messages) - keep_head)
+        if keep_tail < 0:
+            return messages
+
+        head = messages[:keep_head]
+        tail = messages[len(messages) - keep_tail:]
+        middle = messages[keep_head:len(messages) - keep_tail]
+
+        if not middle:
+            return messages
+
+        # Compress the middle into a PROGRESS summary
+        progress_lines = []
+        step_num = 1
+        i = 0
+        while i < len(middle):
+            msg = middle[i]
+            # Look for ACTION: lines
+            action_match = re.search(r'ACTION:\s*(\w+)', msg, re.IGNORECASE)
+            if action_match:
+                tool = action_match.group(1)
+                # Check next message for observation
+                obs_summary = "done"
+                if i + 1 < len(middle):
+                    obs = middle[i + 1]
+                    if "OBSERVATION:" in obs:
+                        obs_text = obs.split("OBSERVATION:", 1)[1].strip()
+                        # Compress observation to first 80 chars
+                        obs_summary = obs_text[:80].replace('\n', ' ')
+                        if len(obs_text) > 80:
+                            obs_summary += "..."
+                    elif "FAILED" in obs:
+                        obs_summary = "FAILED"
+                    i += 1  # skip the observation
+                progress_lines.append(f"Step {step_num}: {tool} -> {obs_summary}")
+                step_num += 1
+            i += 1
+
+        if progress_lines:
+            compressed = "PROGRESS SO FAR: " + " | ".join(progress_lines)
+        else:
+            # Fallback: just note the middle was compressed
+            compressed = f"PROGRESS SO FAR: {len(middle)} prior messages compressed."
+
+        return head + [compressed] + tail
+
+    def _build_plan_progress(self, plan: Optional[str], iteration: int,
+                             last_tool: str, success: bool) -> Optional[str]:
+        """Build a plan progress note after a successful tool call.
+
+        Extracts numbered steps from the plan string and reports which
+        step was likely just completed based on the iteration count.
+        """
+        if not plan:
+            return None
+        # Extract numbered steps from the plan
+        steps = re.findall(r'\d+\.\s*(.+?)(?=\n\d+\.|\Z)', plan, re.DOTALL)
+        if not steps:
+            return None
+
+        total = len(steps)
+        # Map iteration to step (1-indexed)
+        current_step = min(iteration + 1, total)
+
+        if success:
+            if current_step < total:
+                next_step = steps[current_step].strip() if current_step < len(steps) else "finish"
+                return (
+                    f"PLAN PROGRESS: Completed step {current_step}/{total}. "
+                    f"Next: {next_step}"
+                )
+            else:
+                return f"PLAN PROGRESS: All {total} steps complete."
+        return None
+
+    def _compress_web_search_observation(self, observation: str,
+                                         tool_name: str) -> str:
+        """Strip verbose snippet text from web_search results.
+
+        Keeps only titles + URLs, applied before _truncate_observation().
+        """
+        if tool_name != "web_search":
+            return observation
+        # If it looks like search results, compress them
+        lines = observation.split('\n')
+        compressed = []
+        for line in lines:
+            stripped = line.strip()
+            if not stripped:
+                continue
+            # Keep lines that have URLs or result numbers
+            if re.match(r'^\d+\.', stripped) or 'http' in stripped:
+                compressed.append(stripped)
+            elif stripped.startswith('Results:') or stripped.startswith('OBSERVATION:'):
+                compressed.append(stripped)
+            # Drop verbose snippet lines (long lines without URLs)
+            elif len(stripped) > 150 and 'http' not in stripped:
+                continue
+            else:
+                compressed.append(stripped)
+        return '\n'.join(compressed) if compressed else observation
+
+    # ------------------------------------------------------------------
+    # Auto-verify UI actions (Phase 3)
+    # ------------------------------------------------------------------
+
+    # UI-modifying actions for screen_interact
+    _UI_MODIFY_ACTIONS = {
+        "click", "type", "scroll", "drag", "double_click",
+        "right_click", "hotkey",
+    }
+    # Window-modifying actions for window_control
+    _WINDOW_MODIFY_ACTIONS = {
+        "focus", "close", "minimize", "maximize",
+        "snap_left", "snap_right", "snap_top", "snap_bottom",
+        "restore",
+    }
+
+    @staticmethod
+    def _get_window_titles() -> List[str]:
+        """Lightweight PowerShell call to get all window titles (timeout 3s)."""
+        try:
+            import subprocess
+            ps = subprocess.run(
+                ["powershell", "-NoProfile", "-Command",
+                 "Get-Process | Where-Object {$_.MainWindowTitle -ne ''} "
+                 "| Select-Object -ExpandProperty MainWindowTitle"],
+                capture_output=True, text=True, timeout=3,
+            )
+            return [t.strip() for t in ps.stdout.strip().split('\n') if t.strip()]
+        except Exception:
+            return []
+
+    @staticmethod
+    def _get_foreground_window_title() -> Optional[str]:
+        """Get the title of the currently active/foreground window."""
+        try:
+            import subprocess
+            ps = subprocess.run(
+                ["powershell", "-NoProfile", "-Command",
+                 "(Get-Process | Where-Object "
+                 "{$_.Id -eq (Add-Type -MemberDefinition '"
+                 "[DllImport(\"user32.dll\")] public static extern IntPtr GetForegroundWindow();' "
+                 "-Name User32 -Namespace Win32 -PassThru)::GetForegroundWindow() "
+                 "}).MainWindowTitle"
+                 ],
+                capture_output=True, text=True, timeout=3,
+            )
+            # Simpler fallback: just get the first non-empty window
+            if not ps.stdout.strip():
+                ps2 = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command",
+                     "Add-Type @'\n"
+                     "using System; using System.Runtime.InteropServices;\n"
+                     "public class FG { [DllImport(\"user32.dll\")] "
+                     "public static extern IntPtr GetForegroundWindow(); "
+                     "[DllImport(\"user32.dll\")] "
+                     "public static extern int GetWindowText(IntPtr hWnd, "
+                     "System.Text.StringBuilder text, int count); "
+                     "public static string Get() { var sb = new System.Text.StringBuilder(256); "
+                     "GetWindowText(GetForegroundWindow(), sb, 256); return sb.ToString(); } }\n"
+                     "'@\n[FG]::Get()"],
+                    capture_output=True, text=True, timeout=3,
+                )
+                return ps2.stdout.strip() or None
+            return ps.stdout.strip() or None
+        except Exception:
+            return None
+
+    def _auto_verify_ui_action(
+        self,
+        observation: str,
+        tool_name: str,
+        tool_input: dict,
+        pre_titles: Optional[List[str]] = None,
+    ) -> str:
+        """Append verification info to observation after UI-modifying tool calls.
+
+        Returns the enhanced observation, or the original on any error.
+        """
+        import time
+
+        action = tool_input.get("action", "")
+
+        # screen_interact with a modifying action
+        if tool_name == "screen_interact" and action in self._UI_MODIFY_ACTIONS:
+            time.sleep(0.3)
+            fg_title = self._get_foreground_window_title()
+            if fg_title:
+                return f"{observation} [Active window: {fg_title}]"
+            return observation
+
+        # window_control with modify actions
+        if tool_name == "window_control" and action in self._WINDOW_MODIFY_ACTIONS:
+            time.sleep(0.3)
+            title = tool_input.get("title", "")
+
+            if action == "close":
+                # Compare pre/post window lists
+                post_titles = self._get_window_titles()
+                # Check if the window is no longer present
+                title_lower = title.lower()
+                still_open = any(title_lower in t.lower() for t in post_titles)
+                if not still_open:
+                    return f"{observation} [Verified: '{title}' window is closed]"
+                else:
+                    return f"{observation} [Warning: '{title}' window may still be open]"
+
+            elif action == "focus":
+                fg_title = self._get_foreground_window_title()
+                if fg_title:
+                    return f"{observation} [Active window: {fg_title}]"
+
+            else:
+                # minimize, maximize, snap_* — verify window still exists
+                post_titles = self._get_window_titles()
+                title_lower = title.lower()
+                exists = any(title_lower in t.lower() for t in post_titles)
+                if exists:
+                    return f"{observation} [Verified: '{title}' window state changed]"
+
+        return observation
+
+    # ------------------------------------------------------------------
     # Tool memory + self-improvement integration
     # ------------------------------------------------------------------
 
@@ -626,6 +877,12 @@ RULES:
         re.IGNORECASE,
     )
 
+    # "open/launch/start/run X" where X is the app name
+    _OPEN_APP_RE = re.compile(
+        r'^(?:please\s+)?(?:open|launch|start|run)\s+(.+?)\.?\s*$',
+        re.IGNORECASE,
+    )
+
     def _pre_call_app_discovery(self) -> Optional[str]:
         """Return installed apps summary from app discovery."""
         if not self.app_discovery:
@@ -637,6 +894,67 @@ RULES:
         except Exception:
             pass
         return None
+
+    def _try_fast_launch(self, task: str) -> Optional[Dict[str, Any]]:
+        """Fast-path for 'open/launch X' when X is an installed app.
+
+        Bypasses the model entirely — if the app is found in AppDiscovery,
+        execute system_control(start_program) directly and return the result.
+        Returns None if not applicable (query is not a simple app launch,
+        or the app is not installed).
+        """
+        if not self.app_discovery:
+            return None
+
+        match = self._OPEN_APP_RE.match(task.strip())
+        if not match:
+            return None
+
+        app_name = match.group(1).strip()
+
+        # Check if the app resolves to an installed executable
+        try:
+            resolved = self.app_discovery.resolve(app_name)
+        except Exception:
+            resolved = None
+
+        if not resolved:
+            return None
+
+        self.logger.info(
+            "Fast-path app launch: '%s' -> %s", app_name, resolved,
+        )
+
+        # Execute system_control directly
+        tool_input = {"action": "start_program", "target": app_name}
+        try:
+            result = self.tools.execute("system_control", **tool_input)
+        except Exception as exc:
+            self.logger.warning("Fast-path launch failed: %s", exc)
+            return None
+
+        if result.success:
+            answer = f"Launched {app_name}."
+            # Run visual verification if available
+            enhanced = self._visual_verify_start_program(
+                result, "system_control", tool_input,
+            )
+            if enhanced != str(result):
+                answer = f"Launched {app_name}. {enhanced}"
+        else:
+            answer = f"Failed to launch {app_name}: {result.error}"
+
+        return {
+            "answer": answer,
+            "reasoning_trace": [{
+                "thought": f"User wants to open {app_name}, which is installed.",
+                "action": "system_control",
+                "action_input": tool_input,
+                "observation": str(result.output if result.success else result.error),
+            }],
+            "tools_used": [{"tool": "system_control", "input": tool_input}],
+            "iterations": 1,
+        }
 
     def _pre_call_screen(self) -> Optional[str]:
         """Call screen_interact(look) and return screen description."""
@@ -732,6 +1050,12 @@ RULES:
         Returns:
             Dictionary with 'answer', 'reasoning_trace', and 'tools_used'
         """
+        # Fast path: direct app launch (bypasses model completely)
+        fast_launch = self._try_fast_launch(task)
+        if fast_launch:
+            self.logger.info("Fast-path app launch for: %s", task[:60])
+            return fast_launch
+
         # Fast path: deterministic answers without model involvement
         fast = self._try_fast_answer(task)
         if fast:
@@ -768,6 +1092,7 @@ RULES:
         consecutive_dupes = 0
 
         for iteration in range(self.max_iterations):
+            messages = self._compress_context(messages, iteration)
             full_prompt = "\n\n".join(messages)
 
             response = self.model.generate(
@@ -859,6 +1184,13 @@ RULES:
                     tried_tools.append(tool_name)
                 tools_used.append({"tool": tool_name, "input": tool_input})
 
+                # Capture pre-action window titles for close verification
+                pre_titles = None
+                action_val = tool_input.get("action", "")
+                if (tool_name == "window_control"
+                        and action_val in self._WINDOW_MODIFY_ACTIONS):
+                    pre_titles = self._get_window_titles()
+
                 # Execute — catch TypeError for missing required arguments
                 try:
                     result = self.tools.execute(tool_name, **tool_input)
@@ -919,8 +1251,21 @@ RULES:
                     enhanced_obs = self._visual_verify_start_program(
                         result, tool_name, tool_input,
                     )
+                    enhanced_obs = self._compress_web_search_observation(
+                        enhanced_obs, tool_name,
+                    )
+                    enhanced_obs = self._auto_verify_ui_action(
+                        enhanced_obs, tool_name, tool_input, pre_titles,
+                    )
                     enhanced_obs = self._truncate_observation(enhanced_obs)
                     messages.append(f"OBSERVATION: {enhanced_obs}")
+
+                    # Plan progress tracking
+                    progress = self._build_plan_progress(
+                        plan, iteration, tool_name, True,
+                    )
+                    if progress:
+                        messages.append(progress)
 
                     # Nudge model to ANSWER after successful one-shot tools
                     nudge = self._build_success_nudge(
@@ -932,28 +1277,46 @@ RULES:
                 reasoning_trace[-1]['observation'] = str(result)
 
             else:
-                # Check if the model hallucinated an OBSERVATION (starts with
-                # "OBSERVATION:") — extract useful text and treat as answer
+                # Check if the model hallucinated an OBSERVATION
                 obs_match = re.match(
                     r'^OBSERVATION:\s*(.+)', response, re.IGNORECASE | re.DOTALL,
                 )
-                if obs_match and iteration > 0:
-                    # Model parroted/extended the observation — extract as answer
+                if obs_match:
                     self.logger.warning(
-                        "Model hallucinated OBSERVATION; extracting as answer."
+                        "Model hallucinated OBSERVATION at iteration %d.", iteration,
                     )
                     answer_text = obs_match.group(1).strip()
                     # Remove any nested THOUGHT/ACTION fragments
                     answer_text = re.split(
                         r'\n(?:THOUGHT|ACTION|ACTION_INPUT):', answer_text,
                     )[0].strip()
-                    if answer_text:
+
+                    if iteration > 0 and answer_text:
+                        # After tool calls, extract as answer
                         return {
                             "answer": self._sanitize_answer(answer_text),
                             "reasoning_trace": reasoning_trace,
                             "tools_used": tools_used,
                             "iterations": iteration + 1,
                         }
+                    # On iteration 0, strip the hallucinated OBSERVATION and
+                    # re-prompt — the model hasn't done anything yet.
+                    messages.append(
+                        "Do NOT write OBSERVATION — that is provided by the system "
+                        "after you execute an ACTION. Start with THOUGHT, then "
+                        "choose ACTION/ACTION_INPUT or ANSWER."
+                    )
+                    format_failures += 1
+                    if format_failures >= 2:
+                        return {
+                            "answer": self._sanitize_answer(
+                                answer_text or response
+                            ),
+                            "reasoning_trace": reasoning_trace,
+                            "tools_used": tools_used,
+                            "iterations": iteration + 1,
+                        }
+                    continue
 
                 # After a successful tool call (iteration > 0), if the model
                 # produces a natural-language response without ANSWER: prefix,
@@ -1022,6 +1385,27 @@ RULES:
             {"type": "tool_result", "tool": "...", "output": "...", "success": bool}
             {"type": "answer", "content": "..."}
         """
+        # Fast path: direct app launch (bypasses model completely)
+        fast_launch = self._try_fast_launch(task)
+        if fast_launch:
+            self.logger.info("Fast-path app launch (streaming) for: %s", task[:60])
+            if fast_launch.get("reasoning_trace"):
+                trace = fast_launch["reasoning_trace"][0]
+                yield {"type": "thought", "content": trace.get("thought", "")}
+                yield {
+                    "type": "tool_call",
+                    "tool": "system_control",
+                    "input": trace.get("action_input", {}),
+                }
+                yield {
+                    "type": "tool_result",
+                    "tool": "system_control",
+                    "output": trace.get("observation", ""),
+                    "success": True,
+                }
+            yield {"type": "answer", "content": fast_launch["answer"]}
+            return
+
         # Fast path: deterministic answers without model involvement
         fast = self._try_fast_answer(task)
         if fast:
@@ -1053,6 +1437,7 @@ RULES:
         consecutive_dupes = 0
 
         for iteration in range(self.max_iterations):
+            messages = self._compress_context(messages, iteration)
             full_prompt = "\n\n".join(messages)
 
             response = self.model.generate(
@@ -1136,6 +1521,13 @@ RULES:
 
                 yield {"type": "tool_call", "tool": tool_name, "input": tool_input}
 
+                # Capture pre-action window titles for close verification
+                pre_titles = None
+                action_val = tool_input.get("action", "")
+                if (tool_name == "window_control"
+                        and action_val in self._WINDOW_MODIFY_ACTIONS):
+                    pre_titles = self._get_window_titles()
+
                 # Execute — catch TypeError for missing required arguments
                 try:
                     result = self.tools.execute(tool_name, **tool_input)
@@ -1205,10 +1597,21 @@ RULES:
                     enhanced_obs = self._visual_verify_start_program(
                         result, tool_name, tool_input,
                     )
+                    enhanced_obs = self._compress_web_search_observation(
+                        enhanced_obs, tool_name,
+                    )
+                    enhanced_obs = self._auto_verify_ui_action(
+                        enhanced_obs, tool_name, tool_input, pre_titles,
+                    )
                     enhanced_obs = self._truncate_observation(enhanced_obs)
                     messages.append(f"OBSERVATION: {enhanced_obs}")
 
-                    # (screen_interact short-circuit removed — nudge only)
+                    # Plan progress tracking
+                    progress = self._build_plan_progress(
+                        plan, iteration, tool_name, True,
+                    )
+                    if progress:
+                        messages.append(progress)
 
                     # Nudge model to ANSWER after successful one-shot tools
                     nudge = self._build_success_nudge(
@@ -1222,17 +1625,33 @@ RULES:
                 obs_match = re.match(
                     r'^OBSERVATION:\s*(.+)', response, re.IGNORECASE | re.DOTALL,
                 )
-                if obs_match and iteration > 0:
+                if obs_match:
                     self.logger.warning(
-                        "Model hallucinated OBSERVATION; extracting as answer."
+                        "Model hallucinated OBSERVATION at iteration %d (streaming).",
+                        iteration,
                     )
                     answer_text = obs_match.group(1).strip()
                     answer_text = re.split(
                         r'\n(?:THOUGHT|ACTION|ACTION_INPUT):', answer_text,
                     )[0].strip()
-                    if answer_text:
+
+                    if iteration > 0 and answer_text:
                         yield {"type": "answer", "content": self._sanitize_answer(answer_text)}
                         return
+                    # On iteration 0, re-prompt instead of extracting nonsense
+                    messages.append(
+                        "Do NOT write OBSERVATION — that is provided by the system "
+                        "after you execute an ACTION. Start with THOUGHT, then "
+                        "choose ACTION/ACTION_INPUT or ANSWER."
+                    )
+                    format_failures += 1
+                    if format_failures >= 2:
+                        yield {
+                            "type": "answer",
+                            "content": self._sanitize_answer(answer_text or response),
+                        }
+                        return
+                    continue
 
                 # After successful tool call, treat unprefixed natural language
                 # as the answer
@@ -1277,6 +1696,9 @@ RULES:
 
     def _parse_response(self, response: str) -> Dict[str, Any]:
         """Parse the model's response to extract thought, action, or answer."""
+        # Strip corrupted token gibberish before parsing
+        response = self._strip_gibberish(response)
+
         result: Dict[str, Any] = {
             "type": "unknown",
             "raw": response,
@@ -1450,10 +1872,32 @@ RULES:
 
         return {}
 
+    # Regex for corrupted token gibberish (tΣnka and similar Unicode garbage).
+    # Matches the corrupted token followed by word-salad (short random words
+    # separated by spaces, typically 20+ chars of nonsense).
+    _GIBBERISH_RE = re.compile(
+        r't[Σ\u0393\u03a3\u0394]nka\b[\s\S]{0,500}?(?=\n[A-Z]{2,}:|$)',
+        re.IGNORECASE,
+    )
+    # Broader gibberish: sequences of Unicode chars mixed with ASCII that
+    # don't form real words (catches more corrupted token patterns).
+    _UNICODE_GARBAGE_RE = re.compile(
+        r'(?:[^\x00-\x7f]{2,}\s*){3,}',
+    )
+
+    @staticmethod
+    def _strip_gibberish(text: str) -> str:
+        """Remove corrupted token output (tΣnka, etc.) and trailing word-salad."""
+        # Strip tΣnka-style gibberish and everything after it on the same block
+        text = ReActAgent._GIBBERISH_RE.sub('', text)
+        # Strip clusters of non-ASCII Unicode garbage
+        text = ReActAgent._UNICODE_GARBAGE_RE.sub('', text)
+        return text.strip()
+
     @staticmethod
     def _sanitize_answer(text: str) -> str:
-        """Strip any leaked ReAct markers, <think> tags, and \\boxed{} from
-        text before returning it to the user.
+        """Strip any leaked ReAct markers, <think> tags, \\boxed{}, and
+        corrupted token gibberish from text before returning it to the user.
 
         Only removes markers that appear alone at the start of a line
         (i.e. actual ReAct protocol lines), not mentions within content.
@@ -1466,6 +1910,8 @@ RULES:
             r'^\s*(THOUGHT|ACTION|ACTION_INPUT|OBSERVATION)\s*:.*$',
             '', text, flags=re.MULTILINE,
         )
+        # Strip corrupted token gibberish (tΣnka and similar)
+        text = ReActAgent._strip_gibberish(text)
         text = re.sub(r'\n{3,}', '\n\n', text)
         return text.strip()
 

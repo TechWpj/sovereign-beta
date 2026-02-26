@@ -2,12 +2,12 @@
   "open_program": [
     {
       "tool": "system_control",
-      "params_summary": "action=start_program; params={\"arguments\": \"https://www.youtube.com/w; target=chrome https://www.youtube.com",
+      "params_summary": "action=start_program; target=chrome https://youtu.be/Hn4sfC2PbhI",
       "success": true,
-      "fail_count": 47,
-      "success_count": 21,
-      "last_error": "Failed to start 'chrome https://www.youtube.com': Start-Process : This command cannot be run due to the error: The system cannot find the file specified.\nAt line:1 char:1\n+ Start-Process -FilePath \"ch",
-      "last_used": 1772020441.4574406
+      "fail_count": 57,
+      "success_count": 60,
+      "last_error": "Unknown action: start-program. Available: kill_process, start_program, start_service, stop_service, restart_service, set_resolution, connect_wifi, disconnect_wifi, enable_adapter, disable_adapter, con",
+      "last_used": 1772092557.6702695
     },
     {
       "tool": "shell",
@@ -20,21 +20,75 @@
     },
     {
       "tool": "web_fetch",
-      "params_summary": "extract_text=False; url=https://www.youtube.com/watch?v=ienbT8nc",
+      "params_summary": "extract_text=False; url=https://www.xbox.com/en-US/apps/xbox-app",
       "success": true,
-      "fail_count": 1,
-      "success_count": 8,
-      "last_error": "WebFetchTool.execute() missing 1 required positional argument: 'url'",
-      "last_used": 1772020429.359728
+      "fail_count": 2,
+      "success_count": 11,
+      "last_error": "Fetch failed: Client error '404 Not Found' for url 'https://www.microsoft.com/en-us/store/search?q=xbox+app'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/404",
+      "last_used": 1772025075.5641878
     },
     {
       "tool": "web_search",
-      "params_summary": "max_results=10; query=Sub Urban Cradles YouTube video",
+      "params_summary": "query=cradles sub urban youtube; timeout=150",
       "success": true,
       "fail_count": 0,
-      "success_count": 12,
+      "success_count": 31,
       "last_error": "",
-      "last_used": 1772020448.3811753
+      "last_used": 1772092556.5930638
+    },
+    {
+      "tool": "code_execute",
+      "params_summary": "code=from bs4 import BeautifulSoup; import re",
+      "success": false,
+      "fail_count": 1,
+      "success_count": 0,
+      "last_error": "Import of 'requests' not allowed",
+      "last_used": 1772024998.4326174
+    },
+    {
+      "tool": "system_map",
+      "params_summary": "query_type=summary",
+      "success": true,
+      "fail_count": 0,
+      "success_count": 2,
+      "last_error": "",
+      "last_used": 1772036616.1453536
+    },
+    {
+      "tool": "screen_interact",
+      "params_summary": "action=\"action\": \"type\",",
+      "success": true,
+      "fail_count": 2,
+      "success_count": 7,
+      "last_error": "Unknown action '\"action\": \"type\",'. Use: click, double_click, drag, find_text, hotkey, look, right_click, scroll, type, wait",
+      "last_used": 1772080554.8938344
+    },
+    {
+      "tool": "clipboard",
+      "params_summary": "action=copy",
+      "success": true,
+      "fail_count": 0,
+      "success_count": 2,
+      "last_error": "",
+      "last_used": 1772077959.2388964
+    },
+    {
+      "tool": "browser_interact",
+      "params_summary": "action=goto; url=https://www.youtube.com/watch?v=JG3eL74j",
+      "success": false,
+      "fail_count": 2,
+      "success_count": 0,
+      "last_error": "Browser automation not available (playwright not installed). Install with: pip install playwright && python -m playwright install",
+      "last_used": 1772090803.6876276
+    },
+    {
+      "tool": "window_control",
+      "params_summary": "action=focus; title=Discord",
+      "success": true,
+      "fail_count": 0,
+      "success_count": 1,
+      "last_error": "",
+      "last_used": 1772091048.396571
     }
   ],
   "kill_process": [
@@ -60,12 +114,12 @@
   "web_search": [
     {
       "tool": "web_search",
-      "params_summary": "max_results=5; query=RSI Launcher 2.12.1 Cloud ImperiGames RS",
+      "params_summary": "max_results=3; query=lofi music",
       "success": true,
       "fail_count": 0,
-      "success_count": 21,
+      "success_count": 37,
       "last_error": "",
-      "last_used": 1772014618.080437
+      "last_used": 1772093075.9866333
     },
     {
       "tool": "memory_search",
@@ -111,17 +165,35 @@
       "success_count": 1,
       "last_error": "",
       "last_used": 1772014317.5237632
+    },
+    {
+      "tool": "web_fetch",
+      "params_summary": "max_results=3; query=AMD GPUs latest",
+      "success": true,
+      "fail_count": 1,
+      "success_count": 1,
+      "last_error": "Only HTTP/HTTPS URLs are allowed. Got: AMD GPUs latest",
+      "last_used": 1772092304.444752
+    },
+    {
+      "tool": "system_control",
+      "params_summary": "action=web_fetch",
+      "success": true,
+      "fail_count": 2,
+      "success_count": 2,
+      "last_error": "Unknown action: web_fetch. Available: kill_process, start_program, start_service, stop_service, restart_service, set_resolution, connect_wifi, disconnect_wifi, enable_adapter, disable_adapter, connect",
+      "last_used": 1772092079.6483366
     }
   ],
   "open_url": [
     {
       "tool": "system_control",
-      "params_summary": "action=start_program; target=chrome <URL>",
+      "params_summary": "action=start_program; target=chrome https://www.youtube.com",
       "success": true,
       "fail_count": 0,
-      "success_count": 10,
+      "success_count": 13,
       "last_error": "",
-      "last_used": 1771804201.530485
+      "last_used": 1772092645.7188275
     },
     {
       "tool": "web_fetch",
@@ -140,6 +212,15 @@
       "success_count": 0,
       "last_error": "use system_control(start_program, 'chrome <URL>') to open URLs",
       "last_used": 1771804201.530485
+    },
+    {
+      "tool": "browser_interact",
+      "params_summary": "action=fill; selector=#search-input",
+      "success": false,
+      "fail_count": 2,
+      "success_count": 0,
+      "last_error": "No value provided for fill action",
+      "last_used": 1772092644.6740587
     }
   ],
   "play_media": [
@@ -183,12 +264,12 @@
   "calculate": [
     {
       "tool": "calculator",
-      "params_summary": "expression=<math expression>",
+      "params_summary": "expression=1547 * 83 + 291",
       "success": true,
       "fail_count": 0,
-      "success_count": 15,
+      "success_count": 17,
       "last_error": "",
-      "last_used": 1771804201.530485
+      "last_used": 1772093056.079045
     },
     {
       "tool": "code_execute",
@@ -310,21 +391,57 @@
   "system_info": [
     {
       "tool": "system_map",
-      "params_summary": "query_type=summary",
+      "params_summary": "",
       "success": true,
       "fail_count": 0,
-      "success_count": 10,
+      "success_count": 11,
       "last_error": "",
-      "last_used": 1771804201.530485
+      "last_used": 1772058820.0638657
     },
     {
       "tool": "shell",
-      "params_summary": "command=systeminfo",
+      "params_summary": "command=system_control --query \"summary\"",
       "success": false,
-      "fail_count": 2,
+      "fail_count": 3,
       "success_count": 0,
-      "last_error": "use system_map tool for hardware and system information queries",
-      "last_used": 1771804201.530485
+      "last_error": "system_control : The term 'system_control' is not recognized as the name of a cmdlet, function, script file, or \noperable program. Check the spelling of the name, or if a path was included, verify tha",
+      "last_used": 1772079622.7017884
+    },
+    {
+      "tool": "memory_search",
+      "params_summary": "query_type=summary",
+      "success": true,
+      "fail_count": 0,
+      "success_count": 1,
+      "last_error": "",
+      "last_used": 1772069159.434511
+    },
+    {
+      "tool": "system_control",
+      "params_summary": "action=start_program; target=taskmgr | Select-String \\",
+      "success": true,
+      "fail_count": 2,
+      "success_count": 1,
+      "last_error": "Unknown action: system_map. Available: kill_process, start_program, start_service, stop_service, restart_service, set_resolution, connect_wifi, disconnect_wifi, enable_adapter, disable_adapter, connec",
+      "last_used": 1772079618.3029773
+    },
+    {
+      "tool": "web_search",
+      "params_summary": "max_results=2; query=top processes by RAM usage",
+      "success": true,
+      "fail_count": 0,
+      "success_count": 1,
+      "last_error": "",
+      "last_used": 1772079615.9540892
+    },
+    {
+      "tool": "screen_interact",
+      "params_summary": "action=look; region=full; timeout=30",
+      "success": true,
+      "fail_count": 0,
+      "success_count": 1,
+      "last_error": "",
+      "last_used": 1772079904.0271943
     }
   ],
   "run_code": [
@@ -370,12 +487,12 @@
   "audio_control": [
     {
       "tool": "audio_control",
-      "params_summary": "action=<action>; value=<value>",
+      "params_summary": "action=set_volume; value=60",
       "success": true,
-      "fail_count": 0,
-      "success_count": 10,
-      "last_error": "",
-      "last_used": 1771804201.530485
+      "fail_count": 1,
+      "success_count": 15,
+      "last_error": "Audio control error: [WinError -2147221008] CoInitialize has not been called",
+      "last_used": 1772080807.7397006
     },
     {
       "tool": "shell",
@@ -519,39 +636,39 @@
     },
     {
       "tool": "system_control",
-      "params_summary": "action=list; target=C:\\Program Files\\Roberts Space Industrie",
+      "params_summary": "action=start_service; target=rsi_launcher",
       "success": true,
-      "fail_count": 19,
-      "success_count": 5,
-      "last_error": "Unknown action: list. Available: kill_process, start_program, start_service, stop_service, restart_service, set_resolution, connect_wifi, disconnect_wifi, enable_adapter, disable_adapter, connect_blue",
-      "last_used": 1772020834.455577
+      "fail_count": 36,
+      "success_count": 19,
+      "last_error": "Failed to start service 'rsi_launcher': Start-Service : Cannot find any service with service name 'rsi_launcher'.\nAt line:1 char:1\n+ Start-Service -Name \"rsi_launcher\" -ErrorAction Stop\n+ ~~~~~~~~~~~~",
+      "last_used": 1772090944.8457174
     },
     {
       "tool": "web_search",
-      "params_summary": "n_results=5; query=Star Citizen launcher path and name",
+      "params_summary": "query=RSI Launcher; timeout=15",
       "success": true,
       "fail_count": 1,
-      "success_count": 29,
+      "success_count": 60,
       "last_error": "WebSearchTool.execute() missing 1 required positional argument: 'query'",
-      "last_used": 1772020850.8172934
+      "last_used": 1772092491.3048594
     },
     {
       "tool": "system_map",
-      "params_summary": "query_type=storage; target=C:\\Program Files\\Roberts Space Industrie",
+      "params_summary": "query_type=summary",
       "success": true,
       "fail_count": 3,
-      "success_count": 12,
+      "success_count": 27,
       "last_error": "Unknown query_type: environment. Use: all, summary, displays, monitors, audio, cameras, usb, bluetooth, printers, network, processes, services, startup, motherboard, bios, storage, disks, firewall, an",
-      "last_used": 1772020855.4903705
+      "last_used": 1772080114.3898103
     },
     {
       "tool": "memory_search",
-      "params_summary": "n_results=3; query=Star Citizen launcher path",
+      "params_summary": "collection=['windows']; query=open program lists",
       "success": true,
-      "fail_count": 0,
-      "success_count": 17,
-      "last_error": "",
-      "last_used": 1772020830.099612
+      "fail_count": 3,
+      "success_count": 59,
+      "last_error": "Memory search error: unhashable type: 'list'",
+      "last_used": 1772077985.6452413
     },
     {
       "tool": "ANSWER",
@@ -564,12 +681,93 @@
     },
     {
       "tool": "web_fetch",
-      "params_summary": "extract_text=True; url=https://robertsspaceindustries.com/en/co",
+      "params_summary": "url=https://videos.showlikes.com/sub-urban-c",
+      "success": true,
+      "fail_count": 5,
+      "success_count": 6,
+      "last_error": "Fetch failed: Client error '404 Not Found' for url 'https://www.timeanddate.com/current-time/time-zone.html'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/404",
+      "last_used": 1772090854.4980516
+    },
+    {
+      "tool": "audio_control",
+      "params_summary": "action=speak; text=Would you like to proceed with analyzing",
+      "success": false,
+      "fail_count": 1,
+      "success_count": 0,
+      "last_error": "No text provided to speak",
+      "last_used": 1772024250.4242935
+    },
+    {
+      "tool": "software_control",
+      "params_summary": "action=install; package=llama-cpp-python",
+      "success": false,
+      "fail_count": 2,
+      "success_count": 0,
+      "last_error": "Install failed: - \n                                                                                                                        \nNo package found matching input criteria. ",
+      "last_used": 1772024913.984584
+    },
+    {
+      "tool": "screen_capture",
+      "params_summary": "region=full",
       "success": true,
       "fail_count": 0,
-      "success_count": 2,
+      "success_count": 7,
       "last_error": "",
-      "last_used": 1772020492.9081445
+      "last_used": 1772058892.612711
+    },
+    {
+      "tool": "screen_interact",
+      "params_summary": "action=look",
+      "success": true,
+      "fail_count": 2,
+      "success_count": 23,
+      "last_error": "PyAutoGUI fail-safe triggered from mouse moving to a corner of the screen. To disable this fail-safe, set pyautogui.FAILSAFE to False. DISABLING FAIL-SAFE IS NOT RECOMMENDED.",
+      "last_used": 1772080117.7815492
+    },
+    {
+      "tool": "code_execute",
+      "params_summary": "code=def reverse_string(s):\n    return s[::-1",
+      "success": true,
+      "fail_count": 5,
+      "success_count": 2,
+      "last_error": "Code blocked: ['Blocked import: youtube_dl', 'Blocked call: youtube_dl.download()']",
+      "last_used": 1772058948.1213527
+    },
+    {
+      "tool": "window_control",
+      "params_summary": "action=list",
+      "success": true,
+      "fail_count": 0,
+      "success_count": 15,
+      "last_error": "",
+      "last_used": 1772080791.8223505
+    },
+    {
+      "tool": "calculator",
+      "params_summary": "expression=800 / (60 + 80) * 60",
+      "success": true,
+      "fail_count": 0,
+      "success_count": 1,
+      "last_error": "",
+      "last_used": 1772056684.4919374
+    },
+    {
+      "tool": "screen_control",
+      "params_summary": "action=capture",
+      "success": false,
+      "fail_count": 1,
+      "success_count": 0,
+      "last_error": "Unknown tool: screen_control",
+      "last_used": 1772059054.9151256
+    },
+    {
+      "tool": "clock",
+      "params_summary": "command=$date = Get-Date; Write-Output \"Current ",
+      "success": true,
+      "fail_count": 0,
+      "success_count": 9,
+      "last_error": "",
+      "last_used": 1772079878.2221425
     }
   ]
 }
