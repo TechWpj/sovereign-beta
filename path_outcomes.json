@@ -1,23 +1,23 @@
 {
   "play_media_on_youtube": {
     "path_name": "play_media_on_youtube",
-    "success_count": 4,
+    "success_count": 12,
     "fail_count": 0,
-    "last_used": 1772106395.4008718,
+    "last_used": 1772107312.0304575,
     "last_error": ""
   },
   "open_website": {
     "path_name": "open_website",
-    "success_count": 6,
+    "success_count": 14,
     "fail_count": 0,
-    "last_used": 1772106403.7991207,
+    "last_used": 1772107345.0398939,
     "last_error": ""
   },
   "volume_control": {
     "path_name": "volume_control",
-    "success_count": 4,
+    "success_count": 12,
     "fail_count": 0,
-    "last_used": 1772106423.590911,
+    "last_used": 1772107525.913529,
     "last_error": ""
   },
   "take_screenshot": {
@@ -29,44 +29,44 @@
   },
   "list_windows": {
     "path_name": "list_windows",
-    "success_count": 10,
+    "success_count": 14,
     "fail_count": 0,
-    "last_used": 1772106469.6977623,
+    "last_used": 1772107552.7612336,
     "last_error": ""
   },
   "kill_process": {
     "path_name": "kill_process",
-    "success_count": 1,
-    "fail_count": 2,
-    "last_used": 1772106411.754561,
-    "last_error": "Step 1 (system_control) failed: FATAL_ERROR: Process 'notepad' not found running."
+    "success_count": 11,
+    "fail_count": 4,
+    "last_used": 1772107467.1450984,
+    "last_error": "Step 1 (system_control) failed: Failed to kill 'calc': Stop-Process : Cannot find a process with the name \"calc\". Verify the process name and call the cmdlet again.\nAt line:1 char:1\n+ Stop-Process -Na"
   },
   "system_info": {
     "path_name": "system_info",
-    "success_count": 4,
+    "success_count": 10,
     "fail_count": 2,
-    "last_used": 1772106421.4562032,
+    "last_used": 1772107491.250984,
     "last_error": "Step 1 (system_map) failed: Unknown query_type: gpu. Use: all, summary, displays, monitors, audio, cameras, usb, bluetooth, printers, network, processes, services, startup, motherboard, bios, storage,"
   },
   "read_file": {
     "path_name": "read_file",
-    "success_count": 3,
+    "success_count": 5,
     "fail_count": 0,
-    "last_used": 1772106428.9949896,
+    "last_used": 1772107528.034371,
     "last_error": ""
   },
   "write_file": {
     "path_name": "write_file",
-    "success_count": 4,
+    "success_count": 8,
     "fail_count": 2,
-    "last_used": 1772106435.9880779,
+    "last_used": 1772107532.2904944,
     "last_error": "Step 1 (file_write) failed: Parameter validation error: 1 validation error for FileWriteParams\npath\n  String should have at least 1 character [type=string_too_short, input_value='', input_type=str]\n  "
   },
   "run_python": {
     "path_name": "run_python",
-    "success_count": 3,
+    "success_count": 7,
     "fail_count": 0,
-    "last_used": 1772106438.1589475,
+    "last_used": 1772107565.5980668,
     "last_error": ""
   },
   "install_software": {
@@ -78,23 +78,30 @@
   },
   "speak_text": {
     "path_name": "speak_text",
-    "success_count": 4,
+    "success_count": 8,
     "fail_count": 2,
-    "last_used": 1772106467.3204834,
+    "last_used": 1772107545.8295307,
     "last_error": "Step 1 (audio_control) failed: No text provided to speak"
   },
   "focus_window": {
     "path_name": "focus_window",
-    "success_count": 4,
+    "success_count": 6,
     "fail_count": 4,
-    "last_used": 1772106477.0325909,
+    "last_used": 1772107555.440154,
     "last_error": "Step 1 (window_control) failed: Parameter validation error: 1 validation error for WindowControlParams\ntitle\n  Extra inputs are not permitted [type=extra_forbidden, input_value='Discord', input_type=s"
   },
   "search_only": {
     "path_name": "search_only",
-    "success_count": 2,
+    "success_count": 8,
     "fail_count": 0,
-    "last_used": 1772106408.1935873,
+    "last_used": 1772107363.5882912,
+    "last_error": ""
+  },
+  "search_and_open_url": {
+    "path_name": "search_and_open_url",
+    "success_count": 7,
+    "fail_count": 0,
+    "last_used": 1772107399.6542192,
     "last_error": ""
   }
 }

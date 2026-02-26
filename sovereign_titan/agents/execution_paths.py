@@ -892,7 +892,9 @@ class ExecutionPathRouter:
         self.register(ExecutionPath(
             name="system_info",
             pattern=re.compile(
-                r'\b(?:what|which|show|tell|get|check)\b.*\b(?:gpu|cpu|processor|ram|memory|disk|storage|hardware|specs?|system\s+info)\b',
+                r'\b(?:what|which|show|tell|get|check|how\s+much|give|list)\b.*'
+                r'\b(?:gpu|cpu|processor|ram|memory|disk|storage|hardware|specs?|'
+                r'system\s+info(?:rmation)?|network|monitor|display|audio|bluetooth|printer)\b',
                 re.IGNORECASE,
             ),
             steps=[

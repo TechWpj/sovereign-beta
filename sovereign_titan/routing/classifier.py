@@ -97,6 +97,8 @@ class TaskClassifier:
             (r'\b(play|stream)\b.+\b(song|video|music|youtube|spotify)\b', 2),
             # Search the web (with explicit intent)
             (r'\b(search|look\s*up|google|bing)\b.+\b(for|about|on)\b', 1),
+            # "search for X and open" — always tool_use, never code/analysis
+            (r'\b(search|find|look\s*up)\b.+\b(and|then)\s+(open|launch|go\s+to|navigate|visit)\b', 4),
             # System info queries that need tools
             (r'\b(what apps|installed apps|what programs|what software)\b', 2),
             (r'\b(system info|hardware|cpu usage|ram usage|disk space|gpu)\b', 1),

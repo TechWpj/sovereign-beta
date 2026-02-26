@@ -2,12 +2,12 @@
   "open_program": [
     {
       "tool": "system_control",
-      "params_summary": "action=start_program; target=control panel",
+      "params_summary": "action=start_program; target=explorer",
       "success": true,
-      "fail_count": 86,
-      "success_count": 70,
-      "last_error": "Failed to start 'C:\\Program Files\\Notepad++\\notepad++.exe': Start-Process : This command cannot be run due to the error: The system cannot find the file specified.\nAt line:1 char:1\n+ Start-Process -Fi",
-      "last_used": 1772105185.5040386
+      "fail_count": 90,
+      "success_count": 72,
+      "last_error": "Program 'Settings' not found. Did you mean: setlang?",
+      "last_used": 1772107438.1534443
     },
     {
       "tool": "shell",
@@ -29,12 +29,12 @@
     },
     {
       "tool": "web_search",
-      "params_summary": "query=Blender",
+      "params_summary": "query=Settings",
       "success": true,
       "fail_count": 1,
-      "success_count": 43,
+      "success_count": 45,
       "last_error": "Parameter validation error: 1 validation error for WebSearchParams\ntimeout\n  Extra inputs are not permitted [type=extra_forbidden, input_value=15, input_type=int]\n    For further information visit htt",
-      "last_used": 1772104980.4053316
+      "last_used": 1772107433.3878603
     },
     {
       "tool": "code_execute",
@@ -215,12 +215,12 @@
   "open_url": [
     {
       "tool": "system_control",
-      "params_summary": "action=start_program; target=chrome https://www.youtube.com",
+      "params_summary": "action=start_program; target=msedge https://www.stackoverflow.com",
       "success": true,
       "fail_count": 0,
-      "success_count": 15,
+      "success_count": 19,
       "last_error": "",
-      "last_used": 1772093902.4766002
+      "last_used": 1772107329.3170977
     },
     {
       "tool": "web_fetch",
@@ -294,9 +294,9 @@
       "params_summary": "expression=1547 * 382",
       "success": true,
       "fail_count": 0,
-      "success_count": 24,
+      "success_count": 26,
       "last_error": "",
-      "last_used": 1772100199.9921598
+      "last_used": 1772107571.5987425
     },
     {
       "tool": "code_execute",
