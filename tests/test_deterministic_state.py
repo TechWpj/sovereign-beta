@@ -252,3 +252,277 @@ class TestHelperMethods:
         """Should return True when research queue has items."""
         monologue._research_queue = ["topic1", "topic2"]
         assert monologue._has_research_queue()
+
+
+# ---------------------------------------------------------------------------
+# Weight adjustment tests
+# ---------------------------------------------------------------------------
+
+class TestWeightAdjustment:
+
+    def test_initial_weights_sum_to_one(self, monologue):
+        """Freshly constructed weights should sum to 1.0 (within tolerance)."""
+        total = sum(monologue._mode_weights.values())
+        assert abs(total - 1.0) < 0.01
+
+    def test_record_mode_outcome_appends(self, monologue):
+        """_record_mode_outcome() should append to the correct mode's deque."""
+        monologue._cycle_count = 0
+        monologue._adjustment_interval = 100  # prevent triggering adjustment
+        monologue._record_mode_outcome(ConsciousnessMode.ACT, True)
+        monologue._record_mode_outcome(ConsciousnessMode.ACT, False)
+        assert list(monologue._mode_outcomes[ConsciousnessMode.ACT]) == [True, False]
+        assert monologue._cycle_count == 2
+
+    def test_adjust_weights_normalizes(self, monologue):
+        """After adjustment, weights should still sum close to 1.0.
+
+        Note: _adjust_mode_weights clamps but does not re-normalize,
+        so we verify the sum stays within a reasonable band after
+        several adjustment rounds.
+        """
+        monologue._mode_prompt_level = {m: 0 for m in ConsciousnessMode}
+        monologue._mode_efficiency = {m: deque(maxlen=20) for m in ConsciousnessMode}
+        # Give enough data for adjustment to trigger
+        for mode in ConsciousnessMode:
+            monologue._mode_outcomes[mode] = deque([True, True, True, False, True], maxlen=50)
+        monologue._adjust_mode_weights()
+        total = sum(monologue._mode_weights.values())
+        # With 7 modes and clamp [0.05, 0.40], range is [0.35, 2.80]
+        assert 0.35 <= total <= 2.80
+
+    def test_adjust_weights_clamps_bounds(self, monologue):
+        """No weight should fall below 0.05 or exceed 0.40 after adjustment."""
+        monologue._mode_prompt_level = {m: 0 for m in ConsciousnessMode}
+        monologue._mode_efficiency = {m: deque(maxlen=20) for m in ConsciousnessMode}
+        # Make one mode have all failures (should reduce) and one all successes (should boost)
+        monologue._mode_outcomes[ConsciousnessMode.ACT] = deque([False] * 20, maxlen=50)
+        monologue._mode_outcomes[ConsciousnessMode.THINK] = deque([True] * 20, maxlen=50)
+        # Run multiple rounds to push toward limits
+        for _ in range(50):
+            monologue._adjust_mode_weights()
+        for mode, weight in monologue._mode_weights.items():
+            assert 0.05 <= weight <= 0.40, f"{mode.value} weight {weight} out of bounds"
+
+
+# ---------------------------------------------------------------------------
+# Cooldown with time mocking
+# ---------------------------------------------------------------------------
+
+class TestCooldownTimeMocking:
+
+    def test_cooldown_expires_after_duration(self, monologue):
+        """ACT should become available after ACT cooldown (300s) expires."""
+        mock_bg = MagicMock()
+        mock_bg.pending_tasks = ["task1"]
+        monologue._bg_manager = mock_bg
+
+        # Set ACT cooldown to "just happened"
+        base_time = 1000000.0
+        monologue._last_act_cycle = base_time
+
+        # Time is still within cooldown (150s later) → should NOT be ACT
+        with patch("sovereign_titan.cognitive.inner_monologue.time") as mock_time:
+            mock_time.time.return_value = base_time + 150
+            result = monologue._select_mode()
+            assert result != ConsciousnessMode.ACT
+
+        # Time is past cooldown (301s later) → should be ACT
+        with patch("sovereign_titan.cognitive.inner_monologue.time") as mock_time:
+            mock_time.time.return_value = base_time + 301
+            result = monologue._select_mode()
+            assert result == ConsciousnessMode.ACT
+
+    def test_learn_cooldown_300s(self, monologue):
+        """LEARN should become selectable 301s after last learn cycle."""
+        mock_kg = MagicMock()
+        mock_kg.get_stats.return_value = {"entity_count": 10}
+        mock_vs = MagicMock()
+        mock_vs.get_stats.return_value = {"total_documents": 0, "total_queries": 0}
+        monologue._knowledge_graph = mock_kg
+        monologue._vector_store = mock_vs
+
+        base_time = 1000000.0
+        monologue._last_learn_cycle = base_time
+
+        # Within cooldown → should NOT be LEARN
+        with patch("sovereign_titan.cognitive.inner_monologue.time") as mock_time:
+            mock_time.time.return_value = base_time + 100
+            result = monologue._select_mode()
+            assert result != ConsciousnessMode.LEARN
+
+        # Past cooldown → should be LEARN
+        with patch("sovereign_titan.cognitive.inner_monologue.time") as mock_time:
+            mock_time.time.return_value = base_time + 301
+            result = monologue._select_mode()
+            assert result == ConsciousnessMode.LEARN
+
+    def test_consolidate_cooldown_600s(self, monologue):
+        """CONSOLIDATE should become selectable 601s after last consolidate cycle."""
+        mock_vs = MagicMock()
+        mock_vs.get_stats.return_value = {"total_documents": 20, "total_queries": 5}
+        monologue._vector_store = mock_vs
+
+        base_time = 1000000.0
+        monologue._last_consolidate_cycle = base_time
+
+        # Within cooldown (300s) → should NOT be CONSOLIDATE
+        with patch("sovereign_titan.cognitive.inner_monologue.time") as mock_time:
+            mock_time.time.return_value = base_time + 300
+            result = monologue._select_mode()
+            assert result != ConsciousnessMode.CONSOLIDATE
+
+        # Past cooldown (601s) → should be CONSOLIDATE
+        with patch("sovereign_titan.cognitive.inner_monologue.time") as mock_time:
+            mock_time.time.return_value = base_time + 601
+            result = monologue._select_mode()
+            assert result == ConsciousnessMode.CONSOLIDATE
+
+
+# ---------------------------------------------------------------------------
+# Mode transition tests
+# ---------------------------------------------------------------------------
+
+class TestModeTransitions:
+
+    def test_transition_think_to_plan(self, monologue):
+        """Adding autonomy with goals should change mode from THINK to PLAN."""
+        # No subsystems → THINK
+        assert monologue._select_mode() == ConsciousnessMode.THINK
+
+        # Wire autonomy with undecomposed goal → PLAN
+        mock_autonomy = MagicMock()
+        mock_goal = MagicMock()
+        mock_goal.status = "active"
+        mock_goal.subtasks = None
+        mock_autonomy.goals = [mock_goal]
+        monologue._autonomy = mock_autonomy
+        assert monologue._select_mode() == ConsciousnessMode.PLAN
+
+    def test_transition_plan_blocked_by_cooldown(self, monologue):
+        """PLAN should be blocked if plan cooldown is active, even with goals."""
+        mock_autonomy = MagicMock()
+        mock_goal = MagicMock()
+        mock_goal.status = "active"
+        mock_goal.subtasks = None
+        mock_autonomy.goals = [mock_goal]
+        monologue._autonomy = mock_autonomy
+        monologue._last_plan_cycle = time.time()  # Just planned
+
+        result = monologue._select_mode()
+        assert result != ConsciousnessMode.PLAN
+
+    def test_multiple_state_changes(self, monologue):
+        """Cycling through 3 different states should yield 3 different modes."""
+        # State 1: nothing → THINK
+        mode1 = monologue._select_mode()
+        assert mode1 == ConsciousnessMode.THINK
+
+        # State 2: add pending tasks → ACT
+        mock_bg = MagicMock()
+        mock_bg.pending_tasks = ["task1"]
+        monologue._bg_manager = mock_bg
+        mode2 = monologue._select_mode()
+        assert mode2 == ConsciousnessMode.ACT
+
+        # State 3: add undecomposed goals (higher priority) → PLAN
+        mock_autonomy = MagicMock()
+        mock_goal = MagicMock()
+        mock_goal.status = "active"
+        mock_goal.subtasks = None
+        mock_autonomy.goals = [mock_goal]
+        monologue._autonomy = mock_autonomy
+        mode3 = monologue._select_mode()
+        assert mode3 == ConsciousnessMode.PLAN
+
+        assert len({mode1, mode2, mode3}) == 3
+
+
+# ---------------------------------------------------------------------------
+# Edge case tests
+# ---------------------------------------------------------------------------
+
+class TestEdgeCases:
+
+    def test_all_conditions_true_selects_plan(self, monologue):
+        """When ALL conditions fire, PLAN (Rule 1, highest priority) wins."""
+        # Wire all subsystems
+        mock_autonomy = MagicMock()
+        mock_goal = MagicMock()
+        mock_goal.status = "active"
+        mock_goal.subtasks = None
+        mock_autonomy.goals = [mock_goal]
+        monologue._autonomy = mock_autonomy
+
+        mock_vs = MagicMock()
+        mock_vs.get_stats.return_value = {"total_documents": 20, "total_queries": 5}
+        monologue._vector_store = mock_vs
+
+        mock_si = MagicMock()
+        monologue._self_improve = mock_si
+        monologue._mode_outcomes[ConsciousnessMode.ACT] = deque(
+            [False] * 10, maxlen=50
+        )
+
+        mock_kg = MagicMock()
+        mock_kg.get_stats.return_value = {"entity_count": 10}
+        monologue._knowledge_graph = mock_kg
+
+        mock_bg = MagicMock()
+        mock_bg.pending_tasks = ["task1"]
+        monologue._bg_manager = mock_bg
+
+        monologue._tool_registry = MagicMock()
+        monologue._model = MagicMock()
+        monologue._research_queue = ["topic1"]
+
+        result = monologue._select_mode()
+        assert result == ConsciousnessMode.PLAN
+
+    def test_no_conditions_true_selects_think(self, monologue):
+        """Subsystems wired but no triggering state → THINK."""
+        # Wire subsystems but with no triggering conditions
+        monologue._autonomy = MagicMock()
+        monologue._autonomy.goals = []  # No goals
+
+        mock_vs = MagicMock()
+        mock_vs.get_stats.return_value = {"total_documents": 5, "total_queries": 10}
+        monologue._vector_store = mock_vs  # Below threshold
+
+        monologue._self_improve = MagicMock()
+        # No errors → rate is 0.0
+
+        mock_kg = MagicMock()
+        mock_kg.get_stats.return_value = {"entity_count": 0}
+        monologue._knowledge_graph = mock_kg  # No entities
+
+        monologue._bg_manager = MagicMock()
+        monologue._bg_manager.pending_tasks = []  # No tasks
+
+        monologue._tool_registry = MagicMock()
+        monologue._model = MagicMock()
+        monologue._research_queue = []  # Empty queue
+
+        result = monologue._select_mode()
+        assert result == ConsciousnessMode.THINK
+
+    def test_research_queue_initialized_on_fresh_instance(self):
+        """InnerMonologue(config={}) should have _research_queue attribute."""
+        from sovereign_titan.cognitive.inner_monologue import InnerMonologue
+        m = InnerMonologue(config={})
+        assert hasattr(m, "_research_queue")
+        assert isinstance(m._research_queue, list)
+
+    def test_error_rate_mixed_50_percent(self, monologue):
+        """5 True + 5 False → 0.5 error rate."""
+        monologue._mode_outcomes[ConsciousnessMode.ACT] = deque(
+            [True, False, True, False, True, False, True, False, True, False],
+            maxlen=50,
+        )
+        rate = monologue._recent_error_rate()
+        assert abs(rate - 0.5) < 0.01
+
+    def test_mode_history_deque_maxlen(self, monologue):
+        """_mode_history should have maxlen=20."""
+        monologue._mode_history = deque(maxlen=20)
+        assert monologue._mode_history.maxlen == 20

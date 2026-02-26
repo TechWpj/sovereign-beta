@@ -265,6 +265,9 @@ class InnerMonologue:
         # --- ACT dedup tracking ---
         self._recent_act_descriptions: Deque[str] = deque(maxlen=10)
 
+        # --- Research queue (explicit init, not relying on getattr fallback) ---
+        self._research_queue: List[str] = []
+
         # --- Dynamic weight adjustment (bounded to prevent memory leak) ---
         self._mode_outcomes: Dict[ConsciousnessMode, Deque[bool]] = {
             m: deque(maxlen=50) for m in ConsciousnessMode
@@ -1408,9 +1411,8 @@ class InnerMonologue:
             self._emit_thought("I considered acting proactively but no suitable actions are available right now.", "act")
             return False
 
-        # Weighted random pick
-        weights = [t["weight"] for t in eligible]
-        chosen = random.choices(eligible, weights=weights, k=1)[0]
+        # Deterministic pick: highest weight first (stable order on ties)
+        chosen = max(eligible, key=lambda t: t["weight"])
 
         # Format description with goal text if advance_goal template
         description = chosen["description"]
