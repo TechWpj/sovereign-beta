@@ -131,11 +131,11 @@ curl -s http://localhost:8000/v1/chat/completions \
 ### Git Info
 - **Branch:** master
 - **Remote:** https://github.com/TechWpj/sovereign.git
-- **Latest commit:** `b3d6f64` — Fix model repetition loops and large tool output handling
+- **Latest commit:** `c2b42f2` — Upgrade coding model, add clock tool, fix routing and repetition
 
 ---
 
-## Session: 2026-02-25 (Afternoon ~3:30 PM → ~4:30 PM)
+## Session: 2026-02-25 (Afternoon ~3:30 PM → ~7:00 PM)
 
 ### What We Did
 
@@ -181,15 +181,70 @@ curl -s http://localhost:8000/v1/chat/completions \
 - **Result:** "What apps do I have installed?" → clean structured answer listing real apps (Discord, Steam, Spotify, Slack, VS Code, OBS, Office, etc.) with no repetition
 - **Commit:** `b3d6f64`
 
+#### 9. Fixed 2 failing test scenarios (~4:30 PM → ~5:30 PM)
+- **Problem 1:** "Write me a python script that downloads a youtube video" — routed to ReAct agent, model tried to *execute* code instead of writing it, looped for 12 iterations.
+- **Problem 2:** "List all the windows I have open right now" — model used `screen_control` (non-existent tool) instead of `window_control(action=list)`.
+- **Fixes:**
+  - **Classifier** (`classifier.py`): Added strong `code` patterns for "write/create a script/code/function" (+3 weight) and matching negative tool_use penalty (-3)
+  - **Server routing** (`server.py`): Classifier now routes `code` → coding model, `math`/`analysis` → reasoning (previously only `tool_use` was routed)
+  - **Auto-correction** (`react.py`): Added `screen_control` → `screen_interact` redirect, plus alias map for hallucinated tool names (`window` → `window_control`, `browser` → `browser_interact`, etc.)
+  - **System prompt** (`react.py`): Explicit guidance for `window_control(action: list)` and `clock` tool
+  - **Repetition trimming** (`server.py`): Added `_trim_repetitive_output()` that detects multi-token phrase loops (the 3B models repeat entire paragraphs, not just tokens)
+  - **Repeat penalty** bumped from 1.15 → 1.2
+- **Commits:** `b3d6f64`, `c2b42f2`
+
+#### 10. Upgraded coding model: DeepSeek-Coder 1.3B → Qwen2.5-Coder-3B (~5:30 PM → ~6:30 PM)
+- **Problem:** DeepSeek-Coder 1.3B produced garbled output with `<|im_end|>` tokens leaking, couldn't generate usable code.
+- **Fix:** Downloaded `Qwen/Qwen2.5-Coder-3B-Instruct-GGUF` (Q4_K_M, 2.0GB vs 1.6GB), replaced `finetuned_models/coding/model.gguf`, updated `settings.py`.
+- **Result:** Massive improvement — generates professional Python code with argparse, error handling, docstrings, explanations, example usage.
+- **VRAM usage:** 2.0G + 4.2G + 2.8G = 9.0GB total (well within 20GB)
+
+#### 11. Added clock tool for accurate time/date (~6:30 PM)
+- **Problem:** "What time is it?" returned wrong dates — model used `system_map(summary)` or `memory_search` which don't have exact time.
+- **Fix:**
+  - New `ClockTool` in `system_tools.py` — returns local time, date, day of week, timezone, UTC, unix timestamp
+  - Registered in `registry.py` (now 20 tools total)
+  - Auto-correction: any tool (`system_map`, `memory_search`, `web_search`, `shell`) redirected to `clock` when task contains time/date patterns
+  - System prompt updated: `"what time is it?" → clock`
+- **Result:** "Wednesday, February 25th at 7 PM CST" — correct date and time
+
+#### 12. Fixed reasoning model artifacts (~6:30 PM → ~7:00 PM)
+- **Problem:** Phi-4-mini generated "Think Think" blocks, "twin observations", and meta-commentary about "my user role" / "my training".
+- **Fixes:**
+  - Added role-specific stop sequences for reasoning (`\nuser`, `<|im_end|>`) and coding models
+  - Strip reasoning artifacts: "Think Think", "Thought Reasoning Checklist", "twin observations", meta-commentary patterns
+  - Applied in `model_fleet.py` after generation
+- **Result:** Clean, concise reasoning answers without chain-of-thought artifacts
+
+#### 13. RSI Launcher aliases (~6:30 PM)
+- **Problem:** RSI Launcher was already in KNOWN_APPS with correct path, but model needed to send exact "rsi launcher". Sending "rsi" or "star citizen" failed.
+- **Fix:** Added "rsi" and "star citizen" aliases in `config.py` KNOWN_APPS.
+- **Commit (items 9-13):** `c2b42f2`
+
+### Final Test Results
+| # | Test | Response | Status |
+|---|------|----------|--------|
+| 1 | What time is it? | "Wednesday, February 25th at 7 PM CST" | PASS |
+| 2 | TCP vs UDP | Clean reasoning, no loops or artifacts | PASS |
+| 3 | Write prime checker | Professional code with docstring, examples, explanation | PASS |
+| 4 | Open calculator | "The calculator is now open." (2 iterations) | PASS |
+| 5 | List open windows | All 8 windows listed with details | PASS |
+| 6 | What apps installed? | Clean list, no repetition | PASS |
+| 7 | YouTube downloader script | Full argparse-based Python script | PASS |
+| 8 | All 119 unit tests | Passed | PASS |
+
 ### Current State
 - **Server:** Running on port 8000 with all fixes
-- **All fixes committed and pushed**
+- **All fixes committed and pushed:** `c2b42f2`
 - **Build is stable — 119/119 unit tests pass**
+- **20 tools registered** (clock is new)
+- **Coding model upgraded:** Qwen2.5-Coder-3B replaces DeepSeek-Coder 1.3B
 
 ### What Still Needs Doing
-- Same items from morning session still apply (retraining discussion, broader app testing, RSI Launcher path)
-- **Time query accuracy:** "What time is it?" sometimes returns wrong date (model hallucinates after reading system_map summary instead of using the time_context from its system prompt). Minor issue — could be fixed by adding a dedicated time tool or retraining
-- See "What Was Discussed But NOT Yet Done" in the morning session above
+- **Model retraining:** The runtime correction layer (auto-correction, trimming, stop sequences) handles most issues, but retraining with better examples would reduce reliance on these patches
+- **Broader app launch testing:** Only ~10 apps tested through API. More end-to-end testing recommended
+- **Reasoning model quality:** Phi-4-mini still occasionally produces verbose/tangential output. Could consider swapping to a better reasoning model or retraining
+- **Coding model fine-tuning:** The new Qwen2.5-Coder-3B base model works great but hasn't been fine-tuned with our training data yet
 
 ---
 
