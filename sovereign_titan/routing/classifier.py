@@ -53,8 +53,9 @@ class TaskClassifier:
             (r'^(open|launch|start|run)\s+\w', 2),
             (r'\b(kill|terminate|end|close)\b.+\b(process|task|app|program|window)\b', 2),
             (r'\b(open|go\s*to|visit|navigate)\b.+\b(http|www|\.com|\.org|\.net|website|url)\b', 2),
-            # Volume / audio hardware
+            # Volume / audio hardware / TTS
             (r'\b(volume|mute|unmute|set volume|speak|say aloud)\b', 2),
+            (r'\b(say|speak|read\s+aloud)\b.+\b(out\s+loud|aloud|hello|text|this)\b', 3),
             # Screenshot
             (r'\b(screenshot|screen\s*capture|take a screenshot)\b', 2),
             # Screen interaction — click, scroll, type, drag, keyboard
@@ -71,7 +72,7 @@ class TaskClassifier:
             (r'\b(look at|see|check)\b.+\b(screen|display|monitor|desktop)\b', 2),
             # Window management
             (r'\b(minimize|maximize|restore|snap|tile|arrange)\b.+\b(window|app)\b', 3),
-            (r'\b(list|show)\b.+\b(open\s*)?(windows|apps|programs|processes)\b', 3),
+            (r'\b(list|show|what)\b.+\b(open\s*)?(windows|apps|programs|processes)\b', 3),
             (r'\b(focus|switch to|bring|activate|foreground)\b.+\b(window|app)\b', 2),
             (r'\b(close|minimize|maximize)\b.+\b(window|tab)\b', 2),
             # Clipboard
@@ -81,6 +82,8 @@ class TaskClassifier:
             (r'\b(what.s the date|current date|today.s date|what day)\b', 3),
             # File operations with explicit file/path context
             (r'\b(read|write|delete|create)\b.+\b(file|folder|directory|document)\b', 2),
+            # "Write X to <filepath>" — file path signals tool_use
+            (r'\b(write|save)\b.+\b(to|into)\b.+[/\\]\w+', 3),
             # Software management
             (r'\b(install|uninstall)\b.+\b(software|package|program|app)\b', 2),
             # Docker / WSL / services
@@ -97,6 +100,8 @@ class TaskClassifier:
             # System info queries that need tools
             (r'\b(what apps|installed apps|what programs|what software)\b', 2),
             (r'\b(system info|hardware|cpu usage|ram usage|disk space|gpu)\b', 1),
+            # "What GPU/CPU/RAM do I have" — strong hardware query signal
+            (r'\b(what|which|my)\b.+\b(gpu|cpu|ram|processor|graphics\s*card|video\s*card)\b', 3),
             # Process / memory usage queries
             (r'\b(top|most).*(process|memory|cpu|ram)\b', 3),
             (r'\b(process|app|program)s?.*(using|consuming|taking).*(memory|cpu|ram)\b', 3),
@@ -110,8 +115,8 @@ class TaskClassifier:
     _NEGATIVE_TOOL_PATTERNS: List[Tuple[str, int]] = [
         # Questions about concepts, not commands — but NOT time/date/screen queries
         (r'^(who|when|where|why|how|can|could|should|would|is|are|do|does)\b', 1),
-        # "what" questions — only penalize if NOT asking about screen/time/date/system
-        (r'^what\b(?!.*(time|date|day|screen|visible|displayed|open|running|installed|apps|on my))', 1),
+        # "what" questions — only penalize if NOT asking about screen/time/date/system/hardware
+        (r'^what\b(?!.*(time|date|day|screen|visible|displayed|open|running|installed|apps|on my|gpu|cpu|ram|hardware|windows|process))', 1),
         # Explicit negation
         (r"\b(don'?t|do not|never|can'?t|cannot|shouldn'?t|won'?t)\b", 2),
         # Asking about capabilities / opinions / explanations

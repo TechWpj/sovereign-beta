@@ -902,7 +902,8 @@ class ExecutionPathRouter:
         self.register(ExecutionPath(
             name="read_file",
             pattern=re.compile(
-                r'\b(?:read|show|display|cat|view)\s+(?:the\s+)?(?:file\s+)?(?:contents?\s+(?:of\s+)?)?[^\s]+\.\w+',
+                r'\b(?:read|show|display|cat|view)\s+(?:the\s+)?(?:file\s+)(?:contents?\s+(?:of\s+)?)?[^\s]+|'
+                r'\b(?:read|show|display|cat|view)\s+(?:the\s+)?(?:contents?\s+(?:of\s+)?)?[^\s]+\.\w+',
                 re.IGNORECASE,
             ),
             steps=[
@@ -921,7 +922,7 @@ class ExecutionPathRouter:
         self.register(ExecutionPath(
             name="write_file",
             pattern=re.compile(
-                r'\b(?:write|save|create)\s+(?:(?:this|the|a)\s+)?(?:(?:text|content|data|string)\s+)?(?:to|into)\s+',
+                r'\b(?:write|save)\b.+\b(?:to|into)\s+(?:[^\s]*[/\\]\w+|[^\s]+\.\w+)',
                 re.IGNORECASE,
             ),
             steps=[
@@ -1044,8 +1045,11 @@ class ExecutionPathRouter:
         Considers outcome history to prefer paths with higher success rates.
         """
         # Exclude math expressions — let the ReAct agent handle these
-        # (it has the calculator tool)
-        if _MATH_RE.search(task):
+        # (it has the calculator tool).  But skip if the query is clearly
+        # about running code (e.g., "Run this Python code: print(2+2)").
+        if _MATH_RE.search(task) and not re.search(
+            r'\b(?:run|execute|code|python|script)\b', task, re.IGNORECASE,
+        ):
             return None
 
         candidates: List[Tuple[float, ExecutionPath, Dict[str, str]]] = []
