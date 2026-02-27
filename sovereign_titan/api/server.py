@@ -641,6 +641,18 @@ class TitanAPIServer:
                     elif task_type == "external_ai":
                         # External AI delegation → ReAct agent (has fast-path intercept)
                         use_agent = True
+                    elif task_type == "creative":
+                        # Creative tasks use reasoning model with creative guidance
+                        # NEVER route creative to deep analysis
+                        if fleet:
+                            fleet_role = "reasoning"
+                        use_deep = False
+                    elif task_type == "opinion":
+                        # Opinion tasks use reasoning model directly
+                        # NEVER route opinion to deep analysis
+                        if fleet:
+                            fleet_role = "reasoning"
+                        use_deep = False
                     elif task_type == "code" and fleet:
                         fleet_role = "coding"
                     elif task_type == "analysis" and fleet:

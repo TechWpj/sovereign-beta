@@ -32,6 +32,11 @@ class TaskClassifier:
             (r'\b(write|story|poem|creative|imagine|describe|narrative)\b', 1),
             (r'\b(fiction|character|plot|scene|dialogue)\b', 1),
         ],
+        "opinion": [
+            (r'\b(?:what do you think|your (?:opinion|thoughts?|view))\b', 3),
+            (r'\b(?:how do you feel|do you (?:think|believe|agree))\b', 3),
+            (r'\b(?:pros and cons|advantages and disadvantages|implications)\b', 2),
+        ],
         "analysis": [
             (r'\b(analyze|analysis|compare|evaluate|assess|review)\b', 1),
             (r'\b(pros|cons|advantages|disadvantages|implications)\b', 1),

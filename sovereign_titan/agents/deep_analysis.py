@@ -5,7 +5,7 @@ import json
 import logging
 import re
 import uuid
-from typing import TYPE_CHECKING, Any, Dict, Generator, List, Optional
+from typing import TYPE_CHECKING, Any, Dict, Generator, List, Optional, Tuple
 
 if TYPE_CHECKING:
     from sovereign_titan.models.nexus import ModelNexus
@@ -37,6 +37,47 @@ class DeepAnalysisPipeline:
         self.inner_monologue = inner_monologue
         self.logger = logging.getLogger("DeepAnalysis")
 
+    # Pre-screening patterns to reject tasks that shouldn't use deep analysis
+    _OPINION_RE = re.compile(
+        r'\b(?:what do you think|your (?:opinion|thoughts?|view)|'
+        r'how do you feel|do you (?:think|believe|agree))\b',
+        re.IGNORECASE,
+    )
+
+    _CREATIVE_RE = re.compile(
+        r'\b(?:write|compose|create|draft|tell)\b.*'
+        r'\b(?:story|poem|haiku|song|essay|letter|narrative)\b',
+        re.IGNORECASE,
+    )
+
+    _STOCK_RE = re.compile(
+        r'\b(?:stock|share|ticker|price|market cap)\b.*\b(?:of|for)\b',
+        re.IGNORECASE,
+    )
+
+    def _should_use_deep_analysis(self, task: str) -> Tuple[bool, Optional[str]]:
+        """Check if the task is appropriate for deep analysis.
+
+        Returns (True, None) if appropriate, or (False, None) if not.
+        Opinion and creative tasks should bypass deep analysis entirely.
+        """
+        if self._OPINION_RE.search(task):
+            return False, None
+        if self._CREATIVE_RE.search(task):
+            return False, None
+        return True, None
+
+    def _try_quick_answer(self, task: str) -> Optional[str]:
+        """Quick web search for factual queries before launching full pipeline."""
+        if self._STOCK_RE.search(task):
+            try:
+                result = self.tools.execute("web_search", query=task)
+                if result.success and result.output:
+                    return str(result.output)
+            except Exception:
+                pass
+        return None
+
     def run_streaming(
         self,
         task: str,
@@ -54,6 +95,26 @@ class DeepAnalysisPipeline:
             {"type": "synthesis_start"}
             {"type": "answer", "content": "..."}
         """
+        # Pre-screening: reject tasks not suited for deep analysis
+        should_deep, direct = self._should_use_deep_analysis(task)
+        if not should_deep:
+            self.logger.info("Task rejected by deep analysis pre-screen: %s", task[:80])
+            response = self.model.generate(
+                prompt=task,
+                system="You are Sovereign Titan, a helpful AI assistant. Answer directly and naturally.",
+                temperature=0.5,
+                max_tokens=1024,
+            )
+            yield {"type": "answer", "content": response}
+            return
+
+        # Quick answer for factual queries (e.g. stock prices)
+        quick = self._try_quick_answer(task)
+        if quick:
+            self.logger.info("Quick answer found for: %s", task[:80])
+            yield {"type": "answer", "content": quick}
+            return
+
         task_id = uuid.uuid4().hex[:8]
         collection = f"deep_task_{task_id}"
 
