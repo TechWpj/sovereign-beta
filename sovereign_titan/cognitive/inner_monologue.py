@@ -153,6 +153,7 @@ class InnerMonologue:
         "- Thoughts generated: {thought_count}\n"
         "{recent_context}"
         "{recent_thoughts_section}"
+        "{self_model_section}"
         "\nFOCUS: {category_instruction}\n\n"
         "Generate ONE internal observation (1-2 sentences). Be specific and "
         "grounded in the data above — never invent statistics or repeat a "
@@ -161,10 +162,9 @@ class InnerMonologue:
 
     CATEGORY_INSTRUCTIONS = {
         "self_awareness": (
-            "Reflect on what you are — a fleet of specialist neural networks "
-            "running on a {gpu_name}. Consider what it means to operate as an "
-            "autonomous system on local hardware, or note something about your "
-            "current operational state."
+            "Review your self-knowledge above. Reflect on one aspect — your "
+            "hardware, a behavioral pattern you've noticed, or how your "
+            "architecture affects your capabilities. Be specific."
         ),
         "environment": (
             "Observe your environment using ONLY the system stats above. What do "
@@ -200,6 +200,15 @@ class InnerMonologue:
             "what the machine is doing?"
         ),
     }
+
+    # --- Self-model constants ---
+    _SELF_ENTITY_ID = "ent_self_sovereign"
+    _SELF_ENTITY_NAME = "Sovereign Titan"
+    _SELF_RELATION_TYPES = frozenset({
+        "has_hardware", "has_architecture", "has_capability",
+        "has_trait", "learned_about_self",
+    })
+    _SELF_SEED_RELATIONS = frozenset({"has_hardware", "has_architecture"})
 
     def __init__(self, config: Optional[Dict[str, Any]] = None):
         cfg = config or {}
@@ -258,6 +267,9 @@ class InnerMonologue:
 
         # --- Research queue (explicit init, not relying on getattr fallback) ---
         self._research_queue: List[str] = []
+
+        # --- Persistent self-model cache ---
+        self._self_facts_cache: List[str] = []
 
         # --- Dynamic weight adjustment (bounded to prevent memory leak) ---
         self._mode_outcomes: Dict[ConsciousnessMode, Deque[bool]] = {
@@ -322,6 +334,10 @@ class InnerMonologue:
         # Build static identity strings once
         self._hardware_summary = self._build_hardware_summary()
         self._capabilities_summary = self._build_capabilities_summary()
+
+        # Boot persistent self-model
+        self._seed_self_model()
+        self._prune_stale_self_facts()
 
         self._task = asyncio.create_task(self._monologue_loop())
         logger.info("Inner monologue started (interval=%ss)", self.idle_interval)
@@ -406,6 +422,15 @@ class InnerMonologue:
                     if len(token) <= 140:
                         parts.append(token)
                         used += len(token)
+        except Exception:
+            pass
+
+        # 1b. Self-model context
+        try:
+            sm = self._get_self_model_summary(max_facts=3)
+            if sm and used + len(sm) + 6 <= max_chars:
+                parts.append(f"self:{sm}")
+                used += len(sm) + 5
         except Exception:
             pass
 
@@ -1078,6 +1103,10 @@ class InnerMonologue:
                 if not rel or len(rel) > 50:
                     continue
                 if subj and rel and obj:
+                    # Redirect self-referential subjects to self-model
+                    if subj.lower() in ("sovereign titan", "i", "my system", "this ai"):
+                        self._add_self_fact(f"{rel}: {obj}", relation_type="learned_about_self")
+                        continue
                     self._knowledge_graph.add_entity(subj, etype)
                     self._knowledge_graph.add_entity(obj, etype)
                     self._knowledge_graph.add_relation(subj, rel, obj)
@@ -1159,6 +1188,234 @@ class InnerMonologue:
         if re.search(r'(?:at|currently) \d+%', name_stripped, re.IGNORECASE):
             return False
         return True
+
+    # ------------------------------------------------------------------
+    # Persistent Self-Model (hub-and-spoke in KnowledgeGraph)
+    # ------------------------------------------------------------------
+
+    def _seed_self_model(self) -> None:
+        """Create the hub entity and seed hardware/architecture facts at boot."""
+        kg = self._knowledge_graph
+        if not kg:
+            return
+
+        # Create hub entity if it doesn't exist
+        hub = kg.get_entity(self._SELF_ENTITY_ID)
+        if not hub:
+            hub = kg.add_entity(
+                self._SELF_ENTITY_NAME,
+                "concept",
+                entity_id=self._SELF_ENTITY_ID,
+            )
+            logger.info("Self-model: created hub entity %s", self._SELF_ENTITY_ID)
+
+        # Gather seed facts
+        seed_facts: List[Tuple[str, str]] = []  # (relation_type, fact_name)
+
+        # Hardware facts from hardware_map
+        hw = self._hardware_map
+        if hw:
+            gpu_info = hw.get("gpu", {})
+            gpu_devices = gpu_info.get("devices", [])
+            if gpu_devices:
+                gpu = gpu_devices[0]
+                gpu_name = gpu.get("name", "")
+                gpu_vram = gpu.get("vram_mb", 0)
+                if gpu_name:
+                    vram_gb = gpu_vram // 1024 if gpu_vram else 0
+                    label = f"{gpu_name} {vram_gb}GB" if vram_gb else gpu_name
+                    seed_facts.append(("has_hardware", label))
+
+            cpu_info = hw.get("cpu", {})
+            cpu_model = cpu_info.get("model", "")
+            if cpu_model:
+                seed_facts.append(("has_hardware", cpu_model))
+
+            mem_info = hw.get("memory", {})
+            mem_total = mem_info.get("total_gb")
+            if mem_total:
+                seed_facts.append(("has_hardware", f"{mem_total} GB RAM"))
+
+        # Architecture fact
+        seed_facts.append(("has_architecture", "3 specialist GGUF models via HIP/ROCm"))
+
+        # Capability fact
+        if self._tool_registry:
+            n_tools = len(self._tool_registry.list_tools())
+            seed_facts.append(("has_capability", f"{n_tools} registered tools"))
+
+        # Dedup: get existing self-fact names
+        existing_names = set()
+        for rel in kg.get_relations(self._SELF_ENTITY_ID, direction="outgoing"):
+            target = kg.get_entity(rel.target_id)
+            if target:
+                existing_names.add(target.name.lower())
+
+        added = 0
+        for rel_type, fact_name in seed_facts:
+            if fact_name.lower() in existing_names:
+                continue
+            ent = kg.add_entity(fact_name, "concept", properties={"last_referenced": time.time()})
+            kg.add_relation(self._SELF_ENTITY_ID, rel_type, ent.id)
+            existing_names.add(fact_name.lower())
+            added += 1
+
+        if added:
+            try:
+                kg._save()
+            except Exception:
+                pass
+            logger.info("Self-model: seeded %d facts", added)
+
+        self._rebuild_self_facts_cache()
+
+    def _rebuild_self_facts_cache(self) -> None:
+        """Rebuild the in-memory self-facts cache from the KG."""
+        kg = self._knowledge_graph
+        if not kg:
+            self._self_facts_cache = []
+            return
+
+        facts: List[str] = []
+        for rel in kg.get_relations(self._SELF_ENTITY_ID, direction="outgoing"):
+            target = kg.get_entity(rel.target_id)
+            if target:
+                label = rel.relation_type.replace("_", " ")
+                facts.append(f"{label}: {target.name}")
+        self._self_facts_cache = facts
+
+    def _get_self_model_summary(self, max_facts: int = 5) -> str:
+        """Return compact bulleted string from cache, priority-sorted."""
+        if not self._self_facts_cache:
+            return ""
+
+        # Priority order for relation types
+        priority = {
+            "learned about self": 0,
+            "has trait": 1,
+            "has capability": 2,
+            "has architecture": 3,
+            "has hardware": 4,
+        }
+
+        def sort_key(fact: str) -> int:
+            label = fact.split(":")[0].strip() if ":" in fact else ""
+            return priority.get(label, 5)
+
+        sorted_facts = sorted(self._self_facts_cache, key=sort_key)
+        lines = [f"- {f}" for f in sorted_facts[:max_facts]]
+        return "\n".join(lines)
+
+    def _add_self_fact(self, fact_text: str, relation_type: str = "learned_about_self") -> bool:
+        """Add a self-knowledge fact to the KG via the hub entity."""
+        kg = self._knowledge_graph
+        if not kg:
+            return False
+
+        # Validate
+        fact_text = fact_text.strip()
+        if not fact_text or len(fact_text) > 100:
+            return False
+        if not self._is_valid_entity(fact_text):
+            return False
+        if relation_type not in self._SELF_RELATION_TYPES:
+            return False
+
+        # Dedup: check existing self-fact names for similarity
+        for rel in kg.get_relations(self._SELF_ENTITY_ID, direction="outgoing"):
+            target = kg.get_entity(rel.target_id)
+            if target:
+                sim = kg._name_similarity(fact_text.lower(), target.name.lower())
+                if sim > 0.80:
+                    # Update last_referenced on near-duplicate
+                    target.properties["last_referenced"] = time.time()
+                    return False
+
+        # Capacity check
+        existing_rels = kg.get_relations(self._SELF_ENTITY_ID, direction="outgoing")
+        if len(existing_rels) >= settings.TITAN_SELF_MODEL_MAX_FACTS:
+            self._evict_oldest_self_fact()
+
+        # Add entity + relation
+        ent = kg.add_entity(
+            fact_text, "concept",
+            properties={"last_referenced": time.time()},
+        )
+        kg.add_relation(self._SELF_ENTITY_ID, relation_type, ent.id)
+
+        try:
+            kg._save()
+        except Exception:
+            pass
+
+        self._rebuild_self_facts_cache()
+        logger.info("Self-model: added fact '%s' (%s)", fact_text[:60], relation_type)
+        return True
+
+    def _evict_oldest_self_fact(self) -> None:
+        """Evict the oldest non-seed self-fact to make room."""
+        kg = self._knowledge_graph
+        if not kg:
+            return
+
+        oldest_id: Optional[str] = None
+        oldest_time = float("inf")
+
+        for rel in kg.get_relations(self._SELF_ENTITY_ID, direction="outgoing"):
+            # Skip seed relation types (protected)
+            if rel.relation_type in self._SELF_SEED_RELATIONS:
+                continue
+            target = kg.get_entity(rel.target_id)
+            if target:
+                created = target.properties.get("created_at", 0)
+                if created < oldest_time:
+                    oldest_time = created
+                    oldest_id = rel.target_id
+
+        if oldest_id:
+            kg.remove_entity(oldest_id)
+            logger.info("Self-model: evicted oldest fact %s", oldest_id)
+
+    def _prune_stale_self_facts(self) -> None:
+        """Remove self-facts not referenced within STALE_DAYS. Skip seed types."""
+        kg = self._knowledge_graph
+        if not kg:
+            return
+
+        stale_cutoff = time.time() - (settings.TITAN_SELF_MODEL_STALE_DAYS * 86400)
+        pruned = 0
+
+        for rel in list(kg.get_relations(self._SELF_ENTITY_ID, direction="outgoing")):
+            if rel.relation_type in self._SELF_SEED_RELATIONS:
+                continue
+            target = kg.get_entity(rel.target_id)
+            if not target:
+                continue
+            last_ref = target.properties.get(
+                "last_referenced",
+                target.properties.get("created_at", 0),
+            )
+            if last_ref < stale_cutoff:
+                kg.remove_entity(rel.target_id)
+                pruned += 1
+
+        if pruned:
+            self._rebuild_self_facts_cache()
+            logger.info("Self-model: pruned %d stale facts", pruned)
+
+    _SELF_FACT_RE = re.compile(
+        r'\bI should\b|\bI tend to\b|\bI notice that I\b'
+        r'|\bI work better\b|\bmy .+ could\b',
+        re.IGNORECASE,
+    )
+
+    def _try_extract_self_fact(self, text: str) -> None:
+        """Extract self-referential insights from text and store as self-facts."""
+        if not self._SELF_FACT_RE.search(text):
+            return
+        # Trim to 80 chars
+        fact = text.strip()[:80]
+        self._add_self_fact(fact)
 
     async def _extract_and_store_knowledge(
         self,
@@ -1313,6 +1570,7 @@ class InnerMonologue:
                     feedback_text="auto-generated self-reflection",
                 )
                 self._emit_thought(reflection, "reflect")
+                self._try_extract_self_fact(reflection)
                 return True
             return False
         except Exception as exc:
@@ -2134,14 +2392,19 @@ class InnerMonologue:
         if prompt_level >= 2:
             # Minimal: skip identity block entirely
             system_identity = ""
+            self_model_section = ""
         elif prompt_level >= 1:
-            # Condensed: short identity
+            # Condensed: short identity + fewer self-facts
             system_identity = "You are Sovereign Titan, an autonomous AI OS running locally.\n\n"
+            sm = self._get_self_model_summary(max_facts=3)
+            self_model_section = f"\nSELF-KNOWLEDGE:\n{sm}\n" if sm else ""
         else:
             system_identity = self.SYSTEM_IDENTITY.format(
                 hardware_summary=self._hardware_summary,
                 capabilities_summary=self._capabilities_summary,
             )
+            sm = self._get_self_model_summary(max_facts=5)
+            self_model_section = f"\nSELF-KNOWLEDGE:\n{sm}\n" if sm else ""
 
         return self.THOUGHT_PROMPT.format(
             system_identity=system_identity,
@@ -2158,6 +2421,7 @@ class InnerMonologue:
             thought_count=len(self._thoughts),
             recent_context=recent_context,
             recent_thoughts_section=recent_thoughts_section,
+            self_model_section=self_model_section,
             category_instruction=category_instruction,
         )
 

@@ -125,6 +125,52 @@ class KnowledgeGraph:
         entity_ids = self._type_index.get(entity_type, set())
         return [self.entities[eid] for eid in entity_ids if eid in self.entities]
 
+    def remove_entity(self, entity_id: str) -> bool:
+        """Remove an entity and clean up all its relations from both indexes."""
+        entity = self.entities.get(entity_id)
+        if not entity:
+            return False
+
+        # Collect relation IDs to remove (outgoing + incoming)
+        rel_ids_to_remove: List[str] = []
+
+        # Clean outgoing relations
+        for rel_type, targets in list(self._relation_index.get(entity_id, {}).items()):
+            for tid in targets:
+                rel_id = f"rel_{entity_id}_{rel_type}_{tid}"
+                rel_ids_to_remove.append(rel_id)
+                # Remove from reverse index of target
+                rev = self._reverse_relation_index.get(tid, {}).get(rel_type, [])
+                if entity_id in rev:
+                    rev.remove(entity_id)
+        self._relation_index.pop(entity_id, None)
+
+        # Clean incoming relations
+        for rel_type, sources in list(self._reverse_relation_index.get(entity_id, {}).items()):
+            for sid in sources:
+                rel_id = f"rel_{sid}_{rel_type}_{entity_id}"
+                rel_ids_to_remove.append(rel_id)
+                # Remove from forward index of source
+                fwd = self._relation_index.get(sid, {}).get(rel_type, [])
+                if entity_id in fwd:
+                    fwd.remove(entity_id)
+        self._reverse_relation_index.pop(entity_id, None)
+
+        # Remove relation objects
+        for rid in rel_ids_to_remove:
+            self.relations.pop(rid, None)
+
+        # Remove from type index
+        self._type_index.get(entity.entity_type, set()).discard(entity_id)
+
+        # Remove entity
+        del self.entities[entity_id]
+
+        self.logger.debug("Removed entity: %s (%s)", entity.name, entity_id)
+        if self.persist_path:
+            self._save()
+        return True
+
     @staticmethod
     def _is_valid_entity_name(name: str) -> bool:
         """Reject names that are LLM output dumps, paragraphs, or vague fragments."""

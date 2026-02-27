@@ -181,6 +181,15 @@ TITAN_THOUGHT_DEDUP_WINDOW: int = int(os.environ.get("TITAN_THOUGHT_DEDUP_WINDOW
 """Number of recent thoughts to check for deduplication."""
 
 # ---------------------------------------------------------------------------
+# Self-Model (persistent self-knowledge in KnowledgeGraph)
+# ---------------------------------------------------------------------------
+TITAN_SELF_MODEL_MAX_FACTS: int = int(os.environ.get("TITAN_SELF_MODEL_MAX_FACTS", "20"))
+"""Maximum self-knowledge entities stored in the knowledge graph."""
+
+TITAN_SELF_MODEL_STALE_DAYS: int = int(os.environ.get("TITAN_SELF_MODEL_STALE_DAYS", "7"))
+"""Prune unreferenced self-facts after this many days."""
+
+# ---------------------------------------------------------------------------
 # Background Tasks
 # ---------------------------------------------------------------------------
 TITAN_BG_TASK_TIMEOUT: int = int(os.environ.get("TITAN_BG_TASK_TIMEOUT", "600"))
@@ -252,3 +261,9 @@ TITAN_VOICE_WAKE_WORD: str = os.environ.get("TITAN_VOICE_WAKE_WORD", "titan")
 
 TITAN_VOICE_LISTEN_DURATION: float = float(os.environ.get("TITAN_VOICE_LISTEN_DURATION", "5"))
 """Seconds to record per listening cycle."""
+
+TITAN_VOICE_INPUT_DEVICE: str = os.environ.get("TITAN_VOICE_INPUT_DEVICE", "3")
+"""Audio input device index or name (empty = system default). Default: 3 = Yeti Stereo Microphone."""
+
+TITAN_VOICE_ENERGY_THRESHOLD: float = float(os.environ.get("TITAN_VOICE_ENERGY_THRESHOLD", "80"))
+"""RMS energy threshold for voice activity detection. Chunks below this are silence."""
