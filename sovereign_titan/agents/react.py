@@ -409,7 +409,7 @@ COMMUNICATION RULES:
         "audio_control", "system_map", "calculator", "clock", "file_read",
         "file_write", "file_delete", "code_execute", "shell", "screen_capture",
         "software_control", "window_control", "clipboard", "container_control",
-        "web_fetch",
+        "web_fetch", "external_ai",
     }
 
     # Variable flow heuristics for plan parsing
@@ -1378,6 +1378,60 @@ COMMUNICATION RULES:
             visual_verify_fn=self._visual_verify_start_program,
         )
 
+    # Regex to detect external AI delegation requests
+    _EXTERNAL_AI_RE = re.compile(
+        r'\b(?:ask|use|query|call|consult|have|let|get)\s+'
+        r'(?P<provider>gemini|claude|chatgpt|gpt|openai)\s+'
+        r'(?:to\s+)?(?P<prompt>.+)',
+        re.IGNORECASE,
+    )
+
+    def _try_external_ai(self, task: str) -> Optional[Dict[str, Any]]:
+        """Fast-path for 'ask gemini/claude/chatgpt ...' queries.
+
+        Routes directly to the external_ai tool without going through
+        the 3B model, which would otherwise ignore the provider request
+        and use the calculator or web_search instead.
+        """
+        m = self._EXTERNAL_AI_RE.search(task)
+        if not m:
+            return None
+
+        if not self.tools:
+            return None
+
+        tool_names = self.tools.list_tools() if hasattr(self.tools, 'list_tools') else []
+        if "external_ai" not in tool_names:
+            return None
+
+        raw_provider = m.group("provider").lower()
+        # Normalize provider names
+        provider_map = {
+            "gemini": "gemini",
+            "claude": "claude",
+            "chatgpt": "chatgpt",
+            "gpt": "chatgpt",
+            "openai": "chatgpt",
+        }
+        provider = provider_map.get(raw_provider, raw_provider)
+        prompt = m.group("prompt").strip()
+
+        result = self.tools.execute("external_ai", provider=provider, prompt=prompt)
+
+        answer = str(result.output) if result.success else str(result.error)
+
+        return {
+            "answer": answer,
+            "reasoning_trace": [{
+                "thought": f"User asked to delegate to {provider}",
+                "action": "external_ai",
+                "action_input": {"provider": provider, "prompt": prompt},
+                "observation": answer,
+            }],
+            "tools_used": [{"tool": "external_ai", "input": {"provider": provider, "prompt": prompt}}],
+            "iterations": 1,
+        }
+
     def _try_fast_answer(self, task: str) -> Optional[str]:
         """Bypass the ReAct loop for simple factual queries.
 
@@ -1435,6 +1489,13 @@ COMMUNICATION RULES:
             self.logger.info("Execution path for: %s", task[:60])
             self._record_session_turn(task, path_result.get("answer", ""))
             return path_result
+
+        # Fast path: external AI delegation ("ask gemini ...", "use claude ...")
+        ext_result = self._try_external_ai(task)
+        if ext_result:
+            self.logger.info("Fast-path external AI for: %s", task[:60])
+            self._record_session_turn(task, ext_result.get("answer", ""))
+            return ext_result
 
         # Clarification check: reject vague commands
         clarification = self._needs_clarification(task)
@@ -1929,6 +1990,18 @@ COMMUNICATION RULES:
                     visual_verify_fn=self._visual_verify_start_program,
                 )
                 return
+
+        # Fast path: external AI delegation ("ask gemini ...", "use claude ...")
+        ext_result = self._try_external_ai(task)
+        if ext_result:
+            self.logger.info("Fast-path external AI (streaming) for: %s", task[:60])
+            trace = ext_result.get("reasoning_trace", [{}])[0]
+            yield {"type": "thought", "content": trace.get("thought", "")}
+            yield {"type": "tool_call", "tool": "external_ai", "input": trace.get("action_input", {})}
+            yield {"type": "status", "content": "running external_ai..."}
+            yield {"type": "tool_result", "tool": "external_ai", "output": trace.get("observation", ""), "success": True}
+            yield {"type": "answer", "content": ext_result["answer"]}
+            return
 
         # Clarification check: reject vague commands
         clarification = self._needs_clarification(task)

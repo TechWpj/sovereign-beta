@@ -43,8 +43,23 @@ _URL_RE = re.compile(r'https?://[^\s<>"\')\]]+')
 # Math expressions should NOT be routed to search_only
 _MATH_RE = re.compile(
     r'\d\s*[\+\-\*\/\^%]\s*\d|'                # "1547 * 382"
-    r'\b(?:calculate|compute|solve|math|equation)\b|'  # explicit math words
-    r'\bsqrt\b|\bsin\b|\bcos\b|\blog\b',        # math functions
+    r'\b(?:calculate|compute|solve|math|equation|factorial|remainder)\b|'
+    r'\b(?:square\s+root|cube\s+root|percent\s+of|divided\s+by)\b|'
+    r'\b(?:multiply|add|subtract|divide)\b.*\b\d|'     # "multiply 5 by 3"
+    r'\b\d+\s*(?:plus|minus|times|over|mod)\s*\d|'     # "5 plus 3"
+    r'\bsqrt\b|\bsin\b|\bcos\b|\blog\b|\btan\b|\bexp\b',  # math functions
+    re.IGNORECASE,
+)
+
+# Queries that look like "what is X" but should NOT go to search_only
+# because they need a specific tool (clipboard, volume, calculator, etc.)
+_SEARCH_ONLY_EXCLUSION_RE = re.compile(
+    r'\b(?:clipboard|copy|paste|volume|mute|unmute|screenshot|screen\s*capture)\b|'
+    r'\b(?:calculator|calculate|compute|solve|factorial|square\s+root)\b|'
+    r'\b(?:ask\s+(?:gemini|claude|chatgpt|gpt))\b|'
+    r'\b(?:open|launch|start|run)\s+\w|'          # app launch
+    r'\b(?:time|date|clock)\b.*\b(?:is it|right now|currently)\b|'
+    r'\b(?:what|which)\b.*\b(?:process|app|program)s?\b.*\b(?:running|active|using)\b',
     re.IGNORECASE,
 )
 
@@ -81,6 +96,9 @@ def extract_best_url(text: str, keyword: str = "") -> Optional[str]:
         # YouTube Music search pages are low quality
         if "music.youtube.com/search" in url:
             s -= 50
+        # YouTube channel/user/playlist pages — not a specific video
+        if re.search(r'youtube\.com/(?:channel|user|playlist|@)', url):
+            s -= 40
         # Generic search pages are low quality
         if "/search" in url and "watch" not in url:
             s -= 30
@@ -1118,6 +1136,11 @@ class ExecutionPathRouter:
 
         for path in self.paths:
             if path.pattern.search(task):
+                # search_only is a broad catch-all — skip if the query
+                # contains keywords that belong to a specific tool.
+                if path.name == "search_only" and _SEARCH_ONLY_EXCLUSION_RE.search(task):
+                    continue
+
                 params = {}
                 if path.extract_params:
                     params = path.extract_params(task)
@@ -1429,6 +1452,7 @@ class ExecutionPathRouter:
                 "content": f"Step {step_num}/{len(path.steps)}: {step.description}",
             }
             yield {"type": "tool_call", "tool": step.tool, "input": tool_params}
+            yield {"type": "status", "content": f"running {step.tool}..."}
 
             # Execute
             try:

@@ -159,3 +159,165 @@ class TestExternalAIBounds:
         """external_ai has max_output_chars configured."""
         from sovereign_titan.tools.preflight import get_max_output
         assert get_max_output("external_ai") == 50000
+
+
+# ── Math regex expansion tests ─────────────────────────────────────────
+
+
+class TestMathRegex:
+    """Expanded _MATH_RE catches natural language math."""
+
+    def test_square_root(self):
+        from sovereign_titan.agents.execution_paths import _MATH_RE
+        assert _MATH_RE.search("what is the square root of 144")
+
+    def test_factorial(self):
+        from sovereign_titan.agents.execution_paths import _MATH_RE
+        assert _MATH_RE.search("compute the factorial of 10")
+
+    def test_natural_language_arithmetic(self):
+        from sovereign_titan.agents.execution_paths import _MATH_RE
+        assert _MATH_RE.search("5 plus 3")
+        assert _MATH_RE.search("10 times 7")
+        assert _MATH_RE.search("100 minus 42")
+
+    def test_multiply_verb(self):
+        from sovereign_titan.agents.execution_paths import _MATH_RE
+        assert _MATH_RE.search("multiply 5 by 3")
+
+    def test_original_still_works(self):
+        from sovereign_titan.agents.execution_paths import _MATH_RE
+        assert _MATH_RE.search("1547 * 382")
+        assert _MATH_RE.search("calculate 2+2")
+        assert _MATH_RE.search("sqrt(16)")
+
+    def test_non_math_no_match(self):
+        from sovereign_titan.agents.execution_paths import _MATH_RE
+        assert not _MATH_RE.search("what is quantum computing")
+        assert not _MATH_RE.search("who is the president")
+
+
+# ── Search-only exclusion tests ────────────────────────────────────────
+
+
+class TestSearchOnlyExclusion:
+    """_SEARCH_ONLY_EXCLUSION_RE blocks tool-specific queries."""
+
+    def test_clipboard_excluded(self):
+        from sovereign_titan.agents.execution_paths import _SEARCH_ONLY_EXCLUSION_RE
+        assert _SEARCH_ONLY_EXCLUSION_RE.search("what is on my clipboard")
+
+    def test_volume_excluded(self):
+        from sovereign_titan.agents.execution_paths import _SEARCH_ONLY_EXCLUSION_RE
+        assert _SEARCH_ONLY_EXCLUSION_RE.search("how to mute the volume")
+
+    def test_calculator_excluded(self):
+        from sovereign_titan.agents.execution_paths import _SEARCH_ONLY_EXCLUSION_RE
+        assert _SEARCH_ONLY_EXCLUSION_RE.search("calculate 15 factorial")
+
+    def test_external_ai_excluded(self):
+        from sovereign_titan.agents.execution_paths import _SEARCH_ONLY_EXCLUSION_RE
+        assert _SEARCH_ONLY_EXCLUSION_RE.search("ask gemini about quantum physics")
+
+    def test_app_launch_excluded(self):
+        from sovereign_titan.agents.execution_paths import _SEARCH_ONLY_EXCLUSION_RE
+        assert _SEARCH_ONLY_EXCLUSION_RE.search("open notepad")
+
+    def test_normal_search_not_excluded(self):
+        from sovereign_titan.agents.execution_paths import _SEARCH_ONLY_EXCLUSION_RE
+        assert not _SEARCH_ONLY_EXCLUSION_RE.search("what is quantum computing")
+        assert not _SEARCH_ONLY_EXCLUSION_RE.search("who is the president of France")
+
+
+# ── YouTube URL scoring tests ──────────────────────────────────────────
+
+
+class TestYouTubeURLScoring:
+    """extract_best_url() penalizes channel/playlist URLs."""
+
+    def test_video_preferred_over_channel(self):
+        from sovereign_titan.agents.execution_paths import extract_best_url
+        text = (
+            "Results:\n"
+            "1. Kelly Clarkson Channel https://www.youtube.com/channel/UCoRUmyNL8KEYftmxRA2n3SQ\n"
+            "2. Since U Been Gone https://www.youtube.com/watch?v=R7UrFYvl5TE\n"
+        )
+        best = extract_best_url(text, "kelly clarkson")
+        assert "watch?v=" in best
+
+    def test_video_preferred_over_at_handle(self):
+        from sovereign_titan.agents.execution_paths import extract_best_url
+        text = (
+            "1. @someartist https://www.youtube.com/@someartist\n"
+            "2. Song https://www.youtube.com/watch?v=abc123\n"
+        )
+        best = extract_best_url(text, "some artist")
+        assert "watch?v=" in best
+
+    def test_video_preferred_over_playlist(self):
+        from sovereign_titan.agents.execution_paths import extract_best_url
+        text = (
+            "1. Playlist https://www.youtube.com/playlist?list=PLrAXtmErZgOeiKm4sgNOknGvNjby9efdf\n"
+            "2. Song https://www.youtube.com/watch?v=xyz789\n"
+        )
+        best = extract_best_url(text, "song name")
+        assert "watch?v=" in best
+
+
+# ── Classifier external_ai tests ──────────────────────────────────────
+
+
+class TestClassifierExternalAI:
+    """TaskClassifier routes external AI queries correctly."""
+
+    def test_ask_gemini(self):
+        from sovereign_titan.routing.classifier import TaskClassifier
+        assert TaskClassifier.classify("ask gemini what is 2+2") == "external_ai"
+
+    def test_use_claude(self):
+        from sovereign_titan.routing.classifier import TaskClassifier
+        assert TaskClassifier.classify("use claude to write a poem") == "external_ai"
+
+    def test_query_chatgpt(self):
+        from sovereign_titan.routing.classifier import TaskClassifier
+        assert TaskClassifier.classify("query chatgpt about quantum physics") == "external_ai"
+
+    def test_generate_image_dalle(self):
+        from sovereign_titan.routing.classifier import TaskClassifier
+        assert TaskClassifier.classify("generate image with dall-e of a sunset") == "external_ai"
+
+    def test_normal_query_not_external(self):
+        from sovereign_titan.routing.classifier import TaskClassifier
+        result = TaskClassifier.classify("what is the weather today")
+        assert result != "external_ai"
+
+
+# ── External AI fast-path regex tests ──────────────────────────────────
+
+
+class TestExternalAIFastPath:
+    """ReActAgent._EXTERNAL_AI_RE matches delegation requests."""
+
+    def test_ask_gemini_match(self):
+        from sovereign_titan.agents.react import ReActAgent
+        m = ReActAgent._EXTERNAL_AI_RE.search("ask gemini what is quantum computing")
+        assert m is not None
+        assert m.group("provider") == "gemini"
+        assert "quantum computing" in m.group("prompt")
+
+    def test_use_claude_match(self):
+        from sovereign_titan.agents.react import ReActAgent
+        m = ReActAgent._EXTERNAL_AI_RE.search("use claude to write a haiku")
+        assert m is not None
+        assert m.group("provider") == "claude"
+
+    def test_call_chatgpt_match(self):
+        from sovereign_titan.agents.react import ReActAgent
+        m = ReActAgent._EXTERNAL_AI_RE.search("call chatgpt about AI safety")
+        assert m is not None
+        assert m.group("provider") == "chatgpt"
+
+    def test_no_match_normal_query(self):
+        from sovereign_titan.agents.react import ReActAgent
+        m = ReActAgent._EXTERNAL_AI_RE.search("what is the weather today")
+        assert m is None

@@ -72,6 +72,16 @@ class TaskClassifier:
             (r'\b(documentation|readme|guide|tutorial|how[- ]to)\b', 1),
             (r'\b(write|create|generate)\b.+\b(documentation|api\s+docs|readme|guide)\b', 2),
         ],
+        "external_ai": [
+            # "ask gemini/claude/chatgpt ..."
+            (r'\b(?:ask|use|query|call|consult)\s+(?:gemini|claude|chatgpt|gpt|openai)\b', 5),
+            # "have gemini/claude/chatgpt ..."
+            (r'\b(?:have|let|get)\s+(?:gemini|claude|chatgpt|gpt|openai)\b', 4),
+            # "with gemini/claude/chatgpt"
+            (r'\bwith\s+(?:gemini|claude|chatgpt|gpt|openai)\b', 3),
+            # "generate image with DALL-E / Imagen"
+            (r'\b(?:generate|create|make)\b.+\b(?:image|picture|photo)\b.+\b(?:dall-?e|imagen)\b', 5),
+        ],
         "tool_use": [
             # Explicit program/process control verbs with a target (2 words minimum context)
             (r'\b(open|launch|start|run)\b.+\b(app|program|calculator|notepad|chrome|firefox|'

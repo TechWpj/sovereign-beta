@@ -650,7 +650,7 @@ class TitanAPIServer:
                     self.react_agent._verbosity_override = None
 
                 loop = asyncio.get_event_loop()
-                agent_metadata = None
+                agent_metadata = {"route": "unknown", "tools_used": [], "iterations": 0}
 
                 if fleet_role and fleet:
                     # Direct fleet role routing (e.g. sovereign-titan-coding)
@@ -677,6 +677,7 @@ class TitanAPIServer:
                     # on multi-token phrases (repeat_penalty only helps
                     # single-token repetition).
                     response_text = _trim_repetitive_output(response_text)
+                    agent_metadata["route"] = f"fleet_{fleet_role}"
                 elif use_deep and self.vector_store:
                     # SecurityKernel gate
                     if not self._authorize_action(ActionCategory.EXECUTE_TRADE, {"source": "api_deep"}):
@@ -748,6 +749,7 @@ class TitanAPIServer:
                                     max_tokens=request.max_tokens,
                                 ),
                             )
+                        agent_metadata["route"] = "model_nexus"
                     elif self.titan.cognitive_core:
                         async with gpu_scheduler.acquire(P0_CRITICAL):
                             result = await loop.run_in_executor(
@@ -755,8 +757,10 @@ class TitanAPIServer:
                                 lambda: self.titan.process(last_user_msg),
                             )
                         response_text = result.get("response", "")
+                        agent_metadata["route"] = "cognitive_core"
                     else:
                         response_text = "Cognitive core not available"
+                        agent_metadata["route"] = "fallback"
 
                 # Drain any queued notifications into the response
                 note_prefix = self._drain_notifications()
