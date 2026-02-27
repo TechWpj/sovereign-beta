@@ -231,3 +231,24 @@ TITAN_VALIDATION_THRESHOLD: float = float(os.environ.get("TITAN_VALIDATION_THRES
 TITAN_GEMINI_API_KEY: Optional[str] = os.environ.get("TITAN_GEMINI_API_KEY")
 TITAN_CLAUDE_API_KEY: Optional[str] = os.environ.get("TITAN_CLAUDE_API_KEY")
 TITAN_OPENAI_API_KEY: Optional[str] = os.environ.get("TITAN_OPENAI_API_KEY")
+
+# ---------------------------------------------------------------------------
+# Voice
+# ---------------------------------------------------------------------------
+TITAN_VOICE_ENABLED: bool = _bool(os.environ.get("TITAN_VOICE_ENABLED", "true"))
+"""Enable voice interface (STT + TTS)."""
+
+TITAN_VOICE_CONTINUOUS_LISTENING: bool = _bool(os.environ.get("TITAN_VOICE_CONTINUOUS_LISTENING", "false"))
+"""Start continuous listening on boot."""
+
+TITAN_VOICE_AUTO_RESPOND: bool = _bool(os.environ.get("TITAN_VOICE_AUTO_RESPOND", "false"))
+"""Automatically speak agent replies via TTS."""
+
+TITAN_VOICE_WHISPER_MODEL: str = os.environ.get("TITAN_VOICE_WHISPER_MODEL", "base")
+"""Whisper model size: tiny | base | small | medium | large."""
+
+TITAN_VOICE_WAKE_WORD: str = os.environ.get("TITAN_VOICE_WAKE_WORD", "titan")
+"""Wake word that must prefix voice input (empty string disables)."""
+
+TITAN_VOICE_LISTEN_DURATION: float = float(os.environ.get("TITAN_VOICE_LISTEN_DURATION", "5"))
+"""Seconds to record per listening cycle."""

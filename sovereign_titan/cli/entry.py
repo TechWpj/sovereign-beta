@@ -165,7 +165,15 @@ def create_enhanced_titan(config: Optional[Dict] = None):
     titan.ingestion = DocumentIngestionPipeline(titan.vector_store)
 
     # Voice interface
-    titan.voice = VoiceInterface()
+    titan.voice = VoiceInterface(
+        whisper_model=settings.TITAN_VOICE_WHISPER_MODEL,
+        wake_word=settings.TITAN_VOICE_WAKE_WORD or None,
+        listen_duration=settings.TITAN_VOICE_LISTEN_DURATION,
+    )
+    if settings.TITAN_VOICE_CONTINUOUS_LISTENING:
+        titan.voice.listening = True
+    if settings.TITAN_VOICE_AUTO_RESPOND:
+        titan.voice.auto_respond = True
 
     # Computer use
     titan.computer = ComputerUseInterface(titan.vision)

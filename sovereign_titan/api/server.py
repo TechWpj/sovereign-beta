@@ -435,6 +435,30 @@ class TitanAPIServer:
             if workflow_engine:
                 asyncio.create_task(workflow_engine.start_scheduler())
 
+            # Voice: wire process callback + auto-start continuous listening
+            voice = getattr(self.titan, "voice", None)
+            if voice:
+                def _voice_process(text: str) -> str:
+                    """Send voice input through chat pipeline, return response."""
+                    if self.react_agent:
+                        try:
+                            result = self.react_agent.run(text)
+                            return result.get("answer", str(result))
+                        except Exception as exc:
+                            return f"Error: {exc}"
+                    elif self.titan.cognitive_core:
+                        try:
+                            result = self.titan.process(text)
+                            return result.get("response", str(result))
+                        except Exception as exc:
+                            return f"Error: {exc}"
+                    return "No model available"
+
+                voice._process_callback = _voice_process
+
+                if voice.listening:
+                    voice._bg_task = asyncio.create_task(voice.run_background_loop())
+
         self._register_routes(app)
         self._mount_frontend(app)
 
@@ -1090,6 +1114,53 @@ class TitanAPIServer:
                 status_code=503,
                 detail="No STT backend available (install SpeechRecognition or openai-whisper)",
             )
+
+        # ---------------------------------------------------------------
+        # Voice control endpoints (continuous listening + auto respond)
+        # ---------------------------------------------------------------
+
+        @app.get("/v1/voice/status")
+        async def voice_status():
+            """Get full voice subsystem status."""
+            voice = getattr(self.titan, "voice", None)
+            if not voice:
+                return {
+                    "stt_available": False,
+                    "tts_available": False,
+                    "continuous_listening": False,
+                    "auto_respond": False,
+                    "wake_word": None,
+                }
+            return voice.get_status()
+
+        @app.post("/v1/voice/listen/toggle")
+        async def voice_listen_toggle():
+            """Toggle continuous listening on/off.
+
+            If turning on and background loop not running, starts it.
+            Returns {"listening": bool}.
+            """
+            voice = getattr(self.titan, "voice", None)
+            if not voice:
+                raise HTTPException(status_code=503, detail="Voice interface not available")
+            new_state = voice.toggle_listening()
+            if new_state:
+                # Start background loop if not already running
+                if voice._bg_task is None or voice._bg_task.done():
+                    voice._bg_task = asyncio.create_task(voice.run_background_loop())
+            return {"listening": new_state}
+
+        @app.post("/v1/voice/auto-respond/toggle")
+        async def voice_auto_respond_toggle():
+            """Toggle auto voice respond on/off.
+
+            Returns {"auto_respond": bool}.
+            """
+            voice = getattr(self.titan, "voice", None)
+            if not voice:
+                raise HTTPException(status_code=503, detail="Voice interface not available")
+            new_state = voice.toggle_auto_respond()
+            return {"auto_respond": new_state}
 
         # ---------------------------------------------------------------
         # Consciousness + Background Task endpoints
