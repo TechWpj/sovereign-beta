@@ -17,10 +17,16 @@ DISTILL_THRESHOLD = 3000
 # Max output from the distillation model.
 DISTILL_MAX_TOKENS = 400
 
+_NO_DATA_MARKER = "[NO RELEVANT DATA FOUND]"
+
 _DISTILL_PROMPT = """\
 You are a data extraction assistant. The user ran a tool and got a long output.
 Extract ONLY the information relevant to their task. Be concise — bullet points preferred.
 Discard boilerplate, repeated data, and irrelevant details.
+
+CRITICAL: If the exact information requested is NOT present in the text, you MUST \
+output strictly `[NO RELEVANT DATA FOUND]`. Do not infer, guess, or summarize \
+other information.
 
 Tool: {tool_name}
 User's task: {task}
@@ -68,16 +74,28 @@ class ObservationDistiller:
         try:
             result = self._model.generate(
                 prompt=prompt,
-                system="You extract relevant data from tool outputs. Be concise.",
+                system="You extract relevant data from tool outputs. Be concise. "
+                       "If the requested information is not present, output exactly: "
+                       "[NO RELEVANT DATA FOUND]",
                 temperature=0.1,
                 max_tokens=DISTILL_MAX_TOKENS,
             )
-            if result and len(result.strip()) > 20:
-                logger.debug(
-                    "Distilled %d chars -> %d chars",
-                    len(observation), len(result),
-                )
-                return result.strip()
+            if result and result.strip():
+                stripped = result.strip()
+                # Null-state check: if the model found no relevant data,
+                # return None so the caller drops this chunk entirely.
+                if _NO_DATA_MARKER in stripped:
+                    logger.debug(
+                        "Distiller returned no-data marker for %d char observation",
+                        len(observation),
+                    )
+                    return None
+                if len(stripped) > 20:
+                    logger.debug(
+                        "Distilled %d chars -> %d chars",
+                        len(observation), len(stripped),
+                    )
+                    return stripped
         except Exception as exc:
             logger.debug("Distillation model failed: %s", exc)
 

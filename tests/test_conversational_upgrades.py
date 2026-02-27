@@ -311,11 +311,11 @@ class TestPromptRegistry:
         assert count >= 1
 
     def test_real_prompt_library(self):
-        """The actual prompt_library/ directory should have 15 .md files."""
+        """The actual prompt_library/ directory should have 17 .md files."""
         from sovereign_titan.prompts.registry import _DEFAULT_LIBRARY_DIR
         if _DEFAULT_LIBRARY_DIR.is_dir():
             md_files = list(_DEFAULT_LIBRARY_DIR.glob("*.md"))
-            assert len(md_files) == 15, f"Expected 15 .md files, found {len(md_files)}: {[f.name for f in md_files]}"
+            assert len(md_files) == 17, f"Expected 17 .md files, found {len(md_files)}: {[f.name for f in md_files]}"
 
     def test_classifier_extended_categories(self):
         """TaskClassifier should have the new category patterns."""

@@ -25,6 +25,8 @@ _CATEGORY_FILES: Dict[str, str] = {
     "education": "education_tutoring.md",
     "technical_writing": "technical_writing.md",
     "data_extraction": "data_extraction.md",
+    "opinion": "opinion.md",
+    "external_ai": "external_ai.md",
 }
 
 # Default prompt library directory (project root / prompt_library)

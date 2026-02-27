@@ -1948,7 +1948,7 @@ class InnerMonologue:
         efficiencies = self._mode_efficiency.get(mode, [])
         if len(efficiencies) < 5:
             return 0  # Not enough data, use full prompts
-        recent = efficiencies[-10:]
+        recent = list(efficiencies)[-10:]
         avg = sum(recent) / len(recent)
         if avg > 0.15:
             return 2  # Very efficient, use minimal prompts
@@ -1959,14 +1959,14 @@ class InnerMonologue:
     def _adjust_mode_weights(self) -> None:
         """Adjust mode weights based on success rates AND efficiency."""
         for mode in ConsciousnessMode:
-            outcomes = self._mode_outcomes.get(mode, [])
+            outcomes = list(self._mode_outcomes.get(mode, []))
             if len(outcomes) < 3:
                 continue  # Not enough data yet
 
             success_rate = sum(outcomes) / len(outcomes)
 
             # Factor in efficiency
-            eff_list = self._mode_efficiency.get(mode, [])
+            eff_list = list(self._mode_efficiency.get(mode, []))
             avg_efficiency = 0.05  # default
             if eff_list:
                 avg_efficiency = sum(eff_list[-10:]) / len(eff_list[-10:])

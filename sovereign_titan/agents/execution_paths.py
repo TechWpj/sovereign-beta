@@ -135,6 +135,9 @@ class ExecutionStep:
         delay: Seconds to wait after this step (for UI to settle).
         provides: Variable names this step's extract() produces.
         needs: Variable names this step's build_params() requires.
+        condition: Optional callable — skip this step if it returns False.
+        on_fail: Failure policy: "abort" (default), "skip", or "retry".
+        max_retries: Number of retries when on_fail is "retry".
     """
     tool: str
     build_params: Callable[..., Dict[str, Any]]
@@ -143,6 +146,9 @@ class ExecutionStep:
     delay: float = 0.0
     provides: set = field(default_factory=set)
     needs: set = field(default_factory=set)
+    condition: Optional[Callable[[Dict], bool]] = None
+    on_fail: str = "abort"
+    max_retries: int = 0
 
 
 # ---------------------------------------------------------------------------
@@ -278,7 +284,9 @@ def _extract_play_media(task: str) -> Dict[str, str]:
         '', media, flags=re.IGNORECASE,
     )
 
-    return {"query": f"{media} YouTube", "media_name": media, "browser": "chrome"}
+    # Append music-context keywords so search engines auto-correct
+    # phonetic misspellings (e.g. "ever bean by yebbs" → "Evergreen by Yebba")
+    return {"query": f"{media} official song audio YouTube", "media_name": media, "browser": "chrome"}
 
 
 def _extract_open_website(task: str) -> Dict[str, str]:
@@ -598,6 +606,53 @@ def _build_code_execute_params(
     return {"code": variables.get("code", "")}
 
 
+def _extract_document_create(task: str) -> Dict[str, str]:
+    """Extract document type, path, and title from create/write/draft commands."""
+    task_lower = task.lower()
+
+    # Determine document type
+    if any(w in task_lower for w in ("excel", "spreadsheet", "xlsx")):
+        action = "excel"
+        ext = ".xlsx"
+    elif any(w in task_lower for w in ("pdf",)):
+        action = "pdf"
+        ext = ".pdf"
+    else:
+        action = "word"
+        ext = ".docx"
+
+    # Try to extract a title / subject
+    title_match = re.search(
+        r'(?:about|on|regarding|titled?|called|named)\s+(.+?)(?:\s+(?:in|as|to)\s+|\s*$)',
+        task, re.IGNORECASE,
+    )
+    title = title_match.group(1).strip().rstrip('.') if title_match else ""
+
+    # Try to extract output path
+    path_match = re.search(
+        r'(?:to|as|save\s+(?:to|as)|output\s+to)\s+([^\s]+' + re.escape(ext) + r')',
+        task, re.IGNORECASE,
+    )
+    path = path_match.group(1) if path_match else ""
+
+    return {"action": action, "title": title, "path": path, "ext": ext}
+
+
+def _build_document_create_params(
+    task: str, variables: Dict[str, str], prev_result: Any = None,
+) -> Dict[str, Any]:
+    action = variables.get("action", "word")
+    title = variables.get("title", "")
+    path = variables.get("path", "")
+    # Content comes from previous step (research results) or the task itself
+    content = ""
+    if prev_result:
+        content = str(prev_result.output if hasattr(prev_result, "output") else prev_result)
+    if not content:
+        content = variables.get("content", title or task)
+    return {"action": action, "path": path, "title": title, "content": content}
+
+
 def _build_install_software_params(
     task: str, variables: Dict[str, str], prev_result: Any = None,
 ) -> Dict[str, Any]:
@@ -784,7 +839,8 @@ class ExecutionPathRouter:
             name="play_media_on_youtube",
             pattern=re.compile(
                 r'\b(?:play|watch|listen\s+to)\b.*\b(?:on\s+)?(?:youtube|browser|chrome)\b|'
-                r'\b(?:open\s+)?(?:youtube|chrome)\b.*\b(?:play|watch|listen)\b',
+                r'\b(?:open\s+)?(?:youtube|chrome)\b.*\b(?:play|watch|listen)\b|'
+                r'\b(?:play|listen\s+to)\s+(?:the\s+(?:song|video|music)\s+)?[\w\s]+\s+by\s+',
                 re.IGNORECASE,
             ),
             steps=[
@@ -1114,6 +1170,34 @@ class ExecutionPathRouter:
             priority=65,
         ))
 
+        # ----- Path: create_document -----
+        self.register(ExecutionPath(
+            name="create_document",
+            pattern=re.compile(
+                r'\b(?:create|write|draft|generate|make|build)\b.*'
+                r'\b(?:word|report|memo|proposal|letter|resume|excel|spreadsheet|pdf|document|docx|xlsx)\b',
+                re.IGNORECASE,
+            ),
+            steps=[
+                ExecutionStep(
+                    tool="document_create",
+                    build_params=_build_document_create_params,
+                    description="Create the requested document",
+                ),
+            ],
+            description="Create a Word, Excel, or PDF document",
+            extract_params=_extract_document_create,
+            priority=60,
+        ))
+
+        # ----- Web workflow paths (Phase 3E) -----
+        try:
+            from sovereign_titan.agents.web_workflows import get_web_workflow_paths
+            for wp in get_web_workflow_paths():
+                self.register(wp)
+        except ImportError:
+            logger.debug("Web workflow paths not available")
+
     # ------------------------------------------------------------------
     # Path matching
     # ------------------------------------------------------------------
@@ -1255,6 +1339,15 @@ class ExecutionPathRouter:
                 step.tool, step.description,
             )
 
+            # Conditional step — skip if condition returns False
+            if step.condition is not None:
+                try:
+                    if not step.condition(variables):
+                        logger.info("Step %d skipped (condition not met)", step_num)
+                        continue
+                except Exception as exc:
+                    logger.warning("Step %d condition check failed: %s", step_num, exc)
+
             # Check that all needed variables exist before building params
             if step.needs:
                 missing = {v for v in step.needs if v not in variables or not variables.get(v)}
@@ -1291,34 +1384,56 @@ class ExecutionPathRouter:
                 answer_parts.append(f"Failed at step {step_num}: could not prepare parameters.")
                 break
 
-            # Execute the tool
-            tools_used.append({"tool": step.tool, "input": tool_params})
-            reasoning_trace.append({
-                "thought": f"Step {step_num}/{len(path.steps)}: {step.description}",
-                "action": step.tool,
-                "action_input": tool_params,
-            })
+            # Execute the tool (with retry support)
+            max_attempts = (step.max_retries + 1) if step.on_fail == "retry" else 1
+            result = None
+            step_failed = False
 
-            try:
-                result = self.tools.execute(step.tool, **tool_params)
-            except Exception as exc:
-                logger.error("Step %d tool execution failed: %s", step_num, exc)
-                reasoning_trace[-1]["observation"] = f"Error: {exc}"
-                success = False
-                answer_parts.append(f"Failed at step {step_num}: {exc}")
-                break
+            for attempt in range(max_attempts):
+                tools_used.append({"tool": step.tool, "input": tool_params})
+                reasoning_trace.append({
+                    "thought": f"Step {step_num}/{len(path.steps)}: {step.description}"
+                               + (f" (attempt {attempt + 1}/{max_attempts})" if max_attempts > 1 else ""),
+                    "action": step.tool,
+                    "action_input": tool_params,
+                })
 
-            last_result = result
-            result_str = str(result.output if result.success else result.error)
-            reasoning_trace[-1]["observation"] = result_str[:500]
+                try:
+                    result = self.tools.execute(step.tool, **tool_params)
+                except Exception as exc:
+                    logger.error("Step %d tool execution failed: %s", step_num, exc)
+                    reasoning_trace[-1]["observation"] = f"Error: {exc}"
+                    if attempt < max_attempts - 1:
+                        logger.info("Retrying step %d (%d/%d)", step_num, attempt + 2, max_attempts)
+                        continue
+                    step_failed = True
+                    answer_parts.append(f"Failed at step {step_num}: {exc}")
+                    break
 
-            if not result.success:
-                logger.warning(
-                    "Step %d failed: %s", step_num, result.error,
-                )
+                last_result = result
+                result_str = str(result.output if result.success else result.error)
+                reasoning_trace[-1]["observation"] = result_str[:500]
+
+                if result.success:
+                    break  # Success — exit retry loop
+
+                # Step failed
+                if attempt < max_attempts - 1:
+                    logger.info("Step %d failed, retrying (%d/%d): %s",
+                                step_num, attempt + 2, max_attempts, result.error)
+                    continue
+                step_failed = True
+
+            if step_failed:
+                if step.on_fail == "skip":
+                    logger.info("Step %d failed but on_fail=skip, continuing", step_num)
+                    continue
+                # "abort" or exhausted retries
+                logger.warning("Step %d failed: %s", step_num, result.error if result else "unknown")
                 success = False
                 answer_parts.append(
-                    f"Step {step_num} ({step.tool}) failed: {result.error}"
+                    f"Step {step_num} ({step.tool}) failed: "
+                    f"{result.error if result else 'execution error'}"
                 )
                 break
 
@@ -1415,6 +1530,15 @@ class ExecutionPathRouter:
         for i, step in enumerate(path.steps):
             step_num = i + 1
 
+            # Conditional step — skip if condition returns False
+            if step.condition is not None:
+                try:
+                    if not step.condition(variables):
+                        logger.info("Step %d skipped (condition not met)", step_num)
+                        continue
+                except Exception as exc:
+                    logger.warning("Step %d condition check failed: %s", step_num, exc)
+
             # Check that all needed variables exist before building params
             if step.needs:
                 missing = {v for v in step.needs if v not in variables or not variables.get(v)}
@@ -1447,41 +1571,62 @@ class ExecutionPathRouter:
                 error_msg = f"Failed to prepare step {step_num}: {exc}"
                 break
 
-            yield {
-                "type": "thought",
-                "content": f"Step {step_num}/{len(path.steps)}: {step.description}",
-            }
-            yield {"type": "tool_call", "tool": step.tool, "input": tool_params}
-            yield {"type": "status", "content": f"running {step.tool}..."}
+            # Execute with retry support
+            max_attempts = (step.max_retries + 1) if step.on_fail == "retry" else 1
+            result = None
+            step_failed = False
 
-            # Execute
-            try:
-                result = self.tools.execute(step.tool, **tool_params)
-            except Exception as exc:
+            for attempt in range(max_attempts):
+                suffix = f" (attempt {attempt + 1}/{max_attempts})" if max_attempts > 1 else ""
+                yield {
+                    "type": "thought",
+                    "content": f"Step {step_num}/{len(path.steps)}: {step.description}{suffix}",
+                }
+                yield {"type": "tool_call", "tool": step.tool, "input": tool_params}
+                yield {"type": "status", "content": f"running {step.tool}..."}
+
+                try:
+                    result = self.tools.execute(step.tool, **tool_params)
+                except Exception as exc:
+                    yield {
+                        "type": "tool_result",
+                        "tool": step.tool,
+                        "output": str(exc),
+                        "success": False,
+                    }
+                    if attempt < max_attempts - 1:
+                        continue
+                    step_failed = True
+                    error_msg = f"Step {step_num} failed: {exc}"
+                    break
+
+                tools_used.append({"tool": step.tool, "input": tool_params})
+                last_result = result
+                result_str = str(result.output if result.success else result.error)
+
                 yield {
                     "type": "tool_result",
                     "tool": step.tool,
-                    "output": str(exc),
-                    "success": False,
+                    "output": result_str[:1000],
+                    "success": result.success,
                 }
+
+                if result.success:
+                    break  # Success — exit retry loop
+
+                if attempt < max_attempts - 1:
+                    continue
+                step_failed = True
+
+            if step_failed:
+                if step.on_fail == "skip":
+                    logger.info("Step %d failed but on_fail=skip, continuing", step_num)
+                    continue
                 success = False
-                error_msg = f"Step {step_num} failed: {exc}"
-                break
-
-            tools_used.append({"tool": step.tool, "input": tool_params})
-            last_result = result
-            result_str = str(result.output if result.success else result.error)
-
-            yield {
-                "type": "tool_result",
-                "tool": step.tool,
-                "output": result_str[:1000],
-                "success": result.success,
-            }
-
-            if not result.success:
-                success = False
-                error_msg = f"Step {step_num} ({step.tool}) failed: {result.error}"
+                error_msg = (
+                    f"Step {step_num} ({step.tool}) failed: "
+                    f"{result.error if result else 'execution error'}"
+                )
                 break
 
             # Extract variables
@@ -1611,6 +1756,18 @@ class ExecutionPathRouter:
         if name == "focus_window":
             window = variables.get("window", "the window")
             return f"Switched focus to {window}."
+
+        if name == "create_document":
+            title = variables.get("title", "")
+            doc_path = variables.get("path", "")
+            action = variables.get("action", "document")
+            label = {"word": "Word document", "excel": "Excel spreadsheet",
+                      "pdf": "PDF"}.get(action, "document")
+            if doc_path:
+                return f"Created {label}: {doc_path}" + (f" — {title}" if title else "")
+            if last_result and hasattr(last_result, "output"):
+                return str(last_result.output)
+            return f"Created {label}." + (f" Title: {title}" if title else "")
 
         # Generic
         steps_desc = ", ".join(t["tool"] for t in tools_used)

@@ -87,6 +87,7 @@ TOOL SELECTION — ALWAYS pick the MOST SPECIFIC tool:
 - Docker / WSL                       → container_control
 - "ask Claude/ChatGPT/Gemini"        → external_ai (provider, prompt)
 - "generate image with DALL-E"       → external_ai (provider: chatgpt, image_prompt)
+- create Word/Excel/PDF              → document_create (action: word|excel|pdf, content: markdown-like)
 - ONLY use "shell" if no other tool fits. Never use shell to open programs.
 
 CHOOSING BETWEEN SIMILAR TOOLS:
@@ -1185,6 +1186,29 @@ COMMUNICATION RULES:
             pass
         return None
 
+    # ------------------------------------------------------------------
+    # Complexity estimation — hybrid UX
+    # ------------------------------------------------------------------
+
+    _BACKGROUND_RE = re.compile(
+        r'\b(?:research|analyze|compare|build|create|monitor)\b.*'
+        r'\b(?:report|document|analysis|spreadsheet|presentation)\b|'
+        r'\b(?:book|reserve|purchase|order|register)\b|'
+        r'\b(?:monitor|track|watch)\b.*\b(?:price|stock|change|update)\b',
+        re.IGNORECASE,
+    )
+
+    def _estimate_complexity(self, task: str) -> str:
+        """Classify a task as 'inline' or 'background'.
+
+        Background tasks are complex, multi-step workflows that should
+        be auto-promoted to the BackgroundTaskManager so the user gets
+        an immediate response with a task ID.
+        """
+        if self._BACKGROUND_RE.search(task):
+            return "background"
+        return "inline"
+
     def _try_fast_launch(self, task: str) -> Optional[Dict[str, Any]]:
         """Fast-path for 'open/launch X' when X is an installed app.
 
@@ -1499,6 +1523,23 @@ COMMUNICATION RULES:
             self.logger.info("Execution path for: %s", task[:60])
             self._record_session_turn(task, path_result.get("answer", ""))
             return path_result
+
+        # Auto-promote complex tasks to background
+        bg_manager = getattr(self, 'bg_manager', None)
+        if bg_manager and self._estimate_complexity(task) == "background":
+            try:
+                task_id = bg_manager.submit(task)
+                self.logger.info("Auto-promoted to background task %s: %s", task_id, task[:60])
+                self._record_session_turn(task, f"Background task {task_id} started.")
+                return {
+                    "answer": f"This is a complex task — I've started it in the background. Task ID: {task_id}",
+                    "reasoning_trace": [],
+                    "tools_used": [],
+                    "iterations": 0,
+                    "background_task_id": task_id,
+                }
+            except Exception as exc:
+                self.logger.debug("Background promotion failed, falling through: %s", exc)
 
         # Fast path: external AI delegation ("ask gemini ...", "use claude ...")
         ext_result = self._try_external_ai(task)

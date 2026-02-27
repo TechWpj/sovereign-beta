@@ -448,20 +448,29 @@ Be specific about relationship types (founded, works_at, located_in, part_of, et
             with open(self.persist_path, 'r') as f:
                 data = json.load(f)
 
-            for eid, edata in data.get("entities", {}).items():
-                entity = KnowledgeEntity(
-                    edata["id"], edata["name"], edata["type"], edata.get("properties")
-                )
-                self.entities[eid] = entity
-                self._type_index[entity.entity_type].add(eid)
+            entities_raw = data.get("entities", {})
+            relations_raw = data.get("relations", {})
 
-            for rid, rdata in data.get("relations", {}).items():
-                relation = KnowledgeRelation(
-                    rdata["source"], rdata["relation"], rdata["target"], rdata.get("properties")
-                )
-                self.relations[rid] = relation
-                self._relation_index[relation.source_id][relation.relation_type].append(relation.target_id)
-                self._reverse_relation_index[relation.target_id][relation.relation_type].append(relation.source_id)
+            # Handle corrupted formats: if entities/relations were saved
+            # as a list instead of a dict, skip them gracefully.
+            if isinstance(entities_raw, dict):
+                for eid, edata in entities_raw.items():
+                    entity = KnowledgeEntity(
+                        edata["id"], edata["name"], edata["type"], edata.get("properties")
+                    )
+                    self.entities[eid] = entity
+                    self._type_index[entity.entity_type].add(eid)
+
+            if isinstance(relations_raw, dict):
+                for rid, rdata in relations_raw.items():
+                    relation = KnowledgeRelation(
+                        rdata["source"], rdata["relation"], rdata["target"], rdata.get("properties")
+                    )
+                    self.relations[rid] = relation
+                    self._relation_index[relation.source_id][relation.relation_type].append(relation.target_id)
+                    self._reverse_relation_index[relation.target_id][relation.relation_type].append(relation.source_id)
+            elif isinstance(relations_raw, list) and relations_raw:
+                self.logger.warning("Relations stored as list — migrating to dict format on next save")
 
             self.logger.info(f"Loaded {len(self.entities)} entities, {len(self.relations)} relations")
         except Exception as e:

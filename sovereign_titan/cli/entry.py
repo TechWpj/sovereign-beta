@@ -285,6 +285,28 @@ def create_enhanced_titan(config: Optional[Dict] = None):
     if hasattr(titan, 'deep_analysis') and titan.deep_analysis and titan.tool_memory:
         titan.deep_analysis.tool_memory = titan.tool_memory
 
+    # Wire ObservationDistiller into DeepAnalysis (Risk Fix: prevents hallucination poisoning)
+    if hasattr(titan, 'deep_analysis') and titan.deep_analysis:
+        if hasattr(titan, 'react_agent') and titan.react_agent:
+            distiller = getattr(titan.react_agent, 'distiller', None)
+            if distiller:
+                titan.deep_analysis.distiller = distiller
+
+    # Wire MapReduceResearchDAG for factual research tasks (Phase 4)
+    try:
+        from sovereign_titan.agents.research_dag import MapReduceResearchDAG
+        if hasattr(titan, 'deep_analysis') and titan.deep_analysis:
+            distiller = getattr(titan.deep_analysis, 'distiller', None)
+            titan.research_dag = MapReduceResearchDAG(
+                model_nexus=titan.deep_analysis.model,
+                tool_registry=titan.tool_registry,
+                distiller=distiller,
+            )
+    except Exception as exc:
+        import logging
+        logging.getLogger("entry").debug("MapReduceResearchDAG init failed: %s", exc)
+        titan.research_dag = None
+
     # API server
     titan.api_server = TitanAPIServer(titan)
 

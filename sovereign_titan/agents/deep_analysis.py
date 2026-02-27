@@ -20,6 +20,9 @@ class DeepAnalysisPipeline:
     Each phase runs in a fresh context window with its own ReActAgent,
     stores findings in vector memory, and a final synthesis step
     combines all findings into a comprehensive result.
+
+    For factual research tasks, delegates to MapReduceResearchDAG
+    (parallel search + distill + synthesize) instead of sequential phases.
     """
 
     def __init__(
@@ -29,12 +32,14 @@ class DeepAnalysisPipeline:
         vector_store: VectorMemoryStore,
         tool_memory=None,
         inner_monologue=None,
+        distiller=None,
     ):
         self.model = model_nexus
         self.tools = tool_registry
         self.vector_store = vector_store
         self.tool_memory = tool_memory
         self.inner_monologue = inner_monologue
+        self.distiller = distiller
         self.logger = logging.getLogger("DeepAnalysis")
 
     # Pre-screening patterns to reject tasks that shouldn't use deep analysis
@@ -55,6 +60,14 @@ class DeepAnalysisPipeline:
         re.IGNORECASE,
     )
 
+    _FACTUAL_RESEARCH_RE = re.compile(
+        r'\b(?:research|compare|analyze|investigate|survey|review|study)\b.*'
+        r'\b(?:trends?|market|industry|technology|history|impact|statistics|data)\b|'
+        r'\b(?:what\s+are|how\s+does?|explain|overview\s+of|summary\s+of)\b.*'
+        r'\b(?:trends?|effects?|differences?|advantages?|features?)\b',
+        re.IGNORECASE,
+    )
+
     def _should_use_deep_analysis(self, task: str) -> Tuple[bool, Optional[str]]:
         """Check if the task is appropriate for deep analysis.
 
@@ -66,6 +79,14 @@ class DeepAnalysisPipeline:
         if self._CREATIVE_RE.search(task):
             return False, None
         return True, None
+
+    def _is_factual_research(self, task: str) -> bool:
+        """Check if the task is factual research suitable for Map-Reduce DAG."""
+        if self._OPINION_RE.search(task):
+            return False
+        if self._CREATIVE_RE.search(task):
+            return False
+        return bool(self._FACTUAL_RESEARCH_RE.search(task))
 
     def _try_quick_answer(self, task: str) -> Optional[str]:
         """Quick web search for factual queries before launching full pipeline."""
@@ -114,6 +135,23 @@ class DeepAnalysisPipeline:
             self.logger.info("Quick answer found for: %s", task[:80])
             yield {"type": "answer", "content": quick}
             return
+
+        # Delegate factual research to MapReduceResearchDAG (Phase 4)
+        if self._is_factual_research(task):
+            try:
+                from sovereign_titan.agents.research_dag import MapReduceResearchDAG
+                dag = MapReduceResearchDAG(
+                    model_nexus=self.model,
+                    tool_registry=self.tools,
+                    distiller=self.distiller,
+                )
+                self.logger.info("Delegating to MapReduceResearchDAG: %s", task[:80])
+                yield from dag.run_streaming(task, system_prompt_override)
+                return
+            except Exception as exc:
+                self.logger.warning(
+                    "MapReduceResearchDAG failed, falling back to phases: %s", exc,
+                )
 
         task_id = uuid.uuid4().hex[:8]
         collection = f"deep_task_{task_id}"
@@ -315,6 +353,26 @@ class DeepAnalysisPipeline:
                 # Pass through inner events with phase number
                 event["phase"] = phase_num
                 yield event
+
+        # Compress findings through distiller if available and large
+        if findings and self.distiller and len(findings) > 3000:
+            distilled = self.distiller.distill(
+                findings, tool_name="deep_analysis_phase",
+                task=original_task,
+            )
+            if distilled is None:
+                # Null-state: distiller found no relevant data — drop this chunk
+                self.logger.info(
+                    "Phase %d findings dropped by distiller (no relevant data)",
+                    phase_num,
+                )
+                findings = ""
+            else:
+                self.logger.info(
+                    "Phase %d findings distilled: %d -> %d chars",
+                    phase_num, len(findings), len(distilled),
+                )
+                findings = distilled
 
         # Store findings in vector memory
         if findings:

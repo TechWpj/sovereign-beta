@@ -52,13 +52,20 @@ class BGTask:
 
 
 class BackgroundTaskManager:
-    """Queue and execute background tasks using ReActAgent."""
+    """Queue and execute background tasks using ReActAgent.
 
-    def __init__(self) -> None:
+    Risk Fix (Phase 3 — Concurrency Safety):
+        Uses asyncio.Lock for all file I/O and shared-state mutations to
+        prevent state collisions when background tasks run parallel to
+        inline tasks.  A semaphore caps concurrent task execution.
+    """
+
+    def __init__(self, max_concurrent: int = 2) -> None:
         self._queue: asyncio.Queue[BGTask] = asyncio.Queue()
         self._tasks: Dict[str, BGTask] = {}
         self._task: Optional[asyncio.Task] = None
         self._running = False
+        self._max_concurrent = max_concurrent
 
         self._model: Optional[ModelNexus] = None
         self._tool_registry: Optional[ToolRegistry] = None
@@ -66,6 +73,10 @@ class BackgroundTaskManager:
 
         self._progress_callbacks: List[Callable] = []
         self._completion_callbacks: List[Callable] = []
+
+        # Concurrency safety primitives
+        self._io_lock: asyncio.Lock = asyncio.Lock()
+        self._semaphore: Optional[asyncio.Semaphore] = None
 
     # ------------------------------------------------------------------
     # Public API
@@ -82,8 +93,12 @@ class BackgroundTaskManager:
         self._tool_registry = tool_registry
         self._inner_monologue = inner_monologue
         self._running = True
+        self._semaphore = asyncio.Semaphore(self._max_concurrent)
         self._task = asyncio.create_task(self._process_loop())
-        logger.info("Background task manager started")
+        logger.info(
+            "Background task manager started (max_concurrent=%d)",
+            self._max_concurrent,
+        )
 
     async def stop(self) -> None:
         """Stop the processor."""
@@ -162,10 +177,15 @@ class BackgroundTaskManager:
     # ------------------------------------------------------------------
 
     async def _process_loop(self) -> None:
-        """Process queued tasks one at a time."""
+        """Process queued tasks with semaphore-controlled concurrency.
+
+        Risk Fix (Phase 3): Instead of serial one-at-a-time processing,
+        each task gets its own asyncio.Task guarded by a Semaphore so up
+        to max_concurrent tasks run simultaneously without overwhelming
+        the GPU or causing file I/O collisions.
+        """
         while self._running:
             try:
-                # Wait up to 1 second for a task, then loop to check _running
                 try:
                     task = await asyncio.wait_for(self._queue.get(), timeout=1.0)
                 except asyncio.TimeoutError:
@@ -174,13 +194,19 @@ class BackgroundTaskManager:
                 if task.status == "cancelled":
                     continue
 
-                await self._execute_task(task)
+                # Launch task under semaphore — won't exceed max_concurrent
+                asyncio.create_task(self._guarded_execute(task))
 
             except asyncio.CancelledError:
                 break
             except Exception as exc:
                 logger.error("Process loop error: %s", exc)
                 await asyncio.sleep(2)
+
+    async def _guarded_execute(self, task: BGTask) -> None:
+        """Execute a task under the concurrency semaphore."""
+        async with self._semaphore:
+            await self._execute_task(task)
 
     def _build_task_context(self) -> Optional[str]:
         """Gather recent thoughts and time context to pass to the agent."""
@@ -200,11 +226,19 @@ class BackgroundTaskManager:
         return "\n".join(parts) if parts else None
 
     async def _execute_task(self, task: BGTask) -> None:
-        """Execute a single task using a fresh ReActAgent with timeout."""
+        """Execute a single task using a fresh ReActAgent with timeout.
+
+        Risk Fix (Phase 3 — Concurrency Safety):
+            Shared-state mutations (task status, progress) and file I/O
+            are guarded by _io_lock to prevent corruption when multiple
+            background tasks run concurrently.  Synchronous agent work
+            is offloaded via run_in_executor to avoid blocking the loop.
+        """
         from sovereign_titan.agents.react import ReActAgent
 
-        task.status = "running"
-        task.started_at = time.time()
+        async with self._io_lock:
+            task.status = "running"
+            task.started_at = time.time()
         logger.info("Executing task %s: %s", task.id, task.description[:60])
 
         # Notify progress
@@ -245,7 +279,9 @@ class BackgroundTaskManager:
                     if step is None:
                         break
 
-                    task.progress.append(step)
+                    # Guard shared-state mutation with lock
+                    async with self._io_lock:
+                        task.progress.append(step)
 
                     # Broadcast progress
                     for cb in self._progress_callbacks:
@@ -263,21 +299,24 @@ class BackgroundTaskManager:
             # Apply timeout
             answer_text = await asyncio.wait_for(_run_agent(), timeout=timeout)
 
-            task.status = "completed"
-            task.completed_at = time.time()
-            task.result = answer_text
+            async with self._io_lock:
+                task.status = "completed"
+                task.completed_at = time.time()
+                task.result = answer_text
             logger.info("Task %s completed", task.id)
 
         except asyncio.TimeoutError:
-            task.status = "failed"
-            task.completed_at = time.time()
-            task.error = f"Timed out after {timeout}s"
+            async with self._io_lock:
+                task.status = "failed"
+                task.completed_at = time.time()
+                task.error = f"Timed out after {timeout}s"
             logger.error("Task %s timed out after %ds", task.id, timeout)
 
         except Exception as exc:
-            task.status = "failed"
-            task.completed_at = time.time()
-            task.error = str(exc)
+            async with self._io_lock:
+                task.status = "failed"
+                task.completed_at = time.time()
+                task.error = str(exc)
             logger.error("Task %s failed: %s", task.id, exc)
 
         # Notify completion

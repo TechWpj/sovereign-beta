@@ -107,8 +107,13 @@ class FileDeleteParams(BaseModel):
 
 
 class ShellParams(BaseModel):
-    """Parameters for shell tool."""
-    command: str = Field(..., min_length=1, max_length=5000)
+    """Parameters for shell tool.
+
+    command defaults to empty string so that when the model calls shell
+    with no params, validation passes and execute() returns a clear error
+    message rather than a cryptic Pydantic traceback.
+    """
+    command: str = Field(default="", max_length=5000)
     timeout: int = Field(default=60, ge=1, le=600)
 
     class Config:
@@ -247,6 +252,17 @@ class ExternalAIParams(BaseModel):
         extra = "forbid"
 
 
+class DocumentCreateParams(BaseModel):
+    """Parameters for document_create tool."""
+    action: Literal["word", "docx", "excel", "xlsx", "pdf"]
+    path: str = Field(default="", max_length=500)
+    title: str = Field(default="", max_length=500)
+    content: str = Field(..., min_length=1, max_length=100000)
+
+    class Config:
+        extra = "forbid"
+
+
 # ---------------------------------------------------------------------------
 # Registry mapping: tool_name -> schema class
 # ---------------------------------------------------------------------------
@@ -274,6 +290,7 @@ TOOL_SCHEMAS: Dict[str, type] = {
     "clock": ClockParams,
     "memory_search": RAGQueryParams,
     "external_ai": ExternalAIParams,
+    "document_create": DocumentCreateParams,
 }
 
 
