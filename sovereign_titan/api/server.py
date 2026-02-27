@@ -638,6 +638,9 @@ class TitanAPIServer:
                         # Math → ReAct agent (has calculator tool) rather than
                         # raw reasoning model which hallucinates numbers
                         use_agent = True
+                    elif task_type == "external_ai":
+                        # External AI delegation → ReAct agent (has fast-path intercept)
+                        use_agent = True
                     elif task_type == "code" and fleet:
                         fleet_role = "coding"
                     elif task_type == "analysis" and fleet:
