@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 from unittest.mock import MagicMock, patch
 
+import numpy as np
 import pytest
 
 
@@ -17,6 +18,8 @@ def _mock_audio(monkeypatch):
     fake_stt = MagicMock()
     fake_stt.available = True
     fake_stt.model_size = "base"
+    fake_stt.input_device = None
+    fake_stt.energy_threshold = 300.0
 
     fake_tts = MagicMock()
     fake_tts.available = True
@@ -129,66 +132,98 @@ class TestGetStatus:
 # ---------------------------------------------------------------------------
 
 class TestBackgroundLoop:
+    @staticmethod
+    def _mock_stream():
+        """Create a mock sd.InputStream context manager."""
+        s = MagicMock()
+        s.__enter__ = MagicMock(return_value=s)
+        s.__exit__ = MagicMock(return_value=False)
+        return s
+
     @pytest.mark.asyncio
     async def test_loop_stops_when_listening_false(self):
         """Loop should exit promptly when self.listening is set to False."""
         vi = _make_voice()
-        vi.listening = False  # not listening → loop body never runs
-        # Should return almost immediately
-        await asyncio.wait_for(vi.run_background_loop(), timeout=2.0)
+        vi.listening = False
+        stream = self._mock_stream()
+        with patch("sovereign_titan.voice.interface.sd") as mock_sd:
+            mock_sd.InputStream = MagicMock(return_value=stream)
+            await asyncio.wait_for(vi.run_background_loop(), timeout=2.0)
 
     @pytest.mark.asyncio
     async def test_loop_calls_process_callback(self):
-        """When STT returns text and callback is set, callback should be invoked."""
+        """When STT returns text, a voice_input event should be emitted."""
         vi = _make_voice()
         vi.listening = True
 
-        # Mock STT to return text once, then we flip listening off
-        call_count = 0
+        voiced = np.ones((vi._BLOCK_SAMPLES, 1), dtype=np.int16) * 5000
+        silent = np.zeros((vi._BLOCK_SAMPLES, 1), dtype=np.int16)
 
-        def fake_listen(duration=5.0):
-            nonlocal call_count
-            call_count += 1
-            if call_count == 1:
-                return {"success": True, "text": "hello world"}
-            # Stop after first real result
+        read_count = 0
+        def fake_read(n):
+            nonlocal read_count
+            read_count += 1
+            if read_count == 1:
+                return voiced, False   # Phase 1: voiced block
+            if read_count == 2:
+                return silent, False   # Phase 1: silence → break
+            # Phase 2: stop listening so recording exits immediately
             vi.listening = False
-            return {"success": False, "text": ""}
+            return silent, False
 
-        vi.stt.listen = fake_listen
+        stream = self._mock_stream()
+        stream.read = fake_read
 
-        callback = MagicMock(return_value="response text")
-        vi._process_callback = callback
+        vi.stt.transcribe_audio = MagicMock(side_effect=[
+            {"success": True, "text": "hello world"},  # Phase 1 wake check
+            {"success": True, "text": ""},              # Phase 2 recording
+        ])
 
-        await asyncio.wait_for(vi.run_background_loop(), timeout=5.0)
-        callback.assert_called_once_with("hello world")
+        with patch("sovereign_titan.voice.interface.sd") as mock_sd:
+            mock_sd.InputStream = MagicMock(return_value=stream)
+            await asyncio.wait_for(vi.run_background_loop(), timeout=5.0)
+
+        assert len(vi._events) == 1
+        assert vi._events[0]["text"] == "hello world"
+        assert vi._events[0]["type"] == "voice_input"
 
     @pytest.mark.asyncio
     async def test_loop_wake_word_filtering(self):
-        """Only text containing wake word should reach the callback."""
+        """Only text containing wake word should reach the events."""
         vi = _make_voice(wake_word="titan")
         vi.listening = True
 
-        call_count = 0
+        voiced = np.ones((vi._BLOCK_SAMPLES, 1), dtype=np.int16) * 5000
+        silent = np.zeros((vi._BLOCK_SAMPLES, 1), dtype=np.int16)
 
-        def fake_listen(duration=5.0):
-            nonlocal call_count
-            call_count += 1
-            if call_count == 1:
-                return {"success": True, "text": "random noise"}
-            if call_count == 2:
-                return {"success": True, "text": "titan play some music"}
+        read_count = 0
+        def fake_read(n):
+            nonlocal read_count
+            read_count += 1
+            if read_count in (1, 3):
+                return voiced, False   # voiced block (round 1 & 2)
+            if read_count in (2, 4):
+                return silent, False   # silence → break Phase 1
+            # Phase 2: stop listening
             vi.listening = False
-            return {"success": False, "text": ""}
+            return silent, False
 
-        vi.stt.listen = fake_listen
+        stream = self._mock_stream()
+        stream.read = fake_read
 
-        callback = MagicMock(return_value="ok")
-        vi._process_callback = callback
+        vi.stt.transcribe_audio = MagicMock(side_effect=[
+            {"success": True, "text": "random noise"},            # Round 1: no wake word → skip
+            {"success": True, "text": "titan play some music"},   # Round 2: wake word found
+            {"success": True, "text": ""},                        # Phase 2 recording
+        ])
 
-        await asyncio.wait_for(vi.run_background_loop(), timeout=5.0)
-        # "random noise" should be skipped; only "play some music" reaches callback
-        callback.assert_called_once_with("play some music")
+        with patch("sovereign_titan.voice.interface.sd") as mock_sd:
+            mock_sd.InputStream = MagicMock(return_value=stream)
+            await asyncio.wait_for(vi.run_background_loop(), timeout=5.0)
+
+        assert len(vi._events) == 1
+        assert vi._events[0]["text"] == "play some music"
+        assert vi._events[0]["type"] == "voice_input"
 
     @pytest.mark.asyncio
     async def test_loop_survives_stt_error(self):
@@ -196,19 +231,13 @@ class TestBackgroundLoop:
         vi = _make_voice()
         vi.listening = True
 
-        call_count = 0
+        stream = self._mock_stream()
+        stream.read = MagicMock(side_effect=RuntimeError("mic unplugged"))
 
-        def fake_listen(duration=5.0):
-            nonlocal call_count
-            call_count += 1
-            if call_count == 1:
-                raise RuntimeError("mic unplugged")
-            vi.listening = False
-            return {"success": False, "text": ""}
-
-        vi.stt.listen = fake_listen
-        # Should not raise
-        await asyncio.wait_for(vi.run_background_loop(), timeout=5.0)
+        with patch("sovereign_titan.voice.interface.sd") as mock_sd:
+            mock_sd.InputStream = MagicMock(return_value=stream)
+            # Should not raise
+            await asyncio.wait_for(vi.run_background_loop(), timeout=5.0)
 
 
 # ---------------------------------------------------------------------------

@@ -52,11 +52,12 @@ class TestVerbosityToggles:
         assert "Max 2 sentences" in rules
         assert "bullet points" in rules.lower()
 
-    def test_assistant_mode_returns_empty(self, react_agent):
-        """Assistant mode (default) returns empty string — no extra rules."""
+    def test_assistant_mode_returns_response_style(self, react_agent):
+        """Assistant mode returns concise response style rules."""
         react_agent._verbosity_override = "assistant"
         rules = react_agent._build_verbosity_rules()
-        assert rules == ""
+        assert "RESPONSE STYLE" in rules
+        assert "concise" in rules.lower()
 
     def test_debug_mode_returns_rules(self, react_agent):
         """Debug mode should mention deterministic path info."""
@@ -69,7 +70,7 @@ class TestVerbosityToggles:
         react_agent._verbosity_override = None
         with patch("sovereign_titan.settings.TITAN_VERBOSITY_MODE", "assistant"):
             rules = react_agent._build_verbosity_rules()
-            assert rules == ""
+            assert "RESPONSE STYLE" in rules
 
     def test_verbosity_injected_into_system_prompt(self, react_agent):
         """Terminal mode rules should appear in the built system prompt."""

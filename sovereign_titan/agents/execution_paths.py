@@ -284,9 +284,12 @@ def _extract_play_media(task: str) -> Dict[str, str]:
         '', media, flags=re.IGNORECASE,
     )
 
-    # Append music-context keywords so search engines auto-correct
-    # phonetic misspellings (e.g. "ever bean by yebbs" → "Evergreen by Yebba")
-    return {"query": f"{media} official song audio YouTube", "media_name": media, "browser": "chrome"}
+    # Build a search-engine-friendly query.
+    # Include multiple music-context keywords so search engines can
+    # auto-correct phonetic misspellings and disambiguate results.
+    query = f"{media} official song audio YouTube"
+
+    return {"query": query, "media_name": media, "browser": "chrome"}
 
 
 def _extract_open_website(task: str) -> Dict[str, str]:
