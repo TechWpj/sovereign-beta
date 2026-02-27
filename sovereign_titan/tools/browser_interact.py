@@ -23,7 +23,10 @@ class BrowserInteractTool(BaseTool):
         "'fill' (fill input field), 'type_text' (type into element), "
         "'press' (press key), 'get_text' (get page text), "
         "'get_elements' (list matching elements), 'screenshot' (capture page), "
-        "'wait' (wait for element), 'evaluate' (run JavaScript). "
+        "'wait' (wait for element), 'evaluate' (run JavaScript), "
+        "'reload' (refresh page), 'get_url' (current URL), "
+        "'hover' (hover over element), 'select_option' (pick dropdown option), "
+        "'go_back' (browser back button). "
         "Use screen_interact for coordinate-based UI interaction instead."
     )
     parameters = {
@@ -31,7 +34,8 @@ class BrowserInteractTool(BaseTool):
             "type": "string",
             "description": (
                 "Action to perform: 'goto', 'click', 'fill', 'type_text', "
-                "'press', 'get_text', 'get_elements', 'screenshot', 'wait', 'evaluate'"
+                "'press', 'get_text', 'get_elements', 'screenshot', 'wait', 'evaluate', "
+                "'reload', 'get_url', 'hover', 'select_option', 'go_back'"
             ),
             "required": True,
         },
@@ -124,6 +128,11 @@ class BrowserInteractTool(BaseTool):
             "screenshot": lambda: self._screenshot(),
             "wait": lambda: self._wait(selector, timeout),
             "evaluate": lambda: self._evaluate(script),
+            "reload": lambda: self._reload(),
+            "get_url": lambda: self._get_url(),
+            "hover": lambda: self._hover(selector),
+            "select_option": lambda: self._select_option(selector, value),
+            "go_back": lambda: self._go_back(),
         }
 
         handler = dispatch.get(action)
@@ -294,3 +303,69 @@ class BrowserInteractTool(BaseTool):
             value = result.get("result", None)
             return ToolResult(True, f"JavaScript result: {str(value)[:2000]}")
         return ToolResult(False, None, f"evaluate failed: {result.get('error')}")
+
+    def _reload(self) -> ToolResult:
+        """Reload the current page."""
+        err = self._ensure_browser()
+        if err:
+            return err
+
+        result = self._browser.reload()
+        if result.get("success"):
+            title = result.get("title", "")
+            return ToolResult(True, f"Page reloaded — title: \"{title}\"")
+        return ToolResult(False, None, f"Reload failed: {result.get('error')}")
+
+    def _get_url(self) -> ToolResult:
+        """Get the current page URL."""
+        err = self._ensure_browser()
+        if err:
+            return err
+
+        result = self._browser.get_url()
+        if result.get("success"):
+            return ToolResult(True, f"Current URL: {result.get('url', '')}")
+        return ToolResult(False, None, f"get_url failed: {result.get('error')}")
+
+    def _hover(self, selector: str) -> ToolResult:
+        """Hover over an element by CSS selector."""
+        if not selector:
+            return ToolResult(False, None, "No selector provided for hover action")
+
+        err = self._ensure_browser()
+        if err:
+            return err
+
+        result = self._browser.hover(selector)
+        if result.get("success"):
+            return ToolResult(True, f"Hovered over: {selector}")
+        return ToolResult(False, None, f"Hover failed: {result.get('error')}")
+
+    def _select_option(self, selector: str, value: str) -> ToolResult:
+        """Select an option from a dropdown element."""
+        if not selector:
+            return ToolResult(False, None, "No selector provided for select_option action")
+        if not value:
+            return ToolResult(False, None, "No value provided for select_option action")
+
+        err = self._ensure_browser()
+        if err:
+            return err
+
+        result = self._browser.select_option(selector, value)
+        if result.get("success"):
+            return ToolResult(True, f"Selected '{value}' in {selector}")
+        return ToolResult(False, None, f"select_option failed: {result.get('error')}")
+
+    def _go_back(self) -> ToolResult:
+        """Navigate back in browser history."""
+        err = self._ensure_browser()
+        if err:
+            return err
+
+        result = self._browser.go_back()
+        if result.get("success"):
+            title = result.get("title", "")
+            url = result.get("url", "")
+            return ToolResult(True, f"Navigated back to: {url} — title: \"{title}\"")
+        return ToolResult(False, None, f"go_back failed: {result.get('error')}")

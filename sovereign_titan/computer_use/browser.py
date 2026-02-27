@@ -217,6 +217,60 @@ class BrowserController:
         except Exception as e:
             return {"success": False, "error": str(e)}
 
+    def reload(self) -> Dict[str, Any]:
+        """Reload the current page."""
+        if not self._initialized:
+            return {"success": False, "error": "Browser not started"}
+
+        try:
+            self.page.reload()
+            return {"success": True, "url": self.page.url, "title": self.page.title()}
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
+    def get_url(self) -> Dict[str, Any]:
+        """Get the current page URL."""
+        if not self._initialized:
+            return {"success": False, "error": "Browser not started"}
+
+        try:
+            return {"success": True, "url": self.page.url}
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
+    def hover(self, selector: str) -> Dict[str, Any]:
+        """Hover over an element by selector."""
+        if not self._initialized:
+            return {"success": False, "error": "Browser not started"}
+
+        try:
+            self.page.hover(selector)
+            return {"success": True, "selector": selector}
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
+    def select_option(self, selector: str, value: str) -> Dict[str, Any]:
+        """Select an option from a dropdown by value."""
+        if not self._initialized:
+            return {"success": False, "error": "Browser not started"}
+
+        try:
+            self.page.select_option(selector, value)
+            return {"success": True, "selector": selector, "value": value}
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
+    def go_back(self) -> Dict[str, Any]:
+        """Navigate back in browser history."""
+        if not self._initialized:
+            return {"success": False, "error": "Browser not started"}
+
+        try:
+            self.page.go_back()
+            return {"success": True, "url": self.page.url, "title": self.page.title()}
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
     def get_elements(self, selector: str) -> Dict[str, Any]:
         """Get information about matching elements."""
         if not self._initialized:

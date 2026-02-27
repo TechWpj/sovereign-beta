@@ -30,7 +30,7 @@ logger = logging.getLogger(__name__)
 # Default tools description for system prompts
 _TOOLS_DESCRIPTION = """\
 Available Tools:
-1. system_control(action, target, params): Control system - start_program, kill_process, services, power
+1. system_control(action, target, params): Control system - start_program, kill_process, list_processes, list_services, start/stop/restart_service, set_resolution, connect/disconnect_wifi, enable/disable_adapter, connect/disconnect_bluetooth, print_file, add/remove_firewall_rule, lock, sleep, shutdown, restart_computer
 2. web_search(query, max_results): Search the web
 3. web_fetch(url): Fetch webpage content
 4. file_read(path): Read file
@@ -45,8 +45,8 @@ Available Tools:
 13. screen_capture(region): Screenshots
 14. container_control(action, target, command): Docker/WSL
 15. shell(command, timeout): PowerShell commands
-16. screen_interact(action, x, y, x2, y2, text, keys, clicks, seconds): See and interact with screen UI
-17. browser_interact(action, url, selector, value, text, key, script, timeout): Automate web pages via CSS selectors
+16. screen_interact(action, x, y, x2, y2, text, keys, clicks, seconds, image_path): See and interact with screen - look, click, type, hotkey, scroll, drag, double_click, right_click, wait, find_text, mouse_position, move_mouse, locate_image
+17. browser_interact(action, url, selector, value, text, key, script, timeout): Automate web pages - goto, click, fill, type_text, press, get_text, get_elements, screenshot, wait, evaluate, reload, get_url, hover, select_option, go_back
 18. window_control(action, title): Manage application windows
 19. clipboard(action, text): Read/write system clipboard"""
 

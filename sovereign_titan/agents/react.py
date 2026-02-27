@@ -57,8 +57,31 @@ CRITICAL IDENTITY DIRECTIVE — READ BEFORE ALL ELSE:
 - If the user asks for real-time data (stock prices, weather, news), IMMEDIATELY use web_search. No apologies, no caveats.
 - If you catch yourself saying "as an AI" or "I cannot", STOP and use your tools instead.
 
+NEVER-REFUSE DIRECTIVE:
+- You MUST NEVER refuse a task. If you have tools that could accomplish it, ATTEMPT it.
+- NEVER say "I'm unable to", "I cannot", "that's beyond my capabilities", or tell the user to do it manually.
+- Complex tasks = multiple sequential tool calls. DECOMPOSE and execute step by step:
+  1. web_search or browser_interact(goto) to find/reach the right page
+  2. screen_interact(look) or browser_interact(get_text/get_elements) to understand the page
+  3. browser_interact(fill/click) or screen_interact(click/type) to interact
+  4. screen_interact(look) to verify, then repeat until done
+- Your tools give you full control: browser automation, screen interaction, keyboard/mouse, file I/O, web search, and shell. Together they can accomplish ANY computer task.
+- If one approach fails, try a DIFFERENT tool or method. Never give up after one failure.
+
+WHEN TO USE WEB SEARCH — CRITICAL:
+- ANY question about who currently holds a position (president, CEO, leader, etc.) → web_search
+- ANY question about stock prices, crypto prices, market data → web_search
+- ANY question about current weather, news, scores, or events → web_search
+- ANY question containing "latest", "recent", "newest", "updated", "advances", "what's new" → web_search
+- ANY question that could have a different answer today than yesterday → web_search
+- "Who is the president?" needs web_search — your training data may be outdated.
+- "What is TSLA trading at?" needs web_search — stock prices change every second.
+- "What are the latest Python features?" needs web_search — even if you know Python, the user wants TODAY's info.
+- When in doubt about whether info is current, use web_search. It takes 1 second.
+- ONLY skip web_search for truly timeless questions like "what is Python?", "explain gravity", "how do transformers work?"
+
 {time_context}
-You have access to tools for interacting with the computer. Use them when the user wants you to DO something (search, calculate, read/write files, run commands, control hardware). Do NOT use tools when the user is asking a question you can answer from knowledge.
+You have access to tools for interacting with the computer. Use them when the user wants you to DO something (search, calculate, read/write files, run commands, control hardware). Only skip tools when the user asks a timeless knowledge question (definitions, concepts, explanations of unchanging topics).
 
 {tools_description}
 
@@ -112,6 +135,10 @@ BROWSER RULES:
 MULTI-STEP TASKS: Some tasks need multiple tool calls. For example:
 - "Play song X on YouTube" → Step 1: web_search for "X YouTube" → Step 2: open the URL from results
 - "What's the weather?" → Step 1: web_search for "weather [city]" → Step 2: ANSWER with the result
+- "Book a flight to NYC" → web_search "flights to NYC" → browser_interact(goto) booking site → screen_interact(look) to see the page → browser_interact(fill) departure/destination/date fields → browser_interact(click) search button → screen_interact(look) to verify results
+- "Fill out this web form" → screen_interact(look) or browser_interact(get_elements) to see fields → browser_interact(fill) each field → browser_interact(click) submit → screen_interact(look) to verify submission
+- "Order food from DoorDash" → browser_interact(goto) the site → screen_interact(look) to see menu → browser_interact(click) items → navigate to cart/checkout → screen_interact(look) to verify
+- "Download a PDF from a website" → web_search to find the page → browser_interact(goto) the URL → browser_interact(click) download link → screen_interact(look) to verify download started
 After each OBSERVATION, decide if you have enough information to ANSWER or need another ACTION.
 
 STEP ORDERING — CRITICAL RULES:
@@ -170,6 +197,9 @@ COMMUNICATION RULES:
 - Say "I instructed the system to..." not "I have done..." — you are the translator, not the executor.
 - Translate JSON/structured data into natural sentences — never show raw JSON to the user.
 - If a tool failed, explain in plain language what went wrong and what you'll try next.
+- Keep responses SHORT. Match length to question complexity.
+- For thanks/feedback/greetings, reply in one short sentence. Never list your capabilities or offer unsolicited help.
+- NEVER end with "Let me know if..." or "Is there anything else..." — just answer and stop.
 """
 
     def __init__(self, model_nexus: ModelNexus, tool_registry: ToolRegistry,
@@ -312,7 +342,16 @@ COMMUNICATION RULES:
             "- No filler words or pleasantries.\n"
             "- Skip greetings and sign-offs.\n"
         ),
-        "assistant": "",  # Default — no extra rules
+        "assistant": (
+            "\nRESPONSE STYLE — CRITICAL:\n"
+            "- Be concise. Match response length to the question complexity.\n"
+            "- Simple factual questions get 1-2 sentences. No more.\n"
+            "- Conversational messages (thanks, feedback, greetings) get a SHORT reply — "
+            "1 sentence max. Do NOT explain your capabilities or offer follow-up.\n"
+            "- NEVER restate what tools you have or what you can do unless asked.\n"
+            "- NEVER say 'If there is anything else I can help with' or similar filler.\n"
+            "- Only elaborate when the user explicitly asks for details.\n"
+        ),
         "debug": (
             "\nVERBOSITY MODE — DEBUG:\n"
             "- Show which deterministic path was considered and why.\n"
@@ -1159,6 +1198,96 @@ COMMUNICATION RULES:
         re.IGNORECASE,
     )
 
+    # Queries that need real-time / current information from the web.
+    # The 3B model often answers these from stale training data instead of
+    # using web_search, so we intercept and auto-search.
+    #
+    # This must be BROAD — even "latest Python features" needs a search
+    # because the model's training data could be stale by hours.  The rule:
+    # if the answer could be different today vs. yesterday, search.
+    _CURRENT_INFO_RE = re.compile(
+        r'\b('
+        # Explicit temporal markers — ANY of these means "search"
+        r'current(ly)?|right now|today|tonight|tomorrow'
+        r'|this (year|month|week|season)'
+        r'|in 20(2[4-9]|[3-9]\d)'
+        r'|latest|recent(ly)?|newest|new(est)? (in|for|with)'
+        r'|most recent|up.?to.?date|updated?s?'
+        r'|what.s new|what.s changed|advances? (in|for|with|related)'
+        r'|coming (soon|out|up|next)|upcoming|just (released|announced|launched)'
+        # Roles / positions that change
+        r'|who is the (president|prime minister|ceo|cto|king|queen|pope|mayor|governor|chancellor|leader)'
+        r'|who.s the (president|prime minister|ceo|cto|king|queen|pope|mayor|governor|chancellor|leader)'
+        # Stock / crypto prices
+        r'|stock price|trading at|share price|market cap'
+        r'|price of (bitcoin|btc|ethereum|eth|doge|crypto)'
+        r'|how much is .{1,20} (stock|worth|trading)'
+        r'|\b[A-Z]{1,5}\b.{0,10}(stock|price|trading|share)'
+        # Weather
+        r'|weather (in|for|today|tomorrow|forecast)'
+        r'|what.s the weather'
+        # News / events / releases
+        r'|latest news|breaking news|who won|released'
+        r'|score of|game score|election result'
+        r'|version .{0,5} of|release notes?'
+        r')\b',
+        re.IGNORECASE,
+    )
+
+    # Simple factual questions — answer concisely, don't over-explain.
+    _SIMPLE_FACTUAL_RE = re.compile(
+        r'^(who is|what is|when is|where is|how old is|how tall is|how much)'
+        r'\b.{5,80}\??$',
+        re.IGNORECASE,
+    )
+
+    # Broader pattern: queries where the 3B model's knowledge is likely
+    # insufficient and a web search would produce a significantly better
+    # answer.  This covers research, discoveries, specific facts, medical,
+    # technical details — anything beyond basic concept definitions.
+    _SEARCH_BENEFICIAL_RE = re.compile(
+        r'\b('
+        # Research & discoveries
+        r'discover(y|ies|ed)?|research (on|about|into|regarding)'
+        r'|stud(y|ies) (show|about|on|suggest)'
+        r'|finding(s)? (on|about|in|from)'
+        r'|breakthrough(s)? (in|for|with)'
+        # Medical / health / science
+        r'|symptom(s)? of|side effect(s)? of|treatment for'
+        r'|what causes\b|cause(s)? of .{3,30} (disease|cancer|syndrome|disorder|illness)'
+        r'|benefit(s)? of|risk(s)? of|danger(s)? of'
+        r'|cure for|diagnosed with'
+        # Specific facts the model might get wrong
+        r'|population of|gdp of|founded (in|by)'
+        r'|how many .{3,30} (are there|exist|in the world)'
+        r'|what happened (to|at|in|with|when)'
+        r'|who (invented|created|founded|discovered|wrote|directed|designed)'
+        # Technical specifics that change fast
+        r'|how (do|does) .{3,30} work'
+        r'|difference between .{3,30} and'
+        r'|compare .{3,30} (to|vs|with|and)'
+        r'|best .{3,30} (for|to|in) 20\d\d'
+        r'|how to (set up|configure|install|use|fix|debug|deploy)'
+        # Tell me about / explain specific things
+        r'|tell me about|what (do you|is there to) know about'
+        r'|explain .{3,60} (to me|in detail|briefly)'
+        r')\b',
+        re.IGNORECASE,
+    )
+
+    # "Do" tasks — these should NOT trigger auto-search context.
+    # They go through execution paths / tool routing instead.
+    _DO_TASK_RE = re.compile(
+        r'^(?:please\s+)?('
+        r'open|launch|start|run|play|close|kill|stop|set|turn'
+        r'|mute|unmute|install|uninstall|delete|create|write|read'
+        r'|move|copy|paste|click|scroll|type|press|take|capture'
+        r'|minimize|maximize|focus|snap|list windows'
+        r'|search for .{3,60} and open'
+        r')\b',
+        re.IGNORECASE,
+    )
+
     # "open/launch/start/run X" where X is ONLY the app name.
     # Must NOT match multi-step commands like "open Chrome and play ..."
     # or "open YouTube and search for ...".
@@ -1387,6 +1516,53 @@ COMMUNICATION RULES:
         return None
 
     # ------------------------------------------------------------------
+    # Search result synthesis
+    # ------------------------------------------------------------------
+
+    _SYNTHESIS_SYSTEM = (
+        "You are answering a question using ONLY the search results provided. "
+        "RULES:\n"
+        "- State ONLY facts that appear in the search results.\n"
+        "- Do NOT add information from your own knowledge.\n"
+        "- Do NOT mix up people, dates, or events.\n"
+        "- Do NOT speculate or hedge — if the results answer the question, state the answer.\n"
+        "- Do NOT include URLs or source references.\n"
+        "- Do NOT say 'according to search results' — just state the facts.\n"
+        "- Keep it short."
+    )
+
+    def _synthesize_search_answer(
+        self, question: str, search_text: str, concise: bool = False,
+    ) -> Optional[str]:
+        """Synthesize a natural answer from raw search results.
+
+        Uses a strict prompt that prevents the model from hallucinating
+        by requiring it to only state facts present in the search text.
+        """
+        if concise:
+            instruction = "Answer in ONE sentence using ONLY facts from the search results."
+        else:
+            instruction = "Answer in 2-3 sentences using ONLY facts from the search results."
+
+        prompt = (
+            f"{instruction}\n\n"
+            f"Question: {question}\n\n"
+            f"Search results:\n{search_text[:2000]}\n\n"
+            f"Answer:"
+        )
+        try:
+            raw = self.model.generate(
+                prompt=prompt,
+                system=self._SYNTHESIS_SYSTEM,
+                temperature=0.05,
+                max_tokens=150 if concise else 250,
+            )
+            answer = self._sanitize_answer(raw).strip()
+            return answer if answer else None
+        except Exception:
+            return None
+
+    # ------------------------------------------------------------------
     # Execution path routing
     # ------------------------------------------------------------------
 
@@ -1407,10 +1583,28 @@ COMMUNICATION RULES:
         self.logger.info(
             "Execution path '%s' matched for: %s", path.name, task[:80],
         )
-        return self.execution_path_router.execute(
+        result = self.execution_path_router.execute(
             path, params, task,
             visual_verify_fn=self._visual_verify_start_program,
         )
+
+        # For search_only results, pass through the model for synthesis
+        # instead of returning raw search snippets.
+        if path.name == "search_only" and result and result.get("answer"):
+            raw_answer = result["answer"]
+            # Detect if this is raw search results (numbered list format)
+            if raw_answer and (raw_answer.startswith("1.") or "\n1." in raw_answer[:50]):
+                try:
+                    is_simple = self._SIMPLE_FACTUAL_RE.search(task) is not None
+                    synthesized = self._synthesize_search_answer(
+                        task, raw_answer, concise=is_simple,
+                    )
+                    if synthesized:
+                        result["answer"] = synthesized
+                except Exception as exc:
+                    self.logger.debug("Search synthesis failed: %s", exc)
+
+        return result
 
     # Regex to detect external AI delegation requests
     _EXTERNAL_AI_RE = re.compile(
@@ -1466,6 +1660,120 @@ COMMUNICATION RULES:
             "iterations": 1,
         }
 
+    def _pre_search_current_info(self, task: str) -> Optional[str]:
+        """Auto-search for queries that need real-time information.
+
+        The 3B model often answers from stale training data for questions
+        about current events, stock prices, weather, etc.  This detects
+        those patterns and does a web search automatically, then formats
+        a concise answer from the results.
+        """
+        if not self._CURRENT_INFO_RE.search(task):
+            # Also catch implicit present-tense "who is the president" etc.
+            # even without an explicit temporal marker.
+            if not re.search(
+                r'^who is the (president|prime minister|ceo|pope|king|queen)',
+                task, re.IGNORECASE,
+            ):
+                return None
+
+        search_tool = self.tools.get("web_search")
+        if not search_tool:
+            return None
+
+        # Build a focused search query from the user's question
+        query = task.strip().rstrip('?.')
+        # Add temporal context to help search engines return current results
+        from datetime import datetime
+        year = datetime.now().year
+        month = datetime.now().strftime("%B")
+        query = f"{query} {month} {year}"
+
+        try:
+            result = search_tool.execute(query=query, max_results=3)
+            if not result.success or not result.output:
+                return None
+
+            search_text = str(result.output)
+
+            # For simple factual questions, extract a concise answer
+            # using the reasoning model to summarize search results.
+            is_simple = self._SIMPLE_FACTUAL_RE.search(task) is not None
+
+            if is_simple:
+                try:
+                    answer = self._synthesize_search_answer(
+                        task, search_text, concise=True,
+                    )
+                    if answer:
+                        return answer
+                except Exception:
+                    pass
+
+            # For more complex current-info queries, return search data
+            # as context so the ReAct loop can use it.
+            return None
+
+        except Exception as exc:
+            self.logger.debug("Pre-search current info failed: %s", exc)
+            return None
+
+    def _auto_search_context(self, task: str) -> Optional[str]:
+        """Auto-search for knowledge-gap queries and return results as context.
+
+        Unlike _pre_search_current_info (which returns a final answer),
+        this returns raw search context that gets injected into the
+        model's prompt so it can synthesize a better answer from real
+        data instead of relying on its limited training knowledge.
+
+        Returns a context string or None.
+        """
+        # Skip "do" tasks — they go through execution paths / tools
+        if self._DO_TASK_RE.search(task):
+            return None
+
+        # Already handled by _pre_search_current_info (tier 1)
+        if self._CURRENT_INFO_RE.search(task):
+            return None
+        # Implicit present-tense president-type queries also handled by tier 1
+        if re.search(
+            r'^who is the (president|prime minister|ceo|pope|king|queen)',
+            task, re.IGNORECASE,
+        ):
+            return None
+
+        # Check if this query would benefit from search context
+        if not self._SEARCH_BENEFICIAL_RE.search(task):
+            return None
+
+        search_tool = self.tools.get("web_search")
+        if not search_tool:
+            return None
+
+        self.logger.info("Auto-search context for: %s", task[:60])
+
+        # Build search query from the user's question
+        query = task.strip().rstrip('?.')
+
+        try:
+            result = search_tool.execute(query=query, max_results=5)
+            if not result.success or not result.output:
+                return None
+
+            search_text = str(result.output)
+            if len(search_text) > 2000:
+                search_text = search_text[:2000]
+
+            return (
+                f"[WEB SEARCH RESULTS for context — synthesize these "
+                f"into a clear, concise answer. Do NOT list raw results.]\n"
+                f"{search_text}"
+            )
+
+        except Exception as exc:
+            self.logger.debug("Auto-search context failed: %s", exc)
+            return None
+
     def _try_fast_answer(self, task: str) -> Optional[str]:
         """Bypass the ReAct loop for simple factual queries.
 
@@ -1496,6 +1804,11 @@ COMMUNICATION RULES:
             ctx = self._pre_call_app_discovery()
             if ctx:
                 return ctx
+
+        # Current info queries (president, stocks, weather, news)
+        current = self._pre_search_current_info(task)
+        if current:
+            return current
 
         return None
 
@@ -1589,6 +1902,11 @@ COMMUNICATION RULES:
 
         if context:
             messages.append(f"Context: {context}\n")
+
+        # Auto-search: inject web results for knowledge-gap queries
+        search_ctx = self._auto_search_context(task)
+        if search_ctx:
+            messages.append(search_ctx)
 
         # Prepend HUD header to task
         hud = self._build_hud_header()
@@ -2099,10 +2417,39 @@ COMMUNICATION RULES:
                     "Execution path (streaming) '%s' for: %s",
                     path.name, task[:60],
                 )
-                yield from self.execution_path_router.execute_streaming(
-                    path, params, task,
-                    visual_verify_fn=self._visual_verify_start_program,
-                )
+
+                if path.name == "search_only":
+                    # For search_only, collect results and synthesize via model
+                    collected_events = list(
+                        self.execution_path_router.execute_streaming(
+                            path, params, task,
+                            visual_verify_fn=self._visual_verify_start_program,
+                        )
+                    )
+                    # Yield all non-answer events (tool calls, thoughts)
+                    raw_answer = ""
+                    for ev in collected_events:
+                        if ev.get("type") == "answer":
+                            raw_answer = ev.get("content", "")
+                        else:
+                            yield ev
+                    # Synthesize a natural answer from raw search results
+                    if raw_answer and (raw_answer.startswith("1.") or "\n1." in raw_answer[:50]):
+                        try:
+                            is_simple = self._SIMPLE_FACTUAL_RE.search(task) is not None
+                            synthesized = self._synthesize_search_answer(
+                                task, raw_answer, concise=is_simple,
+                            )
+                            if synthesized:
+                                raw_answer = synthesized
+                        except Exception:
+                            pass
+                    yield {"type": "answer", "content": raw_answer}
+                else:
+                    yield from self.execution_path_router.execute_streaming(
+                        path, params, task,
+                        visual_verify_fn=self._visual_verify_start_program,
+                    )
                 return
 
         # Fast path: external AI delegation ("ask gemini ...", "use claude ...")
@@ -2147,6 +2494,13 @@ COMMUNICATION RULES:
 
         if context:
             messages.append(f"Context: {context}\n")
+
+        # Auto-search: inject web results for knowledge-gap queries
+        search_ctx = self._auto_search_context(task)
+        if search_ctx:
+            messages.append(search_ctx)
+            yield {"type": "tool_call", "tool": "web_search", "input": {"query": task}}
+            yield {"type": "tool_result", "tool": "web_search", "output": "Search results injected as context.", "success": True}
 
         # Prepend HUD header to task
         hud = self._build_hud_header()

@@ -7,7 +7,13 @@ Content syntax:
     # Heading         → doc.add_heading(level=1)
     ## Sub-heading    → doc.add_heading(level=2)
     - bullet item     → bulleted list
+    1. numbered item  → numbered list
     | col | col |     → table row
+    ---               → page break
+    **bold**          → bold text
+    *italic*          → italic text
+    ***bold italic*** → bold + italic
+    ~~strikethrough~~ → strikethrough text
     plain text        → paragraph
 
 Risk Fix (Phase 2 — Syntax Fragility):
@@ -44,14 +50,75 @@ def _is_separator_row(cells: List[str]) -> bool:
     return all(re.match(r'^[-:]+$', c) or c == '' for c in cells)
 
 
+# Inline formatting regex — order matters (longest match first)
+_INLINE_RE = re.compile(
+    r'\*\*\*(.+?)\*\*\*'   # ***bold italic***
+    r'|\*\*(.+?)\*\*'      # **bold**
+    r'|\*(.+?)\*'          # *italic*
+    r'|~~(.+?)~~'          # ~~strikethrough~~
+)
+
+
+def _parse_inline(text: str) -> List[Dict[str, Any]]:
+    """Parse inline formatting markers into segments.
+
+    Returns list of: {"text": str, "bold": bool, "italic": bool, "strikethrough": bool}
+    """
+    segments: List[Dict[str, Any]] = []
+    last_end = 0
+
+    for m in _INLINE_RE.finditer(text):
+        # Plain text before this match
+        if m.start() > last_end:
+            segments.append({
+                "text": text[last_end:m.start()],
+                "bold": False, "italic": False, "strikethrough": False,
+            })
+
+        if m.group(1) is not None:       # ***bold italic***
+            segments.append({"text": m.group(1), "bold": True, "italic": True, "strikethrough": False})
+        elif m.group(2) is not None:      # **bold**
+            segments.append({"text": m.group(2), "bold": True, "italic": False, "strikethrough": False})
+        elif m.group(3) is not None:      # *italic*
+            segments.append({"text": m.group(3), "bold": False, "italic": True, "strikethrough": False})
+        elif m.group(4) is not None:      # ~~strikethrough~~
+            segments.append({"text": m.group(4), "bold": False, "italic": False, "strikethrough": True})
+
+        last_end = m.end()
+
+    # Trailing plain text
+    if last_end < len(text):
+        segments.append({
+            "text": text[last_end:],
+            "bold": False, "italic": False, "strikethrough": False,
+        })
+
+    # If no formatting found, return a single plain segment
+    if not segments:
+        segments.append({"text": text, "bold": False, "italic": False, "strikethrough": False})
+
+    return segments
+
+
+def _strip_inline(text: str) -> str:
+    """Remove inline formatting markers, returning plain text."""
+    text = re.sub(r'\*\*\*(.+?)\*\*\*', r'\1', text)
+    text = re.sub(r'\*\*(.+?)\*\*', r'\1', text)
+    text = re.sub(r'\*(.+?)\*', r'\1', text)
+    text = re.sub(r'~~(.+?)~~', r'\1', text)
+    return text
+
+
 def _parse_content(content: str) -> List[Dict[str, Any]]:
     """Parse Markdown-like content into structured blocks.
 
     Returns a list of dicts:
-        {"type": "heading", "level": int, "text": str}
-        {"type": "bullet", "text": str}
+        {"type": "heading", "level": int, "text": str, "segments": [...]}
+        {"type": "bullet", "text": str, "segments": [...]}
+        {"type": "numbered", "number": int, "text": str, "segments": [...]}
+        {"type": "page_break"}
         {"type": "table", "headers": [...], "rows": [[...]]}
-        {"type": "paragraph", "text": str}
+        {"type": "paragraph", "text": str, "segments": [...]}
     """
     blocks: List[Dict[str, Any]] = []
     lines = content.split("\n")
@@ -60,18 +127,44 @@ def _parse_content(content: str) -> List[Dict[str, Any]]:
     while i < len(lines):
         line = lines[i]
 
+        # Page break: --- (3 or more dashes on a line by themselves)
+        if re.match(r'^\s*-{3,}\s*$', line):
+            blocks.append({"type": "page_break"})
+            i += 1
+            continue
+
         # Heading: # ... ## ... ### ...
         heading_match = re.match(r'^(#{1,6})\s+(.+)$', line.strip())
         if heading_match:
             level = len(heading_match.group(1))
-            blocks.append({"type": "heading", "level": level, "text": heading_match.group(2).strip()})
+            text = heading_match.group(2).strip()
+            blocks.append({
+                "type": "heading", "level": level, "text": text,
+                "segments": _parse_inline(text),
+            })
             i += 1
             continue
 
-        # Bullet: - item or * item
+        # Bullet: - item or * item (but not --- page break or ** bold)
         bullet_match = re.match(r'^\s*[-*]\s+(.+)$', line.strip())
         if bullet_match:
-            blocks.append({"type": "bullet", "text": bullet_match.group(1).strip()})
+            text = bullet_match.group(1).strip()
+            blocks.append({
+                "type": "bullet", "text": text,
+                "segments": _parse_inline(text),
+            })
+            i += 1
+            continue
+
+        # Numbered list: 1. item, 2. item, etc.
+        numbered_match = re.match(r'^\s*(\d+)\.\s+(.+)$', line.strip())
+        if numbered_match:
+            num = int(numbered_match.group(1))
+            text = numbered_match.group(2).strip()
+            blocks.append({
+                "type": "numbered", "number": num, "text": text,
+                "segments": _parse_inline(text),
+            })
             i += 1
             continue
 
@@ -96,7 +189,10 @@ def _parse_content(content: str) -> List[Dict[str, Any]]:
         # Paragraph: non-empty lines
         text = line.strip()
         if text:
-            blocks.append({"type": "paragraph", "text": text})
+            blocks.append({
+                "type": "paragraph", "text": text,
+                "segments": _parse_inline(text),
+            })
         i += 1
 
     return blocks
@@ -106,36 +202,100 @@ def _parse_content(content: str) -> List[Dict[str, Any]]:
 # Document builders
 # ---------------------------------------------------------------------------
 
+def _add_formatted_runs(paragraph, segments: List[Dict[str, Any]]) -> None:
+    """Add formatted runs to a python-docx paragraph from parsed segments."""
+    for seg in segments:
+        run = paragraph.add_run(seg["text"])
+        if seg.get("bold"):
+            run.bold = True
+        if seg.get("italic"):
+            run.italic = True
+        if seg.get("strikethrough"):
+            run.font.strike = True
+
+
 def _build_word(blocks: List[Dict[str, Any]], path: str, title: str = "") -> str:
-    """Build a Word (.docx) document from parsed blocks."""
+    """Build a Word (.docx) document from parsed blocks with professional styling."""
     from docx import Document
-    from docx.shared import Pt
+    from docx.shared import Pt, RGBColor
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
 
     doc = Document()
+
+    # Set default font to Calibri 11pt
+    style = doc.styles["Normal"]
+    font = style.font
+    font.name = "Calibri"
+    font.size = Pt(11)
+
+    # Style headings with navy blue
+    navy = RGBColor(0x1F, 0x49, 0x7D)
+    for i in range(1, 4):
+        heading_style_name = f"Heading {i}"
+        if heading_style_name in doc.styles:
+            h_style = doc.styles[heading_style_name]
+            h_style.font.color.rgb = navy
+            h_style.font.name = "Calibri"
+
     if title:
-        doc.add_heading(title, level=0)
+        title_para = doc.add_heading(title, level=0)
+        for run in title_para.runs:
+            run.font.color.rgb = navy
 
     for block in blocks:
         btype = block["type"]
-        if btype == "heading":
-            doc.add_heading(block["text"], level=min(block["level"], 9))
+        if btype == "page_break":
+            doc.add_page_break()
+        elif btype == "heading":
+            level = min(block["level"], 9)
+            segments = block.get("segments")
+            if segments and any(s.get("bold") or s.get("italic") or s.get("strikethrough") for s in segments):
+                p = doc.add_heading("", level=level)
+                p.clear()
+                _add_formatted_runs(p, segments)
+                for run in p.runs:
+                    run.font.color.rgb = navy
+            else:
+                h = doc.add_heading(_strip_inline(block["text"]), level=level)
+                for run in h.runs:
+                    run.font.color.rgb = navy
         elif btype == "bullet":
-            doc.add_paragraph(block["text"], style="List Bullet")
+            p = doc.add_paragraph(style="List Bullet")
+            segments = block.get("segments")
+            if segments:
+                _add_formatted_runs(p, segments)
+            else:
+                p.add_run(block["text"])
+        elif btype == "numbered":
+            p = doc.add_paragraph(style="List Number")
+            segments = block.get("segments")
+            if segments:
+                _add_formatted_runs(p, segments)
+            else:
+                p.add_run(block["text"])
         elif btype == "table":
             headers = block["headers"]
             rows = block["rows"]
             cols = max(len(headers), max((len(r) for r in rows), default=0)) if rows else len(headers)
             table = doc.add_table(rows=1 + len(rows), cols=cols)
             table.style = "Table Grid"
-            # Header row
+            # Header row — bold
             for ci, header in enumerate(headers[:cols]):
-                table.rows[0].cells[ci].text = header
+                cell = table.rows[0].cells[ci]
+                cell.text = ""
+                run = cell.paragraphs[0].add_run(header)
+                run.bold = True
             # Data rows
             for ri, row in enumerate(rows):
-                for ci, cell in enumerate(row[:cols]):
-                    table.rows[ri + 1].cells[ci].text = cell
+                for ci, cell_text in enumerate(row[:cols]):
+                    table.rows[ri + 1].cells[ci].text = cell_text
         elif btype == "paragraph":
-            doc.add_paragraph(block["text"])
+            p = doc.add_paragraph()
+            segments = block.get("segments")
+            if segments:
+                _add_formatted_runs(p, segments)
+            else:
+                p.add_run(block["text"])
 
     doc.save(path)
     return path
@@ -157,13 +317,18 @@ def _build_excel(blocks: List[Dict[str, Any]], path: str, title: str = "") -> st
 
     for block in blocks:
         btype = block["type"]
-        if btype == "heading":
-            ws.cell(row=row_num, column=1, value=block["text"]).font = Font(
+        if btype == "page_break":
+            row_num += 3  # visual gap in Excel
+        elif btype == "heading":
+            ws.cell(row=row_num, column=1, value=_strip_inline(block["text"])).font = Font(
                 bold=True, size=max(8, 16 - block["level"] * 2),
             )
             row_num += 1
         elif btype == "bullet":
-            ws.cell(row=row_num, column=1, value=f"  • {block['text']}")
+            ws.cell(row=row_num, column=1, value=f"  • {_strip_inline(block['text'])}")
+            row_num += 1
+        elif btype == "numbered":
+            ws.cell(row=row_num, column=1, value=f"  {block['number']}. {_strip_inline(block['text'])}")
             row_num += 1
         elif btype == "table":
             # Write headers
@@ -177,23 +342,54 @@ def _build_excel(blocks: List[Dict[str, Any]], path: str, title: str = "") -> st
                 row_num += 1
             row_num += 1  # blank row after table
         elif btype == "paragraph":
-            ws.cell(row=row_num, column=1, value=block["text"])
+            ws.cell(row=row_num, column=1, value=_strip_inline(block["text"]))
             row_num += 1
 
     wb.save(path)
     return path
 
 
+def _segments_to_html(segments: List[Dict[str, Any]]) -> str:
+    """Convert parsed inline segments to HTML tags for ReportLab Paragraph."""
+    parts = []
+    for seg in segments:
+        text = seg["text"].replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        if seg.get("bold") and seg.get("italic"):
+            text = f"<b><i>{text}</i></b>"
+        elif seg.get("bold"):
+            text = f"<b>{text}</b>"
+        elif seg.get("italic"):
+            text = f"<i>{text}</i>"
+        elif seg.get("strikethrough"):
+            text = f"<strike>{text}</strike>"
+        parts.append(text)
+    return "".join(parts)
+
+
 def _build_pdf(blocks: List[Dict[str, Any]], path: str, title: str = "") -> str:
-    """Build a PDF document from parsed blocks."""
+    """Build a PDF document from parsed blocks with professional styling."""
     from reportlab.lib.pagesizes import letter
     from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
     from reportlab.lib.units import inch
-    from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
+    from reportlab.lib.enums import TA_LEFT
+    from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, PageBreak
     from reportlab.lib import colors
 
     doc = SimpleDocTemplate(path, pagesize=letter)
     styles = getSampleStyleSheet()
+
+    # Professional body style
+    body_style = ParagraphStyle(
+        "ProfBody", parent=styles["BodyText"],
+        fontName="Helvetica", fontSize=11, leading=15,
+        spaceAfter=6,
+    )
+    # Numbered list style
+    numbered_style = ParagraphStyle(
+        "NumberedList", parent=body_style,
+        leftIndent=24, spaceAfter=4,
+    )
+
     story = []
 
     if title:
@@ -202,12 +398,24 @@ def _build_pdf(blocks: List[Dict[str, Any]], path: str, title: str = "") -> str:
 
     for block in blocks:
         btype = block["type"]
-        if btype == "heading":
+        if btype == "page_break":
+            story.append(PageBreak())
+        elif btype == "heading":
             level = block["level"]
             style_name = f"Heading{min(level, 6)}" if f"Heading{min(level, 6)}" in [s.name for s in styles.byName.values()] else "Heading1"
-            story.append(Paragraph(block["text"], styles[style_name]))
+            segments = block.get("segments")
+            if segments:
+                story.append(Paragraph(_segments_to_html(segments), styles[style_name]))
+            else:
+                story.append(Paragraph(block["text"], styles[style_name]))
         elif btype == "bullet":
-            story.append(Paragraph(f"• {block['text']}", styles["BodyText"]))
+            segments = block.get("segments")
+            html = _segments_to_html(segments) if segments else block["text"]
+            story.append(Paragraph(f"\u2022 {html}", body_style))
+        elif btype == "numbered":
+            segments = block.get("segments")
+            html = _segments_to_html(segments) if segments else block["text"]
+            story.append(Paragraph(f"{block['number']}. {html}", numbered_style))
         elif btype == "table":
             data = [block["headers"]] + block["rows"]
             # Pad rows to same length
@@ -215,15 +423,22 @@ def _build_pdf(blocks: List[Dict[str, Any]], path: str, title: str = "") -> str:
             data = [r + [""] * (max_cols - len(r)) for r in data]
             t = Table(data)
             t.setStyle(TableStyle([
-                ("BACKGROUND", (0, 0), (-1, 0), colors.grey),
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1F497D")),
                 ("TEXTCOLOR", (0, 0), (-1, 0), colors.whitesmoke),
                 ("GRID", (0, 0), (-1, -1), 0.5, colors.black),
                 ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                ("FONTNAME", (0, 1), (-1, -1), "Helvetica"),
+                ("FONTSIZE", (0, 0), (-1, -1), 10),
+                ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F2F2F2")]),
             ]))
             story.append(t)
             story.append(Spacer(1, 0.2 * inch))
         elif btype == "paragraph":
-            story.append(Paragraph(block["text"], styles["BodyText"]))
+            segments = block.get("segments")
+            if segments:
+                story.append(Paragraph(_segments_to_html(segments), body_style))
+            else:
+                story.append(Paragraph(block["text"], body_style))
             story.append(Spacer(1, 0.1 * inch))
 
     doc.build(story)
@@ -257,8 +472,10 @@ class DocumentTool(BaseTool):
         "content": {
             "type": "string",
             "description": (
-                "Markdown-like content: # headings, - bullets, | col | tables, "
-                "plain text paragraphs"
+                "Markdown-like content: # headings, - bullets, 1. numbered lists, "
+                "| col | tables, plain text paragraphs. "
+                "Inline: **bold**, *italic*, ***bold italic***, ~~strikethrough~~. "
+                "Use --- on a line for page breaks."
             ),
             "required": True,
         },

@@ -32,7 +32,10 @@ class ScreenInteractTool(BaseTool):
         "'type' (type text), 'hotkey' (key combo like ctrl+c), "
         "'scroll' (scroll up/down), 'drag' (drag from x,y to x2,y2), "
         "'double_click' (double-click x,y), 'right_click' (right-click x,y), "
-        "'wait' (pause seconds), 'find_text' (find text on screen). "
+        "'wait' (pause seconds), 'find_text' (find text on screen), "
+        "'mouse_position' (get current cursor x,y), "
+        "'move_mouse' (move cursor to x,y without clicking), "
+        "'locate_image' (find image template on screen). "
         "Always 'look' first to understand the screen before clicking."
     )
     parameters = {
@@ -40,7 +43,8 @@ class ScreenInteractTool(BaseTool):
             "type": "string",
             "description": (
                 "Action to perform: 'look', 'click', 'type', 'hotkey', "
-                "'scroll', 'drag', 'double_click', 'right_click', 'wait', 'find_text'"
+                "'scroll', 'drag', 'double_click', 'right_click', 'wait', 'find_text', "
+                "'mouse_position', 'move_mouse', 'locate_image'"
             ),
             "required": True,
         },
@@ -84,6 +88,11 @@ class ScreenInteractTool(BaseTool):
             "description": "Seconds to wait (for 'wait' action). Default: 1.0, max: 10",
             "required": False,
         },
+        "image_path": {
+            "type": "string",
+            "description": "Path to image file for 'locate_image' action (template matching)",
+            "required": False,
+        },
     }
 
     def __init__(self):
@@ -109,7 +118,8 @@ class ScreenInteractTool(BaseTool):
     def execute(self, action: str, x: int = 0, y: int = 0,
                 x2: int = 0, y2: int = 0,
                 text: str = "", keys: str = "",
-                clicks: int = -3, seconds: float = 1.0) -> ToolResult:
+                clicks: int = -3, seconds: float = 1.0,
+                image_path: str = "") -> ToolResult:
         action = action.lower().strip()
 
         dispatch = {
@@ -123,6 +133,9 @@ class ScreenInteractTool(BaseTool):
             "right_click": lambda: self._do_right_click(x, y),
             "wait": lambda: self._do_wait(seconds),
             "find_text": lambda: self._do_find_text(text),
+            "mouse_position": lambda: self._do_mouse_position(),
+            "move_mouse": lambda: self._do_move_mouse(x, y),
+            "locate_image": lambda: self._do_locate_image(image_path),
         }
 
         handler = dispatch.get(action)
@@ -362,3 +375,54 @@ class ScreenInteractTool(BaseTool):
                 )
         except Exception as exc:
             return ToolResult(False, None, f"find_text failed: {exc}")
+
+    def _do_mouse_position(self) -> ToolResult:
+        """Get the current mouse cursor position."""
+        desktop = self._desktop
+        if not desktop.available:
+            return ToolResult(False, None, "Mouse position not available (pyautogui not installed)")
+
+        try:
+            x, y = desktop.get_mouse_position()
+            return ToolResult(True, f"Mouse position: ({x}, {y})", metadata={"x": x, "y": y})
+        except Exception as exc:
+            return ToolResult(False, None, f"mouse_position failed: {exc}")
+
+    def _do_move_mouse(self, x: int, y: int) -> ToolResult:
+        """Move the mouse cursor to (x, y) without clicking."""
+        desktop = self._desktop
+        if not desktop.available:
+            return ToolResult(False, None, "Move mouse not available (pyautogui not installed)")
+
+        try:
+            result = desktop.move_to(x, y)
+            if result.get("success"):
+                return ToolResult(True, f"Moved mouse to ({x}, {y})")
+            return ToolResult(False, None, result.get("error", "Move mouse failed"))
+        except Exception as exc:
+            return ToolResult(False, None, f"move_mouse failed: {exc}")
+
+    def _do_locate_image(self, image_path: str) -> ToolResult:
+        """Find an image template on screen and return its coordinates."""
+        if not image_path:
+            return ToolResult(False, None, "No image_path provided for locate_image action")
+
+        desktop = self._desktop
+        if not desktop.available:
+            return ToolResult(False, None, "Locate image not available (pyautogui not installed)")
+
+        try:
+            result = desktop.locate_on_screen(image_path)
+            if result.get("success"):
+                loc = result.get("location", {})
+                x, y = loc.get("x", 0), loc.get("y", 0)
+                w, h = loc.get("width", 0), loc.get("height", 0)
+                return ToolResult(
+                    True,
+                    f"Image found at ({x}, {y}), size {w}x{h}. "
+                    f"Center: ({x + w // 2}, {y + h // 2})",
+                    metadata={"x": x, "y": y, "width": w, "height": h},
+                )
+            return ToolResult(False, None, result.get("error", "Image not found on screen"))
+        except Exception as exc:
+            return ToolResult(False, None, f"locate_image failed: {exc}")

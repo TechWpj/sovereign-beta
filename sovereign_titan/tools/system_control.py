@@ -84,9 +84,10 @@ class SystemControlTool(BaseTool):
         "w32time",            # Windows Time
     }
     description = (
-        "Control system hardware and services: kill/start processes, start/stop/restart "
-        "Windows services, change display resolution, connect/disconnect WiFi, "
-        "connect/disconnect Bluetooth devices, print files, manage firewall rules, "
+        "Control system hardware and services: kill/start processes, list running processes, "
+        "start/stop/restart/list Windows services, change display resolution, "
+        "connect/disconnect WiFi, connect/disconnect Bluetooth devices, "
+        "print files, manage firewall rules, "
         "and control power (lock, sleep, shutdown, restart)."
     )
     parameters = {
@@ -104,6 +105,8 @@ class SystemControlTool(BaseTool):
                 "'connect_bluetooth'/'disconnect_bluetooth' (target=device name), "
                 "'print_file' (target=file path), "
                 "'add_firewall_rule'/'remove_firewall_rule' (target=rule name, params={\"direction\":\"Inbound\",\"action\":\"Allow\",\"port\":\"8080\",\"protocol\":\"TCP\"}), "
+                "'list_processes' (target=optional filter name, shows top 30 by memory), "
+                "'list_services' (target=optional filter name, shows services and status), "
                 "'lock'/'sleep'/'shutdown'/'restart_computer' (no target needed)"
             ),
             "required": True,
@@ -209,6 +212,10 @@ class SystemControlTool(BaseTool):
             "kill": "kill_process",
             "reboot": "restart_computer",
             "hibernate": "sleep",
+            "processes": "list_processes",
+            "get_processes": "list_processes",
+            "services": "list_services",
+            "get_services": "list_services",
         }
         action = _ACTION_ALIASES.get(action, action)
 
@@ -218,6 +225,8 @@ class SystemControlTool(BaseTool):
             dispatch = {
                 "kill_process": self._kill_process,
                 "start_program": self._start_program,
+                "list_processes": self._list_processes,
+                "list_services": self._list_services,
                 "start_service": self._start_service,
                 "stop_service": self._stop_service,
                 "restart_service": self._restart_service,
@@ -293,6 +302,50 @@ class SystemControlTool(BaseTool):
         if r.returncode == 0 or "Cannot find" not in r.stderr:
             return ToolResult(True, f"Killed process: {target}")
         return ToolResult(False, None, f"Failed to kill '{target}': {r.stderr[:200]}")
+
+    def _list_processes(self, target: str, extra: Dict) -> ToolResult:
+        """List running processes, sorted by memory usage (top 30)."""
+        cmd = (
+            "Get-Process | Sort-Object WorkingSet64 -Descending | Select-Object -First 30 "
+            "| Format-Table -AutoSize Name, Id, "
+            "@{N='Memory(MB)';E={[math]::Round($_.WorkingSet64/1MB,1)}}"
+        )
+        if target:
+            safe = self._escape_ps(target)
+            cmd = (
+                f"Get-Process | Where-Object {{ $_.ProcessName -match '{safe}' }} "
+                "| Sort-Object WorkingSet64 -Descending | Select-Object -First 30 "
+                "| Format-Table -AutoSize Name, Id, "
+                "@{N='Memory(MB)';E={[math]::Round($_.WorkingSet64/1MB,1)}}"
+            )
+        r = self._ps(cmd, timeout=10)
+        output = (r.stdout or "").strip()
+        if not output:
+            if target:
+                return ToolResult(True, f"No processes found matching '{target}'")
+            return ToolResult(False, None, f"Failed to list processes: {r.stderr[:200]}")
+        return ToolResult(True, f"Running processes:\n{output}")
+
+    def _list_services(self, target: str, extra: Dict) -> ToolResult:
+        """List Windows services with status."""
+        cmd = (
+            "Get-Service | Select-Object -First 50 "
+            "| Format-Table -AutoSize Name, DisplayName, Status"
+        )
+        if target:
+            safe = self._escape_ps(target)
+            cmd = (
+                f"Get-Service | Where-Object {{ $_.Name -match '{safe}' -or $_.DisplayName -match '{safe}' }} "
+                "| Select-Object -First 50 "
+                "| Format-Table -AutoSize Name, DisplayName, Status"
+            )
+        r = self._ps(cmd, timeout=10)
+        output = (r.stdout or "").strip()
+        if not output:
+            if target:
+                return ToolResult(True, f"No services found matching '{target}'")
+            return ToolResult(False, None, f"Failed to list services: {r.stderr[:200]}")
+        return ToolResult(True, f"Windows services:\n{output}")
 
     # Known browser names → possible install paths on Windows
     _BROWSER_PATHS: Dict[str, list] = {
