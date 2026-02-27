@@ -372,7 +372,7 @@ class TitanAPIServer:
             CORSMiddleware,
             allow_origins=settings.TITAN_CORS_ORIGINS,
             allow_credentials=False,
-            allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+            allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
             allow_headers=["Authorization", "Content-Type", "X-API-Key"],
         )
 
@@ -925,10 +925,20 @@ class TitanAPIServer:
                 raise HTTPException(status_code=503, detail="Memory store not available")
             return self.vector_store.get_stats()
 
-        # -- User Profile endpoints --
+        # -- User Profile endpoints (always require admin key) --
+
+        def _require_admin_key(request: Request):
+            """Verify admin key on profile endpoints regardless of global auth setting."""
+            admin_key = settings.TITAN_ADMIN_KEY
+            if not admin_key:
+                raise HTTPException(status_code=503, detail="User profile not configured (no admin key)")
+            provided = self._extract_api_key(request)
+            if not provided or not hmac.compare_digest(provided, admin_key):
+                raise HTTPException(status_code=401, detail="Invalid or missing admin key")
 
         @app.get("/v1/user/profile")
-        async def get_user_profile():
+        async def get_user_profile(request: Request):
+            _require_admin_key(request)
             if not self.user_profile:
                 raise HTTPException(status_code=503, detail="User profile not configured")
             profile = self.user_profile.get_profile()
@@ -943,6 +953,7 @@ class TitanAPIServer:
 
         @app.put("/v1/user/profile")
         async def update_user_profile(request: Request):
+            _require_admin_key(request)
             if not self.user_profile:
                 raise HTTPException(status_code=503, detail="User profile not configured")
             try:

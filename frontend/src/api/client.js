@@ -166,18 +166,24 @@ export async function toggleVoiceAutoRespond() {
   return res.json();
 }
 
-export async function getProfile() {
-  const res = await fetch('/v1/user/profile', { headers: headers() });
+export async function getProfile(adminKey) {
+  const h = { 'Content-Type': 'application/json' };
+  if (adminKey) h['Authorization'] = `Bearer ${adminKey}`;
+  const res = await fetch('/v1/user/profile', { headers: h });
+  if (res.status === 401) throw new Error('unauthorized');
   if (!res.ok) throw new Error(`Get profile failed: ${res.status}`);
   return res.json();
 }
 
-export async function updateProfile(profile) {
+export async function updateProfile(profile, adminKey) {
+  const h = { 'Content-Type': 'application/json' };
+  if (adminKey) h['Authorization'] = `Bearer ${adminKey}`;
   const res = await fetch('/v1/user/profile', {
     method: 'PUT',
-    headers: headers(),
+    headers: h,
     body: JSON.stringify(profile),
   });
+  if (res.status === 401) throw new Error('unauthorized');
   if (!res.ok) throw new Error(`Update profile failed: ${res.status}`);
   return res.json();
 }

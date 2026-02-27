@@ -1,11 +1,16 @@
 import { useState, useEffect, useCallback } from 'react';
-import { User, ChevronDown, ChevronRight, Eye, EyeOff, Plus, Trash2 } from 'lucide-react';
+import { User, ChevronDown, ChevronRight, Eye, EyeOff, Plus, Trash2, Lock, LogOut } from 'lucide-react';
 import { getProfile, updateProfile } from '../api/client';
 
 const EMPTY_ACCOUNT = { site: '', username: '', password: '', notes: '' };
+const SESSION_KEY = 'sovereign-titan-profile-key';
 
 export default function ProfilePanel() {
   const [collapsed, setCollapsed] = useState(true);
+  const [adminKey, setAdminKey] = useState(() => sessionStorage.getItem(SESSION_KEY) || '');
+  const [unlocked, setUnlocked] = useState(false);
+  const [keyInput, setKeyInput] = useState('');
+  const [authError, setAuthError] = useState('');
   const [profile, setProfile] = useState(null);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -13,19 +18,60 @@ export default function ProfilePanel() {
   const [showSSN, setShowSSN] = useState(false);
   const [showPasswords, setShowPasswords] = useState({});
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (key) => {
     try {
-      const data = await getProfile();
+      const data = await getProfile(key);
       setProfile(data);
+      setUnlocked(true);
+      setAuthError('');
       setError('');
-    } catch {
-      setProfile(null);
+    } catch (e) {
+      if (e.message === 'unauthorized') {
+        setUnlocked(false);
+        setAdminKey('');
+        sessionStorage.removeItem(SESSION_KEY);
+        setAuthError('Invalid admin key');
+      } else {
+        setProfile(null);
+        setError(e.message);
+      }
     }
   }, []);
 
+  // Try auto-unlock if key is in sessionStorage
   useEffect(() => {
-    if (!collapsed) load();
-  }, [collapsed, load]);
+    if (!collapsed && adminKey && !unlocked) {
+      load(adminKey);
+    }
+  }, [collapsed, adminKey, unlocked, load]);
+
+  async function handleUnlock(e) {
+    e.preventDefault();
+    if (!keyInput.trim()) return;
+    setAuthError('');
+    try {
+      await getProfile(keyInput.trim());
+      setAdminKey(keyInput.trim());
+      sessionStorage.setItem(SESSION_KEY, keyInput.trim());
+      setUnlocked(true);
+      load(keyInput.trim());
+    } catch (err) {
+      if (err.message === 'unauthorized') {
+        setAuthError('Invalid admin key');
+      } else {
+        setAuthError(err.message);
+      }
+    }
+  }
+
+  function handleLock() {
+    setUnlocked(false);
+    setAdminKey('');
+    setKeyInput('');
+    setProfile(null);
+    setDirty(false);
+    sessionStorage.removeItem(SESSION_KEY);
+  }
 
   function update(field, value) {
     setProfile((p) => ({ ...p, [field]: value }));
@@ -69,11 +115,16 @@ export default function ProfilePanel() {
     setSaving(true);
     setError('');
     try {
-      const updated = await updateProfile(profile);
+      const updated = await updateProfile(profile, adminKey);
       setProfile(updated);
       setDirty(false);
     } catch (e) {
-      setError(e.message);
+      if (e.message === 'unauthorized') {
+        handleLock();
+        setAuthError('Session expired — re-enter admin key');
+      } else {
+        setError(e.message);
+      }
     } finally {
       setSaving(false);
     }
@@ -88,19 +139,60 @@ export default function ProfilePanel() {
         onClick={() => setCollapsed(!collapsed)}
         className="flex w-full items-center gap-2 px-3 py-2 text-xs font-medium text-titan-text-muted hover:text-titan-text transition-colors"
       >
-        <User size={13} className="text-violet-400" />
-        <span>Profile</span>
+        {unlocked ? (
+          <User size={13} className="text-violet-400" />
+        ) : (
+          <Lock size={13} className="text-violet-400" />
+        )}
+        <span>Profile & Credentials</span>
         <span className="ml-auto">
           {collapsed ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
         </span>
       </button>
 
-      {!collapsed && (
+      {!collapsed && !unlocked && (
+        <div className="px-3 pb-3 space-y-2">
+          <p className="text-[10px] text-titan-text-muted/70">
+            Enter the admin key shown at server launch to access your profile.
+          </p>
+          <form onSubmit={handleUnlock} className="space-y-1.5">
+            <input
+              className={inputCls}
+              type="password"
+              placeholder="Admin Key"
+              value={keyInput}
+              onChange={(e) => { setKeyInput(e.target.value); setAuthError(''); }}
+              autoFocus
+            />
+            <button
+              type="submit"
+              className="w-full rounded-lg bg-violet-600 px-3 py-1.5 text-[11px] font-medium text-white transition-colors hover:bg-violet-500"
+            >
+              Unlock
+            </button>
+            {authError && (
+              <p className="text-[10px] text-red-400">{authError}</p>
+            )}
+          </form>
+        </div>
+      )}
+
+      {!collapsed && unlocked && (
         <div className="px-3 pb-2 space-y-2 max-h-80 overflow-y-auto">
+          {/* Lock button */}
+          <div className="flex justify-end">
+            <button
+              onClick={handleLock}
+              className="flex items-center gap-1 text-[10px] text-titan-text-muted hover:text-red-400 transition-colors"
+              title="Lock profile"
+            >
+              <LogOut size={10} />
+              Lock
+            </button>
+          </div>
+
           {!profile ? (
-            <p className="text-[10px] text-titan-text-muted/60">
-              Profile not available. Ensure TITAN_ADMIN_KEY is set.
-            </p>
+            <p className="text-[10px] text-titan-text-muted/60">Loading profile...</p>
           ) : (
             <>
               {/* Personal */}
