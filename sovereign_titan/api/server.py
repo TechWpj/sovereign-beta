@@ -223,6 +223,9 @@ class TitanAPIServer:
         self.rag_pipeline: Optional[RAGPipeline] = getattr(titan, "rag_pipeline", None)
         self.conversation_memory: Optional[ConversationMemory] = getattr(titan, "conversation_memory", None)
 
+        # User profile
+        self.user_profile = getattr(titan, "user_profile", None)
+
         # Consciousness and background tasks
         self.inner_monologue: Optional[InnerMonologue] = getattr(titan, "inner_monologue", None)
         self.bg_manager: Optional[BackgroundTaskManager] = getattr(titan, "bg_manager", None)
@@ -386,8 +389,13 @@ class TitanAPIServer:
                         content={"detail": "Invalid or missing API key"},
                     )
 
-            # Rate limiting (skip for health and public paths)
-            if not is_public:
+            # Rate limiting (skip for health, public, and lightweight polling paths)
+            _rate_exempt = path in {
+                "/v1/voice/status", "/v1/voice/events",
+                "/v1/voice/settings", "/v1/voice/stop-speaking",
+                "/v1/voice/speak-response",
+            }
+            if not is_public and not _rate_exempt:
                 client_ip = request.client.host if request.client else "unknown"
                 api_key = self._extract_api_key(request) or client_ip
 
@@ -435,26 +443,11 @@ class TitanAPIServer:
             if workflow_engine:
                 asyncio.create_task(workflow_engine.start_scheduler())
 
-            # Voice: wire process callback + auto-start continuous listening
+            # Voice: auto-start continuous listening if enabled
+            # Processing is handled by the frontend through the normal
+            # chat pipeline — the voice loop only transcribes and emits events.
             voice = getattr(self.titan, "voice", None)
             if voice:
-                def _voice_process(text: str) -> str:
-                    """Send voice input through chat pipeline, return response."""
-                    if self.react_agent:
-                        try:
-                            result = self.react_agent.run(text)
-                            return result.get("answer", str(result))
-                        except Exception as exc:
-                            return f"Error: {exc}"
-                    elif self.titan.cognitive_core:
-                        try:
-                            result = self.titan.process(text)
-                            return result.get("response", str(result))
-                        except Exception as exc:
-                            return f"Error: {exc}"
-                    return "No model available"
-
-                voice._process_callback = _voice_process
 
                 if voice.listening:
                     voice._bg_task = asyncio.create_task(voice.run_background_loop())
@@ -655,8 +648,27 @@ class TitanAPIServer:
                 # and any request that hasn't been explicitly routed yet.
                 if not use_agent and not use_deep and not fleet_role and self.react_agent:
                     from sovereign_titan.routing.classifier import TaskClassifier
+                    from sovereign_titan.agents.react import ReActAgent
                     task_type = TaskClassifier.classify(last_user_msg)
-                    if task_type == "tool_use":
+
+                    # Override: queries needing current info or where the
+                    # model's knowledge is insufficient MUST go through the
+                    # agent so they can auto-search and synthesize answers.
+                    _needs_agent = (
+                        ReActAgent._CURRENT_INFO_RE.search(last_user_msg)
+                        or ReActAgent._SEARCH_BENEFICIAL_RE.search(last_user_msg)
+                    )
+                    if not _needs_agent:
+                        # Also catch implicit "who is the president" style
+                        import re as _re
+                        _needs_agent = bool(_re.search(
+                            r'^who is the (president|prime minister|ceo|pope|king|queen)',
+                            last_user_msg, _re.IGNORECASE,
+                        ))
+
+                    if _needs_agent:
+                        use_agent = True
+                    elif task_type == "tool_use":
                         use_agent = True
                     elif task_type == "math":
                         # Math → ReAct agent (has calculator tool) rather than
@@ -913,6 +925,52 @@ class TitanAPIServer:
                 raise HTTPException(status_code=503, detail="Memory store not available")
             return self.vector_store.get_stats()
 
+        # -- User Profile endpoints --
+
+        @app.get("/v1/user/profile")
+        async def get_user_profile():
+            if not self.user_profile:
+                raise HTTPException(status_code=503, detail="User profile not configured")
+            profile = self.user_profile.get_profile()
+            # Mask passwords for API display
+            for acct in profile.get("accounts", []):
+                if acct.get("password"):
+                    acct["password"] = "\u2022\u2022\u2022\u2022"
+            # Mask SSN
+            if profile.get("ssn"):
+                profile["ssn"] = "\u2022\u2022\u2022-\u2022\u2022-" + profile["ssn"][-4:] if len(profile["ssn"]) >= 4 else "\u2022\u2022\u2022\u2022"
+            return profile
+
+        @app.put("/v1/user/profile")
+        async def update_user_profile(request: Request):
+            if not self.user_profile:
+                raise HTTPException(status_code=503, detail="User profile not configured")
+            try:
+                body = await request.json()
+            except Exception:
+                raise HTTPException(status_code=400, detail="Invalid JSON body")
+
+            # Preserve existing passwords when masked value is sent back
+            existing = self.user_profile.get_profile()
+            if "accounts" in body and isinstance(body["accounts"], list):
+                existing_accts = {a.get("site", ""): a for a in existing.get("accounts", [])}
+                for acct in body["accounts"]:
+                    if acct.get("password") == "\u2022\u2022\u2022\u2022":
+                        prev = existing_accts.get(acct.get("site", ""), {})
+                        acct["password"] = prev.get("password", "")
+            # Preserve existing SSN when masked value is sent back
+            if "ssn" in body and isinstance(body["ssn"], str) and "\u2022" in body["ssn"]:
+                body["ssn"] = existing.get("ssn", "")
+
+            updated = self.user_profile.update_profile(body)
+            # Mask for response
+            for acct in updated.get("accounts", []):
+                if acct.get("password"):
+                    acct["password"] = "\u2022\u2022\u2022\u2022"
+            if updated.get("ssn"):
+                updated["ssn"] = "\u2022\u2022\u2022-\u2022\u2022-" + updated["ssn"][-4:] if len(updated["ssn"]) >= 4 else "\u2022\u2022\u2022\u2022"
+            return updated
+
         @app.get("/v1/tools")
         async def list_tools():
             if not self.tool_registry:
@@ -1161,6 +1219,81 @@ class TitanAPIServer:
                 raise HTTPException(status_code=503, detail="Voice interface not available")
             new_state = voice.toggle_auto_respond()
             return {"auto_respond": new_state}
+
+        @app.post("/v1/voice/speak-response")
+        async def voice_speak_response(request: Request):
+            """TTS a response text, muting mic during playback.
+
+            Called by the frontend after a voice-initiated chat stream completes.
+            Strips URLs before speaking.
+            """
+            voice = getattr(self.titan, "voice", None)
+            if not voice or not voice.tts.available:
+                raise HTTPException(status_code=503, detail="TTS not available")
+            try:
+                body = await request.json()
+            except Exception:
+                raise HTTPException(status_code=400, detail="Invalid JSON")
+            text = body.get("text", "").strip()
+            if not text:
+                return {"success": False, "error": "No text"}
+
+            import re as _re
+            # Strip URLs
+            text = _re.sub(r'https?://\S+', '', text).strip()
+            # Strip markdown link syntax [text](url) → text
+            text = _re.sub(r'\[([^\]]+)\]\([^)]+\)', r'\1', text)
+            if not text:
+                return {"success": True, "skipped": True}
+
+            loop = asyncio.get_running_loop()
+
+            def _speak():
+                voice.phase = "speaking"
+                voice._stop_speaking = False
+                try:
+                    voice.tts.speak(text)
+                finally:
+                    voice.phase = "scanning" if voice.listening else "idle"
+
+            await loop.run_in_executor(None, _speak)
+            return {"success": True}
+
+        @app.post("/v1/voice/stop-speaking")
+        async def voice_stop_speaking():
+            """Interrupt TTS playback. Returns {"stopped": bool}."""
+            voice = getattr(self.titan, "voice", None)
+            if not voice:
+                raise HTTPException(status_code=503, detail="Voice interface not available")
+            stopped = voice.stop_speaking()
+            return {"stopped": stopped, "phase": voice.phase}
+
+        @app.post("/v1/voice/settings")
+        async def voice_settings(request: Request):
+            """Update voice settings at runtime.
+
+            Accepts JSON body with optional keys:
+            - energy_threshold (float): RMS energy threshold for VAD
+            Returns the updated status.
+            """
+            voice = getattr(self.titan, "voice", None)
+            if not voice:
+                raise HTTPException(status_code=503, detail="Voice interface not available")
+            body = await request.json()
+            if "energy_threshold" in body:
+                voice.set_energy_threshold(float(body["energy_threshold"]))
+            return voice.get_status()
+
+        @app.get("/v1/voice/events")
+        async def voice_events():
+            """Return and clear pending voice exchange events.
+
+            Each event: {"type": "user"|"assistant", "text": str, "timestamp": float}
+            """
+            voice = getattr(self.titan, "voice", None)
+            if not voice:
+                return {"events": []}
+            return {"events": voice.drain_events()}
 
         # ---------------------------------------------------------------
         # Consciousness + Background Task endpoints

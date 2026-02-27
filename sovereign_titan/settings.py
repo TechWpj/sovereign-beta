@@ -144,6 +144,9 @@ TITAN_CONSCIOUSNESS_ACT_COOLDOWN: int = int(os.environ.get("TITAN_CONSCIOUSNESS_
 TITAN_KNOWLEDGE_PERSIST_PATH: str = os.environ.get("TITAN_KNOWLEDGE_PERSIST_PATH", "./titan_knowledge.json")
 """File path for knowledge graph persistence."""
 
+TITAN_USER_PROFILE_PATH: str = os.environ.get("TITAN_USER_PROFILE_PATH", "./user_profile.enc")
+"""File path for encrypted user profile persistence."""
+
 TITAN_GOALS_PERSIST_PATH: str = os.environ.get("TITAN_GOALS_PERSIST_PATH", "./titan_goals.json")
 """File path for autonomy engine goal persistence."""
 

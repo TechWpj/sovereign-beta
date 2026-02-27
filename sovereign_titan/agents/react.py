@@ -85,6 +85,7 @@ You have access to tools for interacting with the computer. Use them when the us
 
 {tools_description}
 
+{user_profile_context}
 TOOL SELECTION — ALWAYS pick the MOST SPECIFIC tool:
 - "open X" / "launch X" / "start X" → system_control (action: start_program, target: X)
 - "kill X" / "stop X" process       → system_control (action: kill_process, target: X)
@@ -217,6 +218,7 @@ COMMUNICATION RULES:
         self.self_improvement = self_improvement
         self.computer_interface = None  # Set later for visual verification
         self.app_discovery = None  # Set later for app summary in prompt
+        self.user_profile = None  # Set later for user profile context in prompt
         self.execution_path_router: Optional[ExecutionPathRouter] = None  # Set later
         self.fallback_engine = None
         try:
@@ -291,6 +293,23 @@ COMMUNICATION RULES:
         try:
             return self.app_discovery.get_app_summary()
         except Exception:
+            return ""
+
+    def _build_user_profile_context(self) -> str:
+        """Build user profile context for the system prompt (safe fields only)."""
+        if not self.user_profile:
+            return ""
+        try:
+            ctx = self.user_profile.get_safe_context()
+            if not ctx:
+                return ""
+            return (
+                "USER PROFILE: When filling forms, signing up, or logging in — use the user_credentials tool\n"
+                "to retrieve the user's credentials for that site. The user's basic info:\n"
+                + ctx + "\n"
+            )
+        except Exception as exc:
+            self.logger.debug("User profile context failed: %s", exc)
             return ""
 
     def _build_hud_header(self) -> str:
@@ -383,6 +402,7 @@ COMMUNICATION RULES:
         tool_hints = self._build_tool_history_hints()
         cognitive_ctx = self._build_cognitive_context(query)
         app_summary = self._build_app_summary()
+        profile_ctx = self._build_user_profile_context()
 
         base = template.format(
             tools_description=tools_desc,
@@ -390,6 +410,7 @@ COMMUNICATION RULES:
             tool_history_hints=tool_hints,
             cognitive_context=cognitive_ctx,
             app_summary=app_summary,
+            user_profile_context=profile_ctx,
         )
 
         # Gather optional sections
@@ -459,7 +480,7 @@ COMMUNICATION RULES:
         "audio_control", "system_map", "calculator", "clock", "file_read",
         "file_write", "file_delete", "code_execute", "shell", "screen_capture",
         "software_control", "window_control", "clipboard", "container_control",
-        "web_fetch", "external_ai",
+        "web_fetch", "external_ai", "user_credentials",
     }
 
     # Variable flow heuristics for plan parsing

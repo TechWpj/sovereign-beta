@@ -1,0 +1,275 @@
+import { useState, useEffect, useCallback } from 'react';
+import { User, ChevronDown, ChevronRight, Eye, EyeOff, Plus, Trash2 } from 'lucide-react';
+import { getProfile, updateProfile } from '../api/client';
+
+const EMPTY_ACCOUNT = { site: '', username: '', password: '', notes: '' };
+
+export default function ProfilePanel() {
+  const [collapsed, setCollapsed] = useState(true);
+  const [profile, setProfile] = useState(null);
+  const [dirty, setDirty] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [showSSN, setShowSSN] = useState(false);
+  const [showPasswords, setShowPasswords] = useState({});
+
+  const load = useCallback(async () => {
+    try {
+      const data = await getProfile();
+      setProfile(data);
+      setError('');
+    } catch {
+      setProfile(null);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!collapsed) load();
+  }, [collapsed, load]);
+
+  function update(field, value) {
+    setProfile((p) => ({ ...p, [field]: value }));
+    setDirty(true);
+  }
+
+  function updateAddress(field, value) {
+    setProfile((p) => ({
+      ...p,
+      address: { ...p.address, [field]: value },
+    }));
+    setDirty(true);
+  }
+
+  function updateAccount(idx, field, value) {
+    setProfile((p) => {
+      const accts = [...p.accounts];
+      accts[idx] = { ...accts[idx], [field]: value };
+      return { ...p, accounts: accts };
+    });
+    setDirty(true);
+  }
+
+  function addAccount() {
+    setProfile((p) => ({
+      ...p,
+      accounts: [...(p.accounts || []), { ...EMPTY_ACCOUNT }],
+    }));
+    setDirty(true);
+  }
+
+  function removeAccount(idx) {
+    setProfile((p) => ({
+      ...p,
+      accounts: p.accounts.filter((_, i) => i !== idx),
+    }));
+    setDirty(true);
+  }
+
+  async function handleSave() {
+    setSaving(true);
+    setError('');
+    try {
+      const updated = await updateProfile(profile);
+      setProfile(updated);
+      setDirty(false);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const inputCls =
+    'w-full rounded border border-titan-border bg-titan-surface px-2 py-1 text-[11px] text-titan-text placeholder-titan-text-muted/50 outline-none focus:border-titan-accent';
+
+  return (
+    <div className="border-t border-titan-border">
+      <button
+        onClick={() => setCollapsed(!collapsed)}
+        className="flex w-full items-center gap-2 px-3 py-2 text-xs font-medium text-titan-text-muted hover:text-titan-text transition-colors"
+      >
+        <User size={13} className="text-violet-400" />
+        <span>Profile</span>
+        <span className="ml-auto">
+          {collapsed ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
+        </span>
+      </button>
+
+      {!collapsed && (
+        <div className="px-3 pb-2 space-y-2 max-h-80 overflow-y-auto">
+          {!profile ? (
+            <p className="text-[10px] text-titan-text-muted/60">
+              Profile not available. Ensure TITAN_ADMIN_KEY is set.
+            </p>
+          ) : (
+            <>
+              {/* Personal */}
+              <div className="space-y-1.5">
+                <span className="text-[10px] font-medium text-titan-text-muted uppercase tracking-wider">
+                  Personal
+                </span>
+                <input
+                  className={inputCls}
+                  placeholder="Full Name"
+                  value={profile.name || ''}
+                  onChange={(e) => update('name', e.target.value)}
+                />
+                <input
+                  className={inputCls}
+                  placeholder="Email"
+                  type="email"
+                  value={profile.email || ''}
+                  onChange={(e) => update('email', e.target.value)}
+                />
+                <input
+                  className={inputCls}
+                  placeholder="Phone"
+                  value={profile.phone || ''}
+                  onChange={(e) => update('phone', e.target.value)}
+                />
+                <input
+                  className={inputCls}
+                  placeholder="Date of Birth"
+                  value={profile.date_of_birth || ''}
+                  onChange={(e) => update('date_of_birth', e.target.value)}
+                />
+                <div className="relative">
+                  <input
+                    className={inputCls + ' pr-7'}
+                    placeholder="SSN"
+                    type={showSSN ? 'text' : 'password'}
+                    value={profile.ssn || ''}
+                    onChange={(e) => update('ssn', e.target.value)}
+                  />
+                  <button
+                    onClick={() => setShowSSN(!showSSN)}
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 text-titan-text-muted hover:text-titan-text"
+                  >
+                    {showSSN ? <EyeOff size={11} /> : <Eye size={11} />}
+                  </button>
+                </div>
+              </div>
+
+              {/* Address */}
+              <div className="space-y-1.5">
+                <span className="text-[10px] font-medium text-titan-text-muted uppercase tracking-wider">
+                  Address
+                </span>
+                <input
+                  className={inputCls}
+                  placeholder="Street"
+                  value={profile.address?.street || ''}
+                  onChange={(e) => updateAddress('street', e.target.value)}
+                />
+                <div className="flex gap-1.5">
+                  <input
+                    className={inputCls}
+                    placeholder="City"
+                    value={profile.address?.city || ''}
+                    onChange={(e) => updateAddress('city', e.target.value)}
+                  />
+                  <input
+                    className={inputCls + ' w-16 shrink-0'}
+                    placeholder="State"
+                    value={profile.address?.state || ''}
+                    onChange={(e) => updateAddress('state', e.target.value)}
+                  />
+                </div>
+                <input
+                  className={inputCls + ' w-24'}
+                  placeholder="ZIP"
+                  value={profile.address?.zip_code || ''}
+                  onChange={(e) => updateAddress('zip_code', e.target.value)}
+                />
+              </div>
+
+              {/* Accounts */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-medium text-titan-text-muted uppercase tracking-wider">
+                    Accounts
+                  </span>
+                  <button
+                    onClick={addAccount}
+                    className="flex items-center gap-0.5 text-[10px] text-cyan-400 hover:text-cyan-300 transition-colors"
+                  >
+                    <Plus size={10} />
+                    Add
+                  </button>
+                </div>
+                {(profile.accounts || []).map((acct, idx) => (
+                  <div
+                    key={idx}
+                    className="space-y-1 rounded border border-titan-border/50 p-1.5"
+                  >
+                    <div className="flex items-center justify-between">
+                      <input
+                        className={inputCls + ' text-[10px]'}
+                        placeholder="Site (e.g. github.com)"
+                        value={acct.site || ''}
+                        onChange={(e) => updateAccount(idx, 'site', e.target.value)}
+                      />
+                      <button
+                        onClick={() => removeAccount(idx)}
+                        className="ml-1 shrink-0 text-titan-text-muted hover:text-red-400"
+                      >
+                        <Trash2 size={11} />
+                      </button>
+                    </div>
+                    <input
+                      className={inputCls + ' text-[10px]'}
+                      placeholder="Username"
+                      value={acct.username || ''}
+                      onChange={(e) => updateAccount(idx, 'username', e.target.value)}
+                    />
+                    <div className="relative">
+                      <input
+                        className={inputCls + ' pr-7 text-[10px]'}
+                        placeholder="Password"
+                        type={showPasswords[idx] ? 'text' : 'password'}
+                        value={acct.password || ''}
+                        onChange={(e) => updateAccount(idx, 'password', e.target.value)}
+                      />
+                      <button
+                        onClick={() =>
+                          setShowPasswords((p) => ({ ...p, [idx]: !p[idx] }))
+                        }
+                        className="absolute right-1.5 top-1/2 -translate-y-1/2 text-titan-text-muted hover:text-titan-text"
+                      >
+                        {showPasswords[idx] ? (
+                          <EyeOff size={11} />
+                        ) : (
+                          <Eye size={11} />
+                        )}
+                      </button>
+                    </div>
+                    <input
+                      className={inputCls + ' text-[10px]'}
+                      placeholder="Notes (optional)"
+                      value={acct.notes || ''}
+                      onChange={(e) => updateAccount(idx, 'notes', e.target.value)}
+                    />
+                  </div>
+                ))}
+              </div>
+
+              {/* Save */}
+              {dirty && (
+                <button
+                  onClick={handleSave}
+                  disabled={saving}
+                  className="w-full rounded-lg bg-titan-accent px-3 py-1.5 text-[11px] font-medium text-white transition-colors hover:bg-titan-accent/80 disabled:opacity-50"
+                >
+                  {saving ? 'Saving...' : 'Save Profile'}
+                </button>
+              )}
+              {error && (
+                <p className="text-[10px] text-red-400">{error}</p>
+              )}
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

@@ -98,6 +98,90 @@ export async function getThoughts(n = 10) {
   }
 }
 
+export async function fetchVoiceStatus() {
+  try {
+    const res = await fetch('/v1/voice/status', { headers: headers() });
+    if (!res.ok) return { continuous_listening: false, auto_respond: false, wake_word: 'titan' };
+    return res.json();
+  } catch {
+    return { continuous_listening: false, auto_respond: false, wake_word: 'titan' };
+  }
+}
+
+export async function toggleVoiceListen() {
+  const res = await fetch('/v1/voice/listen/toggle', {
+    method: 'POST',
+    headers: headers(),
+  });
+  if (!res.ok) throw new Error(`Voice listen toggle failed: ${res.status}`);
+  return res.json();
+}
+
+export async function fetchVoiceEvents() {
+  try {
+    const res = await fetch('/v1/voice/events', { headers: headers() });
+    if (!res.ok) return [];
+    const json = await res.json();
+    return json.events || [];
+  } catch {
+    return [];
+  }
+}
+
+export async function speakVoiceResponse(text) {
+  const res = await fetch('/v1/voice/speak-response', {
+    method: 'POST',
+    headers: headers(),
+    body: JSON.stringify({ text }),
+  });
+  if (!res.ok) throw new Error(`Voice speak-response failed: ${res.status}`);
+  return res.json();
+}
+
+export async function stopVoiceSpeaking() {
+  const res = await fetch('/v1/voice/stop-speaking', {
+    method: 'POST',
+    headers: headers(),
+  });
+  if (!res.ok) throw new Error(`Voice stop speaking failed: ${res.status}`);
+  return res.json();
+}
+
+export async function updateVoiceSettings(settings) {
+  const res = await fetch('/v1/voice/settings', {
+    method: 'POST',
+    headers: headers(),
+    body: JSON.stringify(settings),
+  });
+  if (!res.ok) throw new Error(`Voice settings update failed: ${res.status}`);
+  return res.json();
+}
+
+export async function toggleVoiceAutoRespond() {
+  const res = await fetch('/v1/voice/auto-respond/toggle', {
+    method: 'POST',
+    headers: headers(),
+  });
+  if (!res.ok) throw new Error(`Voice auto-respond toggle failed: ${res.status}`);
+  return res.json();
+}
+
+export async function getProfile() {
+  const res = await fetch('/v1/user/profile', { headers: headers() });
+  if (!res.ok) throw new Error(`Get profile failed: ${res.status}`);
+  return res.json();
+}
+
+export async function updateProfile(profile) {
+  const res = await fetch('/v1/user/profile', {
+    method: 'PUT',
+    headers: headers(),
+    body: JSON.stringify(profile),
+  });
+  if (!res.ok) throw new Error(`Update profile failed: ${res.status}`);
+  return res.json();
+}
+
 export async function* chatStream(messages, model, signal) {
   const res = await fetch('/v1/chat/completions', {
     method: 'POST',

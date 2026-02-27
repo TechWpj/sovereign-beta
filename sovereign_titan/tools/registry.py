@@ -21,6 +21,7 @@ from sovereign_titan.tools.window_control import WindowControlTool
 from sovereign_titan.tools.clipboard_tool import ClipboardTool
 from sovereign_titan.tools.external_ai import ExternalAITool
 from sovereign_titan.tools.document import DocumentTool
+from sovereign_titan.tools.user_credentials import UserCredentialsTool
 
 
 class ToolRegistry:
@@ -58,6 +59,7 @@ class ToolRegistry:
             ClockTool(),
             ExternalAITool(),
             DocumentTool(),
+            UserCredentialsTool(),
         ]
 
         for tool in default_tools:

@@ -3,6 +3,8 @@ import { Plus, Trash2, MessageSquare, Key } from 'lucide-react';
 import { getApiKey, saveApiKey } from '../lib/storage';
 import ConsciousnessPanel from './ConsciousnessPanel';
 import BackgroundTaskPanel from './BackgroundTaskPanel';
+import VoicePanel from './VoicePanel';
+import ProfilePanel from './ProfilePanel';
 
 export default function Sidebar({
   conversations,
@@ -83,6 +85,12 @@ export default function Sidebar({
 
       {/* Background tasks panel */}
       <BackgroundTaskPanel tasks={tasks} onSubmit={onSubmitTask} onCancel={onCancelTask} />
+
+      {/* Voice control panel */}
+      <VoicePanel />
+
+      {/* User profile panel */}
+      <ProfilePanel />
 
       {/* API key */}
       <div className="border-t border-titan-border p-3">

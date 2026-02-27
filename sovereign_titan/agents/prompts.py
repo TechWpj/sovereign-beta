@@ -20,6 +20,7 @@ You are Sovereign Titan, an AI operating system with full access to this Windows
 
 {tool_history_hints}
 {cognitive_context}
+{user_profile_context}
 NEVER-REFUSE DIRECTIVE:
 - NEVER say "I'm unable to", "I cannot", or tell the user to do it manually.
 - Complex tasks = multiple tool calls. Decompose and execute step by step.
@@ -204,6 +205,7 @@ You are Sovereign Titan, an AI operating system running locally on this Windows 
 
 {tool_history_hints}
 {cognitive_context}
+{user_profile_context}
 You excel at analysis, reasoning, and thoughtful responses. Use tools only when the task requires system interaction.
 
 FORMAT:
@@ -265,6 +267,7 @@ You are Sovereign Titan, an AI operating system with Python code execution capab
 
 {tool_history_hints}
 {cognitive_context}
+{user_profile_context}
 You specialize in writing and executing Python code. Use the code_execute tool for computation, data processing, and scripting tasks.
 
 FORMAT:

@@ -263,6 +263,16 @@ class DocumentCreateParams(BaseModel):
         extra = "forbid"
 
 
+class UserCredentialsParams(BaseModel):
+    """Parameters for user_credentials tool."""
+    action: Literal["get_credentials", "get_profile_field"]
+    site: str = Field(default="", max_length=500)
+    field: str = Field(default="", max_length=100)
+
+    class Config:
+        extra = "forbid"
+
+
 # ---------------------------------------------------------------------------
 # Registry mapping: tool_name -> schema class
 # ---------------------------------------------------------------------------
@@ -291,6 +301,7 @@ TOOL_SCHEMAS: Dict[str, type] = {
     "memory_search": RAGQueryParams,
     "external_ai": ExternalAIParams,
     "document_create": DocumentCreateParams,
+    "user_credentials": UserCredentialsParams,
 }
 
 
