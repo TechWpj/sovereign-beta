@@ -144,6 +144,12 @@ class TaskClassifier:
             (r'\b(search|look\s*up|google|bing)\b.+\b(for|about|on)\b', 1),
             # "search for X and open" — always tool_use, never code/analysis
             (r'\b(search|find|look\s*up)\b.+\b(and|then)\s+(open|launch|go\s+to|navigate|visit)\b', 4),
+            # Complex web automation tasks (book, order, buy, sign up, fill out, etc.)
+            (r'\b(book|reserve|order|purchase|buy)\b.+\b(flight|hotel|ticket|food|pizza|ride|uber|lyft|appointment|restaurant|table)\b', 4),
+            (r'\b(fill|fill\s*out|complete|submit)\b.+\b(form|application|survey|registration|signup|sign[- ]?up)\b', 4),
+            (r'\b(sign\s*up|register|log\s*in|login|sign\s*in)\b.+\b(for|to|on|at)\b', 3),
+            (r'\b(download|save)\b.+\b(pdf|file|image|document|report|spreadsheet)\b', 3),
+            (r'\b(list|show|get)\b.+\b(running\s*)?(process|processes|services)\b', 3),
             # System info queries that need tools
             (r'\b(what apps|installed apps|what programs|what software)\b', 2),
             (r'\b(system info|hardware|cpu usage|ram usage|disk space|gpu)\b', 1),

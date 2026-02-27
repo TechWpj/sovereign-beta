@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { User, ChevronDown, ChevronRight, Eye, EyeOff, Plus, Trash2, Lock, LogOut } from 'lucide-react';
+import { User, ChevronDown, ChevronRight, Eye, EyeOff, Plus, Trash2, Lock, LogOut, Shield } from 'lucide-react';
 import { getProfile, updateProfile } from '../api/client';
 
 const EMPTY_ACCOUNT = { site: '', username: '', password: '', notes: '' };
@@ -17,6 +17,8 @@ export default function ProfilePanel() {
   const [error, setError] = useState('');
   const [showSSN, setShowSSN] = useState(false);
   const [showPasswords, setShowPasswords] = useState({});
+  const [showPin, setShowPin] = useState(false);
+  const [showAdminPwd, setShowAdminPwd] = useState(false);
 
   const load = useCallback(async (key) => {
     try {
@@ -82,6 +84,14 @@ export default function ProfilePanel() {
     setProfile((p) => ({
       ...p,
       address: { ...p.address, [field]: value },
+    }));
+    setDirty(true);
+  }
+
+  function updateAdminCreds(field, value) {
+    setProfile((p) => ({
+      ...p,
+      admin_credentials: { ...(p.admin_credentials || {}), [field]: value },
     }));
     setDirty(true);
   }
@@ -273,6 +283,68 @@ export default function ProfilePanel() {
                   value={profile.address?.zip_code || ''}
                   onChange={(e) => updateAddress('zip_code', e.target.value)}
                 />
+              </div>
+
+              {/* System / Automation */}
+              <div className="space-y-1.5">
+                <span className="text-[10px] font-medium text-titan-text-muted uppercase tracking-wider">
+                  System & Automation
+                </span>
+                <input
+                  className={inputCls}
+                  placeholder="Google Account (email for Chrome & OAuth)"
+                  type="email"
+                  value={profile.google_account || ''}
+                  onChange={(e) => update('google_account', e.target.value)}
+                />
+                <div className="relative">
+                  <input
+                    className={inputCls + ' pr-7'}
+                    placeholder="System PIN (password manager, Windows Hello)"
+                    type={showPin ? 'text' : 'password'}
+                    value={profile.system_pin || ''}
+                    onChange={(e) => update('system_pin', e.target.value)}
+                  />
+                  <button
+                    onClick={() => setShowPin(!showPin)}
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 text-titan-text-muted hover:text-titan-text"
+                  >
+                    {showPin ? <EyeOff size={11} /> : <Eye size={11} />}
+                  </button>
+                </div>
+                <div className="rounded border border-titan-border/50 p-1.5 space-y-1">
+                  <div className="flex items-center gap-1 text-[10px] text-titan-text-muted">
+                    <Shield size={10} />
+                    Admin Credentials
+                  </div>
+                  <input
+                    className={inputCls + ' text-[10px]'}
+                    placeholder="Windows Username"
+                    value={profile.admin_credentials?.username || ''}
+                    onChange={(e) => updateAdminCreds('username', e.target.value)}
+                  />
+                  <div className="relative">
+                    <input
+                      className={inputCls + ' pr-7 text-[10px]'}
+                      placeholder="Windows Password"
+                      type={showAdminPwd ? 'text' : 'password'}
+                      value={profile.admin_credentials?.password || ''}
+                      onChange={(e) => updateAdminCreds('password', e.target.value)}
+                    />
+                    <button
+                      onClick={() => setShowAdminPwd(!showAdminPwd)}
+                      className="absolute right-1.5 top-1/2 -translate-y-1/2 text-titan-text-muted hover:text-titan-text"
+                    >
+                      {showAdminPwd ? <EyeOff size={11} /> : <Eye size={11} />}
+                    </button>
+                  </div>
+                  <input
+                    className={inputCls + ' text-[10px]'}
+                    placeholder="Notes (e.g. domain, other types)"
+                    value={profile.admin_credentials?.notes || ''}
+                    onChange={(e) => updateAdminCreds('notes', e.target.value)}
+                  />
+                </div>
               </div>
 
               {/* Accounts */}

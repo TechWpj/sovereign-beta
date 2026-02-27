@@ -347,6 +347,20 @@ def create_enhanced_titan(config: Optional[Dict] = None):
         import logging
         logging.getLogger("entry").debug("No TITAN_ADMIN_KEY — user profile disabled")
 
+    # Automation engine — deterministic browser automation
+    titan.automation_engine = None
+    try:
+        from sovereign_titan.automation.engine import AutomationEngine
+        titan.automation_engine = AutomationEngine(
+            tool_registry=titan.tool_registry,
+            user_profile=titan.user_profile,
+            model_nexus=getattr(titan, 'model_nexus',
+                        getattr(getattr(titan, 'cognitive_core', None), 'model_nexus', None)),
+        )
+    except Exception as exc:
+        import logging
+        logging.getLogger("entry").debug("AutomationEngine init failed: %s", exc)
+
     # API server
     titan.api_server = TitanAPIServer(titan)
 

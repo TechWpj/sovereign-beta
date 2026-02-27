@@ -226,6 +226,9 @@ class TitanAPIServer:
         # User profile
         self.user_profile = getattr(titan, "user_profile", None)
 
+        # Automation engine
+        self.automation_engine = getattr(titan, "automation_engine", None)
+
         # Consciousness and background tasks
         self.inner_monologue: Optional[InnerMonologue] = getattr(titan, "inner_monologue", None)
         self.bg_manager: Optional[BackgroundTaskManager] = getattr(titan, "bg_manager", None)
@@ -1414,6 +1417,95 @@ class TitanAPIServer:
             if not ok:
                 raise HTTPException(status_code=400, detail="Task cannot be cancelled (not queued)")
             return {"success": True, "task_id": task_id}
+
+        # -- Automation endpoints (require admin key) --
+
+        @app.post("/v1/automation/start")
+        async def start_automation(request: Request):
+            """Start a new browser automation task."""
+            _require_admin_key(request)
+            if not self.automation_engine:
+                raise HTTPException(status_code=503, detail="Automation engine not available")
+            try:
+                body = await request.json()
+            except Exception:
+                raise HTTPException(status_code=400, detail="Invalid JSON body")
+            description = body.get("description", "")
+            if not description:
+                raise HTTPException(status_code=400, detail="No task description provided")
+            headless = body.get("headless", False)
+            task = await self.automation_engine.start(description, headless=headless)
+            return {"task_id": task.id, "state": task.state.value, "description": task.description}
+
+        @app.get("/v1/automation/{task_id}/stream")
+        async def automation_stream(task_id: str, request: Request):
+            """SSE stream for automation task events."""
+            # Auth via query param for EventSource (can't set headers)
+            key_param = request.query_params.get("key")
+            admin_key = settings.TITAN_ADMIN_KEY
+            if admin_key:
+                provided = key_param or self._extract_api_key(request)
+                if not provided or not hmac.compare_digest(provided, admin_key):
+                    raise HTTPException(status_code=401, detail="Invalid or missing admin key")
+
+            if not self.automation_engine:
+                raise HTTPException(status_code=503, detail="Automation engine not available")
+
+            queue = self.automation_engine.get_event_queue(task_id)
+            if queue is None:
+                raise HTTPException(status_code=404, detail="Task not found")
+
+            async def generate():
+                try:
+                    while True:
+                        try:
+                            event = await asyncio.wait_for(queue.get(), timeout=30.0)
+                            yield f"data: {json.dumps(event)}\n\n"
+                            if event.get("type") in ("completed", "failed", "cancelled"):
+                                return
+                        except asyncio.TimeoutError:
+                            yield f"data: {json.dumps({'type': 'heartbeat'})}\n\n"
+                except asyncio.CancelledError:
+                    pass
+
+            return StreamingResponse(generate(), media_type="text/event-stream")
+
+        @app.post("/v1/automation/{task_id}/confirm")
+        async def confirm_automation(task_id: str, request: Request):
+            """Confirm mapped fields and resume automation."""
+            _require_admin_key(request)
+            if not self.automation_engine:
+                raise HTTPException(status_code=503, detail="Automation engine not available")
+            try:
+                body = await request.json()
+            except Exception:
+                body = {}
+            overrides = body.get("field_overrides")
+            try:
+                await self.automation_engine.confirm(task_id, overrides)
+            except ValueError as exc:
+                raise HTTPException(status_code=404, detail=str(exc))
+            return {"success": True, "task_id": task_id}
+
+        @app.post("/v1/automation/{task_id}/cancel")
+        async def cancel_automation(task_id: str, request: Request):
+            """Cancel a running automation."""
+            _require_admin_key(request)
+            if not self.automation_engine:
+                raise HTTPException(status_code=503, detail="Automation engine not available")
+            try:
+                await self.automation_engine.cancel(task_id)
+            except ValueError as exc:
+                raise HTTPException(status_code=404, detail=str(exc))
+            return {"success": True, "task_id": task_id}
+
+        @app.get("/v1/automation/tasks")
+        async def list_automations(request: Request):
+            """List all automation tasks."""
+            _require_admin_key(request)
+            if not self.automation_engine:
+                raise HTTPException(status_code=503, detail="Automation engine not available")
+            return {"tasks": self.automation_engine.list_tasks()}
 
         @app.get("/v1/consciousness/thoughts")
         async def get_thoughts(n: int = 10):

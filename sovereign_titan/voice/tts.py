@@ -29,6 +29,7 @@ class TextToSpeech:
         self.logger = logging.getLogger("TTS")
         self.backend: Any = None
         self.backend_name: Optional[str] = None
+        self.speaking: bool = False
 
         self._init_backend(backend)
 
@@ -138,35 +139,94 @@ class TextToSpeech:
             "backend": "gtts"
         }
 
-    def speak(self, text: str) -> Dict[str, Any]:
-        """
-        Synthesize and play audio immediately.
-        """
-        if not AUDIO_AVAILABLE:
-            return {"success": False, "error": "Audio playback not available"}
+    def stop_playback(self) -> None:
+        """Interrupt any in-progress audio playback."""
+        if AUDIO_AVAILABLE:
+            sd.stop()
+        self.speaking = False
 
-        # Use sync version for immediate playback
+    def _run_async(self, coro):
+        """Run an async coroutine safely, whether or not a loop is running."""
+        import asyncio
         try:
-            import asyncio
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            loop = None
 
-            if self.backend == "edge":
-                # Run async in sync context
-                result = asyncio.run(self.synthesize(text))
-            else:
-                result = asyncio.run(self.synthesize(text))
+        if loop and loop.is_running():
+            # We're inside an executor thread — create a fresh loop for this thread
+            new_loop = asyncio.new_event_loop()
+            try:
+                return new_loop.run_until_complete(coro)
+            finally:
+                new_loop.close()
+        else:
+            return asyncio.run(coro)
+
+    def speak(self, text: str) -> Dict[str, Any]:
+        """Synthesize and play audio immediately.  Interruptible via stop_playback().
+
+        Uses a subprocess for playback to avoid PortAudio conflicts with
+        the mic InputStream that runs in the voice interface.
+        """
+        try:
+            result = self._run_async(self.synthesize(text))
 
             if result["success"] and "audio_path" in result:
-                # Play audio
-                data, sample_rate = sf.read(result["audio_path"])
-                sd.play(data, sample_rate)
-                sd.wait()
-
-                # Cleanup temp file
-                if result["audio_path"].startswith(tempfile.gettempdir()):
-                    os.unlink(result["audio_path"])
-
+                self.speaking = True
+                try:
+                    self._play_file(result["audio_path"])
+                finally:
+                    self.speaking = False
+                    if result["audio_path"].startswith(tempfile.gettempdir()):
+                        try:
+                            os.unlink(result["audio_path"])
+                        except OSError:
+                            pass
                 return {"success": True}
 
             return result
         except Exception as e:
+            self.speaking = False
             return {"success": False, "error": str(e)}
+
+    def _play_file(self, path: str) -> None:
+        """Play an audio file using a subprocess (avoids PortAudio conflicts)."""
+        import subprocess
+        import sys
+
+        ext = os.path.splitext(path)[1].lower()
+
+        if sys.platform == "win32":
+            # Use PowerShell's MediaPlayer — works for mp3 and wav
+            # Plays synchronously and can be killed via stop_playback()
+            ps_script = (
+                f'Add-Type -AssemblyName PresentationCore;'
+                f'$p = New-Object System.Windows.Media.MediaPlayer;'
+                f'$p.Open([Uri]"{path}");'
+                f'$p.Play();'
+                f'Start-Sleep -Milliseconds 500;'
+                f'while($p.Position -lt $p.NaturalDuration.TimeSpan) {{ Start-Sleep -Milliseconds 200 }};'
+                f'$p.Close()'
+            )
+            self._playback_proc = subprocess.Popen(
+                ["powershell", "-NoProfile", "-Command", ps_script],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+            self._playback_proc.wait()
+            self._playback_proc = None
+        elif AUDIO_AVAILABLE:
+            # Fallback: use sounddevice on non-Windows
+            data, sample_rate = sf.read(path)
+            sd.play(data, sample_rate)
+            sd.wait()
+
+    def stop_playback(self) -> None:
+        """Interrupt any in-progress audio playback."""
+        proc = getattr(self, '_playback_proc', None)
+        if proc and proc.poll() is None:
+            proc.kill()
+            self._playback_proc = None
+        elif AUDIO_AVAILABLE:
+            sd.stop()
+        self.speaking = False

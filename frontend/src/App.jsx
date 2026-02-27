@@ -1,11 +1,16 @@
+import { useState } from 'react';
 import Sidebar from './components/Sidebar';
 import ChatView from './components/ChatView';
+import AutomationView from './components/AutomationView';
 import { useConversations } from './hooks/useConversations';
 import { useChat } from './hooks/useChat';
 import { useVoice } from './hooks/useVoice';
 import { useEventStream } from './hooks/useEventStream';
+import { useVoiceEvents } from './hooks/useVoiceEvents';
 
 export default function App() {
+  const [activeTab, setActiveTab] = useState('chat');
+
   const {
     conversations,
     activeId,
@@ -35,6 +40,15 @@ export default function App() {
     sendMessage(content, conv);
   }
 
+  useVoiceEvents({
+    onSubmit: handleSend,
+    speak,
+    isStreaming,
+    activeConversation,
+    createConversation,
+    activeId,
+  });
+
   function handleNewChat() {
     createConversation();
   }
@@ -51,22 +65,28 @@ export default function App() {
         tasks={tasks}
         onSubmitTask={submitTask}
         onCancelTask={cancelTask}
+        activeTab={activeTab}
+        onTabChange={setActiveTab}
       />
-      <ChatView
-        conversation={activeConversation}
-        isStreaming={isStreaming}
-        deepMode={deepMode}
-        onSend={handleSend}
-        onStop={stopStreaming}
-        onToggleDeep={toggleDeepMode}
-        isRecording={isRecording}
-        onStartRecording={startRecording}
-        onStopRecording={stopRecording}
-        isSpeaking={isSpeaking}
-        onSpeak={speak}
-        onStopSpeaking={stopSpeaking}
-        timeContext={timeContext}
-      />
+      {activeTab === 'chat' ? (
+        <ChatView
+          conversation={activeConversation}
+          isStreaming={isStreaming}
+          deepMode={deepMode}
+          onSend={handleSend}
+          onStop={stopStreaming}
+          onToggleDeep={toggleDeepMode}
+          isRecording={isRecording}
+          onStartRecording={startRecording}
+          onStopRecording={stopRecording}
+          isSpeaking={isSpeaking}
+          onSpeak={speak}
+          onStopSpeaking={stopSpeaking}
+          timeContext={timeContext}
+        />
+      ) : (
+        <AutomationView />
+      )}
     </div>
   );
 }

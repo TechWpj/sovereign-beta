@@ -18,6 +18,12 @@ _EMPTY_PROFILE: Dict[str, Any] = {
     "ssn": "",
     "address": {"street": "", "city": "", "state": "", "zip_code": ""},
     "accounts": [],
+    # Google account email used for Chrome persistent profile & Google OAuth
+    "google_account": "",
+    # System PIN used for unlocking password managers, Windows Hello, etc.
+    "system_pin": "",
+    # Admin/system credentials (flexible dict — Windows login, sudo, etc.)
+    "admin_credentials": {},
 }
 
 
@@ -56,7 +62,8 @@ class UserProfileManager:
 
     def update_profile(self, data: Dict[str, Any]) -> Dict[str, Any]:
         """Merge *data* into the profile, persist, and return the updated copy."""
-        for key in ("name", "email", "phone", "date_of_birth", "ssn"):
+        for key in ("name", "email", "phone", "date_of_birth", "ssn",
+                     "google_account", "system_pin"):
             if key in data:
                 self._profile[key] = data[key]
 
@@ -68,6 +75,11 @@ class UserProfileManager:
         if "accounts" in data and isinstance(data["accounts"], list):
             self._profile["accounts"] = data["accounts"]
 
+        if "admin_credentials" in data and isinstance(data["admin_credentials"], dict):
+            if not isinstance(self._profile.get("admin_credentials"), dict):
+                self._profile["admin_credentials"] = {}
+            self._profile["admin_credentials"].update(data["admin_credentials"])
+
         self._save()
         return self.get_profile()
 
@@ -78,6 +90,38 @@ class UserProfileManager:
             if site_lower in acct.get("site", "").lower():
                 return {"username": acct.get("username", ""), "password": acct.get("password", "")}
         return None
+
+    def add_or_update_account(self, site: str, username: str = "",
+                              password: str = "", email: str = "") -> Dict[str, Any]:
+        """Add or update credentials for a specific site.
+
+        If an account with a matching *site* already exists, it is updated.
+        Otherwise a new entry is appended.  Returns the updated profile.
+        """
+        accounts = self._profile.get("accounts", [])
+        site_lower = site.lower()
+        for acct in accounts:
+            if site_lower in acct.get("site", "").lower():
+                if username:
+                    acct["username"] = username
+                if password:
+                    acct["password"] = password
+                if email:
+                    acct["email"] = email
+                self._save()
+                return self.get_profile()
+        # New account
+        entry: Dict[str, str] = {"site": site}
+        if username:
+            entry["username"] = username
+        if password:
+            entry["password"] = password
+        if email:
+            entry["email"] = email
+        accounts.append(entry)
+        self._profile["accounts"] = accounts
+        self._save()
+        return self.get_profile()
 
     def get_safe_context(self) -> str:
         """Build a prompt-safe summary (NO passwords, NO SSN)."""
@@ -95,9 +139,15 @@ class UserProfileManager:
         addr_parts = [v for k, v in addr.items() if v]
         if addr_parts:
             parts.append(f"Address: {', '.join(addr_parts)}")
+        if p.get("google_account"):
+            parts.append(f"Google account: {p['google_account']}")
         sites = [a.get("site", "?") for a in p.get("accounts", []) if a.get("site")]
         if sites:
             parts.append(f"Stored credentials for: {', '.join(sites)}")
+        if p.get("system_pin"):
+            parts.append("System PIN: set")
+        if p.get("admin_credentials"):
+            parts.append("Admin credentials: set")
         if not parts:
             return ""
         return "\n".join(parts)

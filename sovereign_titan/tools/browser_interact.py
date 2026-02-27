@@ -105,8 +105,8 @@ class BrowserInteractTool(BaseTool):
                 "Browser automation not available (playwright not installed). "
                 "Install with: pip install playwright && python -m playwright install"
             )
-        # Start browser if no page is active
-        if not hasattr(browser, '_page') or browser._page is None:
+        # Start browser if not yet initialized
+        if not browser._initialized:
             result = browser.start()
             if not result.get("success"):
                 return ToolResult(False, None, f"Failed to start browser: {result.get('error')}")

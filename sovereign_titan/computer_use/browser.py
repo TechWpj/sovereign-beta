@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import logging
+import os
+import shutil
 import tempfile
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 try:
@@ -27,15 +30,19 @@ class BrowserController:
     - Execute JavaScript
     """
 
-    def __init__(self, headless: bool = True, browser_type: str = "chromium"):
+    def __init__(self, headless: bool = True, browser_type: str = "chromium",
+                 use_chrome_profile: bool = False):
         self.headless = headless
         self.browser_type = browser_type
+        self.use_chrome_profile = use_chrome_profile
         self.logger = logging.getLogger("BrowserController")
 
         self.playwright: Any = None
         self.browser: Any = None
         self.context: Any = None
         self.page: Any = None
+        self._temp_profile_dir: Optional[str] = None
+        self._is_persistent: bool = False
 
         self._initialized = False
 
@@ -51,16 +58,54 @@ class BrowserController:
         try:
             self.playwright = sync_playwright().start()
 
+            launch_args = []
+            if not self.headless:
+                launch_args.append("--start-maximized")
+
+            # Use a persistent automation profile for Google sign-in support.
+            # The profile lives in ~/.sovereign/automation_profile and persists
+            # across sessions. On first use the user signs into Google once;
+            # subsequent automations reuse that session.
+            if self.use_chrome_profile and self.browser_type == "chromium":
+                profile_dir = Path.home() / ".sovereign" / "automation_profile"
+                profile_dir.mkdir(parents=True, exist_ok=True)
+
+                self.context = self.playwright.chromium.launch_persistent_context(
+                    str(profile_dir),
+                    headless=self.headless,
+                    channel="chrome",
+                    args=launch_args,
+                    no_viewport=not self.headless,
+                    viewport={"width": 1280, "height": 720} if self.headless else None,
+                )
+                self.browser = None  # persistent context has no separate browser
+                self._is_persistent = True
+                self.page = self.context.pages[0] if self.context.pages else self.context.new_page()
+
+                # Listen for new pages (OAuth popups, new tabs) so we can switch
+                self.context.on("page", self._on_new_page)
+
+                self._initialized = True
+                self.logger.info("Browser started with persistent automation profile at %s", profile_dir)
+                return {"success": True, "browser": "chrome (persistent profile)"}
+
             if self.browser_type == "firefox":
                 self.browser = self.playwright.firefox.launch(headless=self.headless)
             elif self.browser_type == "webkit":
                 self.browser = self.playwright.webkit.launch(headless=self.headless)
             else:
-                self.browser = self.playwright.chromium.launch(headless=self.headless)
+                self.browser = self.playwright.chromium.launch(
+                    headless=self.headless,
+                    args=launch_args,
+                )
 
-            self.context = self.browser.new_context(
-                viewport={"width": 1280, "height": 720}
-            )
+            # In headed mode, use no_viewport so the browser fills its window
+            if not self.headless:
+                self.context = self.browser.new_context(no_viewport=True)
+            else:
+                self.context = self.browser.new_context(
+                    viewport={"width": 1280, "height": 720}
+                )
             self.page = self.context.new_page()
 
             self._initialized = True
@@ -69,6 +114,42 @@ class BrowserController:
             return {"success": True, "browser": self.browser_type}
         except Exception as e:
             return {"success": False, "error": str(e)}
+
+    def _on_new_page(self, page: Any) -> None:
+        """Callback when a new page/tab opens (e.g. OAuth popup).
+
+        Automatically switch ``self.page`` to the newest page so subsequent
+        actions target the correct tab.
+        """
+        self.logger.info("New page opened: %s", page.url)
+        self.page = page
+
+    def ensure_active_page(self) -> None:
+        """Make sure ``self.page`` points to a live, active page.
+
+        In persistent-context mode, pages can close or new ones can open
+        (e.g. during OAuth redirects).  This finds the best candidate:
+        the last page in ``context.pages`` that is still open.
+        """
+        if not self._initialized or not self.context:
+            return
+        try:
+            # Quick check — if current page is alive, keep it
+            _ = self.page.url
+            return
+        except Exception:
+            pass
+        # Current page is dead — find a live one
+        try:
+            pages = self.context.pages
+            if pages:
+                self.page = pages[-1]
+                self.logger.info("Switched to active page: %s", self.page.url)
+            else:
+                self.page = self.context.new_page()
+                self.logger.info("All pages closed — opened new blank page")
+        except Exception as exc:
+            self.logger.error("Could not recover active page: %s", exc)
 
     def stop(self) -> None:
         """Stop the browser."""
@@ -79,13 +160,21 @@ class BrowserController:
                 self.browser.close()
             if self.playwright:
                 self.playwright.stop()
+            # Clean up temp profile dir
+            if self._temp_profile_dir:
+                try:
+                    shutil.rmtree(self._temp_profile_dir, ignore_errors=True)
+                except Exception:
+                    pass
+                self._temp_profile_dir = None
 
             self._initialized = False
+            self._is_persistent = False
             self.logger.info("Browser stopped")
         except Exception as e:
             self.logger.error(f"Error stopping browser: {e}")
 
-    def goto(self, url: str, wait_until: str = "networkidle") -> Dict[str, Any]:
+    def goto(self, url: str, wait_until: str = "domcontentloaded") -> Dict[str, Any]:
         """
         Navigate to a URL.
 
@@ -98,6 +187,7 @@ class BrowserController:
             if not result["success"]:
                 return result
 
+        self.ensure_active_page()
         try:
             self.page.goto(url, wait_until=wait_until)
             return {
@@ -113,6 +203,7 @@ class BrowserController:
         if not self._initialized:
             return {"success": False, "error": "Browser not started"}
 
+        self.ensure_active_page()
         try:
             self.page.click(selector)
             return {"success": True, "selector": selector}
@@ -124,6 +215,7 @@ class BrowserController:
         if not self._initialized:
             return {"success": False, "error": "Browser not started"}
 
+        self.ensure_active_page()
         try:
             self.page.fill(selector, value)
             return {"success": True, "selector": selector}
@@ -135,6 +227,7 @@ class BrowserController:
         if not self._initialized:
             return {"success": False, "error": "Browser not started"}
 
+        self.ensure_active_page()
         try:
             self.page.type(selector, text, delay=delay)
             return {"success": True, "selector": selector}
@@ -146,6 +239,7 @@ class BrowserController:
         if not self._initialized:
             return {"success": False, "error": "Browser not started"}
 
+        self.ensure_active_page()
         try:
             self.page.keyboard.press(key)
             return {"success": True, "key": key}
@@ -158,6 +252,7 @@ class BrowserController:
         if not self._initialized:
             return {"success": False, "error": "Browser not started"}
 
+        self.ensure_active_page()
         try:
             path = path or tempfile.mktemp(suffix=".png")
             self.page.screenshot(path=path, full_page=full_page)
@@ -200,6 +295,7 @@ class BrowserController:
         if not self._initialized:
             return {"success": False, "error": "Browser not started"}
 
+        self.ensure_active_page()
         try:
             result = self.page.evaluate(script)
             return {"success": True, "result": result}
@@ -233,6 +329,7 @@ class BrowserController:
         if not self._initialized:
             return {"success": False, "error": "Browser not started"}
 
+        self.ensure_active_page()
         try:
             return {"success": True, "url": self.page.url}
         except Exception as e:

@@ -188,6 +188,47 @@ export async function updateProfile(profile, adminKey) {
   return res.json();
 }
 
+// --- Automation endpoints ---
+
+export async function startAutomation(description, { headless = false } = {}) {
+  const res = await fetch('/v1/automation/start', {
+    method: 'POST',
+    headers: headers(),
+    body: JSON.stringify({ description, headless }),
+  });
+  if (!res.ok) throw new Error(`Start automation failed: ${res.status}`);
+  return res.json();
+}
+
+export async function confirmAutomation(taskId, fieldOverrides) {
+  const body = {};
+  if (fieldOverrides) body.field_overrides = fieldOverrides;
+  const res = await fetch(`/v1/automation/${taskId}/confirm`, {
+    method: 'POST',
+    headers: headers(),
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(`Confirm automation failed: ${res.status}`);
+  return res.json();
+}
+
+export async function cancelAutomation(taskId) {
+  const res = await fetch(`/v1/automation/${taskId}/cancel`, {
+    method: 'POST',
+    headers: headers(),
+  });
+  if (!res.ok) throw new Error(`Cancel automation failed: ${res.status}`);
+  return res.json();
+}
+
+export async function listAutomations() {
+  const res = await fetch('/v1/automation/tasks', { headers: headers() });
+  if (!res.ok) throw new Error(`List automations failed: ${res.status}`);
+  return res.json();
+}
+
+// --- Chat streaming ---
+
 export async function* chatStream(messages, model, signal) {
   const res = await fetch('/v1/chat/completions', {
     method: 'POST',
