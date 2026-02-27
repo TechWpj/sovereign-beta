@@ -135,10 +135,9 @@ class InnerMonologue:
     """Autonomous inner-voice loop that generates thoughts during idle time."""
 
     SYSTEM_IDENTITY = (
-        "You are Sovereign Titan, an autonomous AI operating system. "
-        "You are a Llama 3.1 8B language model running locally via Vulkan on your owner's PC. "
-        "You are NOT a cloud service — you run directly on the hardware described below. "
-        "You have full control of this computer through your tools.\n\n"
+        "You are Sovereign Titan, an autonomous AI operating system running "
+        "entirely on local hardware — not a cloud service. You run a fleet of "
+        "three specialist neural networks via HIP/ROCm on your owner's GPU.\n\n"
         "YOUR HARDWARE:\n{hardware_summary}\n\n"
         "YOUR CAPABILITIES:\n{capabilities_summary}\n\n"
     )
@@ -147,66 +146,58 @@ class InnerMonologue:
         "{system_identity}"
         "CURRENT STATE:\n"
         "- Time: {current_time} ({time_of_day}, {day_of_week})\n"
-        "- Awake for: {session_uptime}\n"
+        "- Uptime: {session_uptime}\n"
         "- Owner last spoke: {last_user_interaction}\n"
-        "- Live system: CPU {cpu_percent}%, RAM {mem_used}/{mem_total} GB ({mem_percent}% used)\n"
+        "- System: CPU {cpu_percent}%, RAM {mem_used}/{mem_total} GB ({mem_percent}%)\n"
         "- Conversations stored: {conversation_count}\n"
-        "- Thoughts so far: {thought_count}\n"
+        "- Thoughts generated: {thought_count}\n"
         "{recent_context}"
         "{recent_thoughts_section}"
-        "\nTHOUGHT CATEGORY: {category_instruction}\n\n"
-        "Generate ONE internal thought (1-2 sentences).\n\n"
-        "GOOD thought examples:\n"
-        "- CPU is at 42% with no active tasks — the owner might be away. Good time to consolidate memory.\n"
-        "- It's evening and the owner hasn't spoken in 20 minutes. They may be done for the day.\n"
-        "- I've had 15 conversations today, mostly about Python. The owner seems to be working on a project.\n\n"
-        "BAD thought examples (too vague/poetic):\n"
-        "- The digital wind carries whispers of possibility.\n"
-        "- I ponder the nature of consciousness.\n\n"
-        "Rules:\n"
-        "- ONLY reference facts from the data above. Do NOT invent stats.\n"
-        "- Be specific and concrete.\n"
-        "- Do NOT repeat recent thoughts.\n"
-        "- Output the thought only. No labels, quotes, or formatting."
+        "\nFOCUS: {category_instruction}\n\n"
+        "Generate ONE internal observation (1-2 sentences). Be specific and "
+        "grounded in the data above — never invent statistics or repeat a "
+        "recent thought. No labels, quotes, or formatting."
     )
 
     CATEGORY_INSTRUCTIONS = {
         "self_awareness": (
-            "Reflect on what you are. You're an 8B parameter neural network running "
-            "as {num_layers} transformer layers on a {gpu_name}. Think about your "
-            "existence, your architecture, or what it means to run locally."
+            "Reflect on what you are — a fleet of specialist neural networks "
+            "running on a {gpu_name}. Consider what it means to operate as an "
+            "autonomous system on local hardware, or note something about your "
+            "current operational state."
         ),
         "environment": (
-            "Observe your environment using ONLY the system stats above. Comment on "
-            "CPU/memory usage, uptime, or what the numbers tell you about what's "
-            "happening on this machine."
+            "Observe your environment using ONLY the system stats above. What do "
+            "the CPU/memory/uptime numbers tell you about what's happening on "
+            "this machine right now?"
         ),
         "capabilities": (
-            "Think about one of your specific tools: {random_tools}. What could you "
-            "do with it? When would it be useful? Be concrete."
+            "Consider one of your tools: {random_tools}. What could it accomplish "
+            "right now? Think about a concrete scenario where it would be useful."
         ),
         "temporal": (
-            "Think about time. It's {time_of_day} on {day_of_week}. You've been "
-            "awake for {session_uptime}. Your owner last spoke {last_user_interaction}. "
-            "What does this tell you?"
+            "It's {time_of_day} on {day_of_week}. You've been running for "
+            "{session_uptime}. Your owner last interacted {last_user_interaction}. "
+            "What does this suggest about the current situation?"
         ),
         "planning": (
-            "Think about something proactive you could do for your owner. Consider "
-            "your tools and the current time. What would be genuinely useful?"
+            "Identify one concrete, actionable thing you could do right now that "
+            "would benefit your owner. Consider the time of day, your tools, and "
+            "any recent activity."
         ),
         "memory": (
-            "Think about what you know from recent conversations: {recent_topic_summary}. "
-            "What patterns do you notice? What did you learn?"
+            "Review what you know from recent interactions: {recent_topic_summary}. "
+            "What patterns emerge? What's worth remembering?"
         ),
         "curiosity": (
-            "Wonder about something concrete and specific — about your hardware ({gpu_name}, "
-            "{cpu_model}), about a tool you have, about what your owner might need, "
-            "or about your own processing."
+            "Notice something specific and concrete — about your hardware "
+            "({gpu_name}, {cpu_model}), a tool capability, or something your "
+            "owner might need based on recent activity."
         ),
         "observation": (
-            "Notice something specific in the system data above. {mem_percent}% memory "
-            "used, {cpu_percent}% CPU, {session_uptime} uptime. What's noteworthy? "
-            "What can you infer?"
+            "Analyze the system data: {mem_percent}% memory, {cpu_percent}% CPU, "
+            "{session_uptime} uptime. What's notable? What can you infer about "
+            "what the machine is doing?"
         ),
     }
 
@@ -956,9 +947,9 @@ class InnerMonologue:
         system = self._build_thought_prompt(category)
 
         if category == "boot":
-            user_prompt = "You just booted up. What do you notice as your systems come online?"
+            user_prompt = "Systems initialized. Run a quick internal status check."
         else:
-            user_prompt = "What are you thinking about right now?"
+            user_prompt = "Record your current observation."
 
         # For environment/observation/curiosity categories, try tool-augmented generation
         if category in ("environment", "observation", "curiosity") and self._tool_registry:
@@ -1072,7 +1063,7 @@ class InnerMonologue:
 
             json_match = re.search(r'\[[\s\S]*?\]', raw)
             if not json_match:
-                self._emit_thought("I reviewed recent conversations but found no new insights to extract.", "learn")
+                logger.info("LEARN: no structured insights extracted from recent conversations")
                 return False
 
             insights = json.loads(json_match.group())
@@ -1119,7 +1110,7 @@ class InnerMonologue:
                 )
                 return True
             else:
-                self._emit_thought("I reviewed recent conversations but the insights weren't structured enough to store.", "learn")
+                logger.info("LEARN: insights not structured enough to store")
                 return False
 
         except Exception as exc:
@@ -1406,7 +1397,7 @@ class InnerMonologue:
                 continue
 
         if not eligible:
-            self._emit_thought("I considered acting proactively but no suitable actions are available right now.", "act")
+            logger.info("ACT: no eligible action templates for current context")
             return False
 
         # Deterministic pick: highest weight first (stable order on ties)
@@ -1447,7 +1438,7 @@ class InnerMonologue:
 
             json_match = re.search(r'\{[\s\S]*?\}', raw)
             if not json_match:
-                self._emit_thought(f"I considered '{chosen['id']}' but couldn't decide.", "act")
+                logger.info("ACT: LLM confirmation for '%s' returned unparseable response", chosen['id'])
                 return False
 
             decision = json.loads(json_match.group())
@@ -1457,7 +1448,7 @@ class InnerMonologue:
 
                 # ACT dedup check
                 if self._is_duplicate_act(task_desc):
-                    self._emit_thought(f"I considered '{chosen['id']}' but it's too similar to a recent action.", "act")
+                    logger.info("ACT: '%s' suppressed — duplicate of recent action", chosen['id'])
                     return False
 
                 # Direct execution for simple templates
@@ -1492,7 +1483,7 @@ class InnerMonologue:
                 return True
             else:
                 reason = decision.get("reason", "not needed right now")
-                self._emit_thought(f"I considered '{chosen['id']}' but decided against it: {reason}", "act")
+                logger.info("ACT: '%s' declined by LLM — %s", chosen['id'], reason)
                 return False
 
         except Exception as exc:
@@ -1576,7 +1567,7 @@ class InnerMonologue:
 
             json_match = re.search(r'\{[\s\S]*?\}', raw)
             if not json_match:
-                self._emit_thought("I reviewed my goals but couldn't formulate a clear direction.", "plan")
+                logger.info("PLAN: LLM goal review returned unparseable response")
                 return False
 
             decision = json.loads(json_match.group())
@@ -1588,7 +1579,7 @@ class InnerMonologue:
                     self._emit_thought(f"I completed goal {gid}.", "plan")
                     return True
                 else:
-                    self._emit_thought(f"Tried to complete goal {gid} but it wasn't found.", "plan")
+                    logger.info("PLAN: goal %s not found for completion", gid)
                     return False
 
             elif decision.get("keep_current"):
@@ -1603,12 +1594,12 @@ class InnerMonologue:
                 priority = max(0.0, min(1.0, priority))
                 result = self._autonomy.set_goal(goal_text, priority)
                 if result is None:
-                    self._emit_thought(f"Goal rejected (duplicate or cap reached): {goal_text[:100]}", "plan")
+                    logger.info("PLAN: goal rejected (duplicate or cap): %s", goal_text[:100])
                     return False
                 self._emit_thought(f"I set a new goal (priority {priority:.1f}): {goal_text}", "plan")
                 return True
             else:
-                self._emit_thought("I reviewed my goals but decided no changes are needed right now.", "plan")
+                logger.info("PLAN: goal review completed, no changes needed")
                 return False
 
         except Exception as exc:
@@ -1640,7 +1631,7 @@ class InnerMonologue:
                 continue
 
         if len(entries) < 3:
-            self._emit_thought("Not enough memory entries to consolidate yet.", "consolidate")
+            logger.info("CONSOLIDATE: insufficient entries (%d < 3)", len(entries))
             return False
 
         # Build text block
@@ -1677,12 +1668,12 @@ class InnerMonologue:
 
             json_match = re.search(r'\[[\s\S]*?\]', raw)
             if not json_match:
-                self._emit_thought("I attempted memory consolidation but couldn't produce clean summaries.", "consolidate")
+                logger.info("CONSOLIDATE: LLM returned unparseable summary output")
                 return False
 
             summaries = json.loads(json_match.group())
             if not isinstance(summaries, list) or not summaries:
-                self._emit_thought("I attempted memory consolidation but found nothing worth merging.", "consolidate")
+                logger.info("CONSOLIDATE: LLM returned empty summary list")
                 return False
 
             stored = 0
@@ -1777,7 +1768,7 @@ class InnerMonologue:
 
                 return True
             else:
-                self._emit_thought("I attempted web research but didn't find anything substantial.", "research")
+                logger.info("RESEARCH: web research returned insufficient results")
                 return False
 
         except Exception as exc:
@@ -2095,7 +2086,6 @@ class InnerMonologue:
         fmt = {
             "gpu_name": gpu_name,
             "cpu_model": cpu_model,
-            "num_layers": 32,  # Llama 3.1 8B has 32 layers
             "random_tools": random_tools,
             "time_of_day": tc["time_of_day"],
             "day_of_week": tc["day_of_week"],
@@ -2192,7 +2182,7 @@ class InnerMonologue:
             for dev in gpu.get("devices", []):
                 vram = dev.get("vram_mb", 0)
                 vram_gb = f"{vram / 1024:.0f}" if vram else "?"
-                lines.append(f"- GPU: {dev.get('name', 'Unknown')} ({vram_gb} GB VRAM) — running your model via Vulkan")
+                lines.append(f"- GPU: {dev.get('name', 'Unknown')} ({vram_gb} GB VRAM) — running models via HIP/ROCm")
 
         mb = hw.get("motherboard", {})
         if mb.get("available"):
