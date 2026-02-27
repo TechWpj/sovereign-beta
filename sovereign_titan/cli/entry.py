@@ -326,6 +326,27 @@ def create_enhanced_titan(config: Optional[Dict] = None):
         logging.getLogger("entry").debug("MapReduceResearchDAG init failed: %s", exc)
         titan.research_dag = None
 
+    # User Profile Manager — encrypted credential store
+    titan.user_profile = None
+    admin_key = getattr(settings, 'TITAN_ADMIN_KEY', None) or os.environ.get("TITAN_ADMIN_KEY")
+    if admin_key:
+        try:
+            from sovereign_titan.user.profile import UserProfileManager
+            titan.user_profile = UserProfileManager(settings.TITAN_USER_PROFILE_PATH, admin_key)
+            # Wire into credentials tool
+            creds_tool = titan.tool_registry.get("user_credentials")
+            if creds_tool and titan.user_profile:
+                creds_tool.set_profile_manager(titan.user_profile)
+            # Wire into ReAct agent
+            if hasattr(titan, 'react_agent') and titan.react_agent:
+                titan.react_agent.user_profile = titan.user_profile
+        except Exception as exc:
+            import logging
+            logging.getLogger("entry").debug("UserProfileManager init failed: %s", exc)
+    else:
+        import logging
+        logging.getLogger("entry").debug("No TITAN_ADMIN_KEY — user profile disabled")
+
     # API server
     titan.api_server = TitanAPIServer(titan)
 
@@ -369,27 +390,6 @@ def create_enhanced_titan(config: Optional[Dict] = None):
     # Wire self-improvement into ReAct agent
     if hasattr(titan, 'react_agent') and titan.react_agent:
         titan.react_agent.self_improvement = titan.self_improve
-
-    # User Profile Manager — encrypted credential store
-    titan.user_profile = None
-    admin_key = getattr(settings, 'TITAN_ADMIN_KEY', None) or os.environ.get("TITAN_ADMIN_KEY")
-    if admin_key:
-        try:
-            from sovereign_titan.user.profile import UserProfileManager
-            titan.user_profile = UserProfileManager(settings.TITAN_USER_PROFILE_PATH, admin_key)
-            # Wire into credentials tool
-            creds_tool = titan.tool_registry.get("user_credentials")
-            if creds_tool and titan.user_profile:
-                creds_tool.set_profile_manager(titan.user_profile)
-            # Wire into ReAct agent
-            if hasattr(titan, 'react_agent') and titan.react_agent:
-                titan.react_agent.user_profile = titan.user_profile
-        except Exception as exc:
-            import logging
-            logging.getLogger("entry").debug("UserProfileManager init failed: %s", exc)
-    else:
-        import logging
-        logging.getLogger("entry").debug("No TITAN_ADMIN_KEY — user profile disabled")
 
     # Hardware Map
     try:
