@@ -64,16 +64,54 @@ class VisionEngine:
     def _initialize_vision(self):
         """Initialize vision capabilities.
 
-        When a real text model is loaded, we can combine OCR + LLM for
-        vision-like analysis.  Mark vision_available=True so callers
-        know the OCR+LLM path is functional.
+        Tries to load a dedicated VLM (Moondream2) when TITAN_VLM_ENABLED=true.
+        Falls back to OCR + LLM path when a text model is available.
         """
-        if self.model is not None and self.model.is_ready():
+        from sovereign_titan import settings
+
+        # Try VLM first if enabled
+        if settings.TITAN_VLM_ENABLED:
+            try:
+                self._load_vlm(settings)
+                if self.vision_model is not None:
+                    self.vision_available = True
+                    self.logger.info("Vision engine initialized (VLM: %s)", settings.TITAN_VLM_NAME)
+                    return
+            except Exception as exc:
+                self.logger.warning("VLM load failed: %s — falling back to OCR+LLM", exc)
+
+        if self.model is not None and hasattr(self.model, 'is_ready') and self.model.is_ready():
             self.vision_available = True
             self.logger.info("Vision engine initialized (OCR + LLM path)")
         else:
             self.vision_available = False
             self.logger.info("Vision engine initialized (limited — no model)")
+
+    def _load_vlm(self, settings_mod):
+        """Optionally load a Vision Language Model (Moondream2)."""
+        try:
+            from transformers import AutoModelForCausalLM, AutoTokenizer
+
+            model_name = settings_mod.TITAN_VLM_PATH or settings_mod.TITAN_VLM_NAME
+            device = settings_mod.TITAN_VLM_DEVICE
+
+            self.logger.info("Loading VLM: %s on %s", model_name, device)
+            self._vlm_tokenizer = AutoTokenizer.from_pretrained(
+                model_name, trust_remote_code=True,
+            )
+            self._vlm_model = AutoModelForCausalLM.from_pretrained(
+                model_name, trust_remote_code=True,
+            )
+            if device != "cpu":
+                self._vlm_model = self._vlm_model.to(device)
+
+            self.vision_model = self._vlm_model
+            self.logger.info("VLM loaded successfully: %s", model_name)
+
+        except ImportError:
+            self.logger.warning("transformers not installed — VLM unavailable")
+        except Exception as exc:
+            self.logger.warning("VLM initialization failed: %s", exc)
 
     def analyze_image(self, image_input: Union[str, bytes, 'PILImage'],
                      prompt: str = "Describe this image in detail.") -> Dict[str, Any]:
@@ -153,8 +191,19 @@ class VisionEngine:
             return None
 
     def _vision_model_analyze(self, image: 'PILImage', prompt: str) -> str:
-        """Analyze image using OCR + LLM path (no dedicated vision model needed)."""
-        # Extract text via OCR, then ask the LLM to reason about it
+        """Analyze image using VLM or OCR + LLM path."""
+        # Use dedicated VLM if available (Moondream2)
+        if self.vision_model is not None and hasattr(self.vision_model, 'answer_question'):
+            try:
+                enc_image = self.vision_model.encode_image(image)
+                answer = self.vision_model.answer_question(
+                    enc_image, prompt, self._vlm_tokenizer,
+                )
+                return answer
+            except Exception as exc:
+                self.logger.warning("VLM analyze failed: %s — falling back to OCR+LLM", exc)
+
+        # Fallback: OCR + text model
         return self._simulate_vision_analysis(image, prompt)
 
     def _simulate_vision_analysis(self, image: 'PILImage', prompt: str) -> str:

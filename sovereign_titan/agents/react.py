@@ -249,8 +249,132 @@ COMMUNICATION RULES:
         # Structured plan graph for step tracking
         self._plan_graph = None  # Optional[StepGraph]
 
+        # Grammar constraints (Phase 2)
+        self._react_grammar = None
+        self._grammar_tool_set: Optional[frozenset] = None
+
+        # Semantic tool routing (Phase 4) — wired in entry.py
+        self._semantic_matcher = None  # SemanticToolMatcher
+        self._semantic_classifier = None  # SemanticTaskClassifier
+
+        # DAG task execution (Phase 5) — wired in entry.py
+        self._task_planner = None  # TaskPlanner
+        self._dag_executor = None  # DAGExecutor
+
         # Execution history
         self.history: List[Dict[str, Any]] = []
+
+    # ------------------------------------------------------------------
+    # Grammar, semantic routing, DAG helpers
+    # ------------------------------------------------------------------
+
+    def _get_react_grammar(self):
+        """Build/return cached GBNF grammar for ReAct output format."""
+        from sovereign_titan import settings
+        if not settings.TITAN_GRAMMAR_ENABLED:
+            return None
+        tool_names = list(self.tools.tools.keys())
+        current_set = frozenset(tool_names)
+        if self._react_grammar is not None and self._grammar_tool_set == current_set:
+            return self._react_grammar
+        try:
+            from sovereign_titan.cognitive.grammar import build_react_grammar
+            grammar = build_react_grammar(tool_names)
+            self._react_grammar = grammar
+            self._grammar_tool_set = current_set
+            return grammar
+        except Exception as exc:
+            self.logger.debug("Grammar build failed: %s", exc)
+            return None
+
+    def _build_semantic_tool_hints(self, query: str) -> str:
+        """Generate semantic tool suggestions to inject into the system prompt."""
+        if not self._semantic_matcher:
+            return ""
+        try:
+            suggestions = self._semantic_matcher.suggest_tools(query, top_k=3)
+            if not suggestions:
+                return ""
+            hints = ", ".join(f"{name} ({sim:.2f})" for name, sim in suggestions)
+            return f"\nSuggested tools for this query (by relevance): {hints}\n"
+        except Exception:
+            return ""
+
+    def _try_dag_execution(self, task: str, context: Optional[str] = None) -> Optional[Dict[str, Any]]:
+        """Attempt DAG-based parallel task execution for complex tasks."""
+        if not self._task_planner or not self._dag_executor:
+            return None
+
+        graph = self._task_planner.plan(task)
+        if graph is None:
+            return None
+
+        self.logger.info(
+            "DAG plan created: %d steps for task: %s",
+            len(graph.nodes), task[:60],
+        )
+
+        # Build step execution function
+        async def _execute_step(node, ctx):
+            params = dict(node.params_template)
+            # Substitute variables from context
+            for key, val in list(params.items()):
+                if isinstance(val, str) and val.startswith("$"):
+                    var_name = val[1:]
+                    if var_name in ctx:
+                        params[key] = ctx[var_name]
+            result = self.tools.execute(node.tool, **params)
+            return {
+                "tool": node.tool,
+                "output": str(result.output) if result.success else str(result.error),
+                "success": result.success,
+            }
+
+        # Run DAG
+        try:
+            dag_result = asyncio.run(
+                self._dag_executor.run(graph, _execute_step, {})
+            )
+        except Exception as exc:
+            self.logger.error("DAG execution failed: %s", exc)
+            return None
+
+        if not dag_result.get("results"):
+            return None
+
+        # Synthesize answer from step results
+        step_summaries = []
+        tools_used = []
+        for step_id, res in dag_result["results"].items():
+            node = graph.get_step(step_id)
+            step_summaries.append(
+                f"Step {step_id} ({res['tool']}): {res['output'][:500]}"
+            )
+            tools_used.append({"tool": res["tool"], "input": {}})
+
+        # Use model to synthesize a coherent answer
+        synthesis_prompt = (
+            f"Task: {task}\n\n"
+            f"Step results:\n" + "\n".join(step_summaries) +
+            "\n\nSynthesize a clear, concise answer from these results."
+        )
+        try:
+            answer = self.model.generate(
+                prompt=synthesis_prompt,
+                system="Synthesize step results into a clear answer.",
+                temperature=0.3,
+                max_tokens=512,
+            )
+        except Exception:
+            answer = "\n".join(step_summaries)
+
+        return {
+            "answer": answer,
+            "reasoning_trace": [{"type": "dag", "steps": len(graph.nodes)}],
+            "tools_used": tools_used,
+            "iterations": len(graph.nodes),
+            "dag_execution": True,
+        }
 
     # ------------------------------------------------------------------
     # System prompt helpers
@@ -412,6 +536,11 @@ COMMUNICATION RULES:
             app_summary=app_summary,
             user_profile_context=profile_ctx,
         )
+
+        # Semantic tool hints (Phase 4)
+        semantic_hints = self._build_semantic_tool_hints(query) if query else ""
+        if semantic_hints:
+            base += semantic_hints
 
         # Gather optional sections
         verbosity = self._build_verbosity_rules()
@@ -1875,6 +2004,19 @@ COMMUNICATION RULES:
             except Exception as exc:
                 self.logger.debug("Background promotion failed, falling through: %s", exc)
 
+        # DAG task execution (Phase 5) — try before model loop
+        if self._task_planner and self._dag_executor:
+            try:
+                from sovereign_titan.agents.task_planner import is_complex_task
+                if is_complex_task(task):
+                    dag_result = self._try_dag_execution(task, context)
+                    if dag_result:
+                        self.logger.info("DAG execution for: %s", task[:60])
+                        self._record_session_turn(task, dag_result.get("answer", ""))
+                        return dag_result
+            except Exception as exc:
+                self.logger.debug("DAG check failed: %s", exc)
+
         # Fast path: external AI delegation ("ask gemini ...", "use claude ...")
         ext_result = self._try_external_ai(task)
         if ext_result:
@@ -1955,6 +2097,9 @@ COMMUNICATION RULES:
         last_dupe_sig: Optional[str] = None
         consecutive_dupes = 0
 
+        # Grammar constraint (Phase 2)
+        react_grammar = self._get_react_grammar()
+
         for iteration in range(self.max_iterations):
             messages = self._compress_context(messages, iteration)
             full_prompt = "\n\n".join(messages)
@@ -1965,6 +2110,7 @@ COMMUNICATION RULES:
                 temperature=0.3,
                 max_tokens=self.max_tokens,
                 stop_sequences=self.STOP_SEQUENCES,
+                grammar=react_grammar,
             )
 
             parsed = self._parse_response(response)
@@ -2548,6 +2694,9 @@ COMMUNICATION RULES:
         last_dupe_sig: Optional[str] = None
         consecutive_dupes = 0
 
+        # Grammar constraint (Phase 2)
+        react_grammar = self._get_react_grammar()
+
         for iteration in range(self.max_iterations):
             messages = self._compress_context(messages, iteration)
             full_prompt = "\n\n".join(messages)
@@ -2560,6 +2709,7 @@ COMMUNICATION RULES:
                 temperature=0.3,
                 max_tokens=self.max_tokens,
                 stop_sequences=self.STOP_SEQUENCES,
+                grammar=react_grammar,
             )
 
             parsed = self._parse_response(response)
@@ -3249,9 +3399,8 @@ COMMUNICATION RULES:
                 return url
         return ""
 
-    @staticmethod
     def _auto_correct_tool(
-        tool_name: str, tool_input: Dict[str, Any],
+        self, tool_name: str, tool_input: Dict[str, Any],
         task: str = "",
     ) -> tuple:
         """Redirect common model mistakes to the correct tool.
@@ -3263,6 +3412,9 @@ COMMUNICATION RULES:
         Also fixes malformed ``system_control`` calls (double-JSON wrapping,
         PowerShell junk in target strings), and auto-injects URLs when the
         model opens a browser without one but the task mentions a website.
+
+        Enhanced with semantic nearest-tool matching (Phase 4) for unknown
+        tool names before falling through to malformed_action.
         """
         # --- Fix system_control calls with junk in target ---
         if tool_name == "system_control":
@@ -3546,6 +3698,20 @@ COMMUNICATION RULES:
         if url_in_cmd:
             url = url_in_cmd.group(0).rstrip("'\")")
             return "system_control", {"action": "start_program", "target": f"chrome {url}"}
+
+        # Semantic nearest-tool fallback (Phase 4): if tool_name is not
+        # recognized, try to find the closest valid tool via embeddings
+        if tool_name not in self._KNOWN_TOOLS and self._semantic_matcher:
+            try:
+                nearest = self._semantic_matcher.find_nearest_tool(tool_name)
+                if nearest:
+                    self.logger.info(
+                        "Semantic auto-correct: '%s' → '%s'",
+                        tool_name, nearest,
+                    )
+                    return nearest, tool_input
+            except Exception:
+                pass
 
         return tool_name, tool_input
 

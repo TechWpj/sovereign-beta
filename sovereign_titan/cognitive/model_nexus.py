@@ -63,6 +63,15 @@ class LlamaCppBackend(InferenceBackend):
         self._model_path: Optional[str] = None
         self.logger = logging.getLogger("LlamaCppBackend")
 
+    @staticmethod
+    def _resolve_n_threads(configured: int) -> int:
+        """Return configured thread count, or auto-detect (cpu_count // 2, min 4)."""
+        if configured > 0:
+            return configured
+        import os as _os
+        count = _os.cpu_count() or 8
+        return max(count // 2, 4)
+
     def load(self, config: Dict[str, Any]) -> bool:
         from llama_cpp import Llama
 
@@ -76,14 +85,36 @@ class LlamaCppBackend(InferenceBackend):
             if model_path is None:
                 return False
 
+        # Thread configuration
+        n_threads = self._resolve_n_threads(settings.TITAN_N_THREADS)
+        n_threads_batch = self._resolve_n_threads(settings.TITAN_N_THREADS_BATCH)
+
         self.logger.info(f"Loading GGUF model: {model_path}")
-        self.logger.info(f"GPU layers: {n_gpu_layers}, Context: {n_ctx}")
+        self.logger.info(
+            f"GPU layers: {n_gpu_layers}, Context: {n_ctx}, "
+            f"Threads: {n_threads}/{n_threads_batch}, "
+            f"Flash attn: {settings.TITAN_FLASH_ATTN}, "
+            f"KV cache: {settings.TITAN_KV_CACHE_TYPE}"
+        )
+
+        # KV cache quantization type mapping
+        kv_type_map = {"q8_0": 8, "q4_0": 2}
+        extra_kv_kwargs: Dict[str, Any] = {}
+        kv_type = settings.TITAN_KV_CACHE_TYPE.lower()
+        if kv_type in kv_type_map:
+            extra_kv_kwargs["type_k"] = kv_type_map[kv_type]
+            extra_kv_kwargs["type_v"] = kv_type_map[kv_type]
 
         self._llm = Llama(
             model_path=model_path,
             n_gpu_layers=n_gpu_layers,
             n_ctx=n_ctx,
+            n_threads=n_threads,
+            n_threads_batch=n_threads_batch,
+            offload_kqv=settings.TITAN_OFFLOAD_KQV,
+            flash_attn=settings.TITAN_FLASH_ATTN,
             verbose=False,
+            **extra_kv_kwargs,
         )
         self._model_path = model_path
         self.logger.info("Model loaded successfully")
@@ -111,15 +142,18 @@ class LlamaCppBackend(InferenceBackend):
 
     def generate(self, prompt: str, max_tokens: int, temperature: float,
                  top_p: float, stop: Optional[List[str]],
-                 repeat_penalty: float = 1.2) -> Dict[str, Any]:
-        output = self._llm(
-            prompt,
+                 repeat_penalty: float = 1.2,
+                 grammar: Optional[Any] = None) -> Dict[str, Any]:
+        call_kwargs: Dict[str, Any] = dict(
             max_tokens=max_tokens,
             temperature=temperature,
             top_p=top_p,
             stop=stop or [],
             repeat_penalty=repeat_penalty,
         )
+        if grammar is not None:
+            call_kwargs["grammar"] = grammar
+        output = self._llm(prompt, **call_kwargs)
         text = output["choices"][0]["text"]
         tokens = output["usage"]["completion_tokens"]
         return {"text": text, "tokens_generated": tokens}
@@ -358,7 +392,8 @@ class ModelNexus:
 
     def generate(self, prompt: str, temperature: float = 0.7,
                  max_tokens: int = 2048, system: Optional[str] = None,
-                 top_p: float = 0.9, stop_sequences: Optional[List[str]] = None) -> str:
+                 top_p: float = 0.9, stop_sequences: Optional[List[str]] = None,
+                 grammar: Optional[Any] = None) -> str:
         """Generate text. Returns generated string."""
         # Check cache first
         if self._cache and self._cache.should_cache(system):
@@ -366,7 +401,7 @@ class ModelNexus:
             if cached is not None:
                 return cached.get("text", "")
 
-        result = self._generate_internal(prompt, system, max_tokens, temperature, top_p, stop_sequences)
+        result = self._generate_internal(prompt, system, max_tokens, temperature, top_p, stop_sequences, grammar=grammar)
 
         # Store in cache
         if self._cache and self._cache.should_cache(system):
@@ -381,7 +416,8 @@ class ModelNexus:
                            max_tokens: int = 2048,
                            temperature: float = 0.7,
                            top_p: float = 0.9,
-                           stop_sequences: Optional[List[str]] = None) -> Dict[str, Any]:
+                           stop_sequences: Optional[List[str]] = None,
+                           grammar: Optional[Any] = None) -> Dict[str, Any]:
         """Internal generation returning full result dict."""
         start_time = time.time()
         self.inference_count += 1
@@ -391,13 +427,15 @@ class ModelNexus:
 
         try:
             formatted = self._format_prompt(prompt, system_prompt)
-            raw = self._backend.generate(
-                formatted,
+            backend_kwargs: Dict[str, Any] = dict(
                 max_tokens=max_tokens,
                 temperature=temperature,
                 top_p=top_p,
                 stop=stop_sequences,
             )
+            if grammar is not None:
+                backend_kwargs["grammar"] = grammar
+            raw = self._backend.generate(formatted, **backend_kwargs)
 
             text = raw["text"]
             tokens = raw["tokens_generated"]

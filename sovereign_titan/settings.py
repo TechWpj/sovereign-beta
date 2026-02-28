@@ -96,6 +96,66 @@ TITAN_CODING_CONTEXT_LENGTH: int = int(os.environ.get("TITAN_CODING_CONTEXT_LENG
 TITAN_CODING_GPU_LAYERS: int = int(os.environ.get("TITAN_CODING_GPU_LAYERS", "-1"))
 
 # ---------------------------------------------------------------------------
+# KV Cache / Inference Tuning (Phase 1)
+# ---------------------------------------------------------------------------
+TITAN_FLASH_ATTN: bool = _bool(os.environ.get("TITAN_FLASH_ATTN", "false"))
+"""Enable flash attention (may not be available on all GPU architectures)."""
+
+TITAN_N_THREADS: int = int(os.environ.get("TITAN_N_THREADS", "0"))
+"""Number of CPU threads for inference (0 = auto-detect)."""
+
+TITAN_N_THREADS_BATCH: int = int(os.environ.get("TITAN_N_THREADS_BATCH", "0"))
+"""Number of CPU threads for batch processing (0 = auto-detect)."""
+
+TITAN_OFFLOAD_KQV: bool = _bool(os.environ.get("TITAN_OFFLOAD_KQV", "true"))
+"""Offload KQV operations to GPU."""
+
+TITAN_KV_CACHE_TYPE: str = os.environ.get("TITAN_KV_CACHE_TYPE", "f16")
+"""KV cache quantization type: f16 | q8_0 | q4_0."""
+
+# ---------------------------------------------------------------------------
+# Grammar Constraints (Phase 2)
+# ---------------------------------------------------------------------------
+TITAN_GRAMMAR_ENABLED: bool = _bool(os.environ.get("TITAN_GRAMMAR_ENABLED", "true"))
+"""Enable GBNF grammar constraints on ReAct output format."""
+
+# ---------------------------------------------------------------------------
+# Semantic Routing (Phase 4)
+# ---------------------------------------------------------------------------
+TITAN_SEMANTIC_ROUTING: bool = _bool(os.environ.get("TITAN_SEMANTIC_ROUTING", "true"))
+"""Enable semantic tool matching and task classification via embeddings."""
+
+TITAN_EMBEDDING_MODEL: str = os.environ.get("TITAN_EMBEDDING_MODEL", "all-MiniLM-L6-v2")
+"""Sentence-transformers model for semantic routing."""
+
+# ---------------------------------------------------------------------------
+# DAG Task Execution (Phase 5)
+# ---------------------------------------------------------------------------
+TITAN_DAG_ENABLED: bool = _bool(os.environ.get("TITAN_DAG_ENABLED", "true"))
+"""Enable DAG-based parallel task decomposition and execution."""
+
+TITAN_DAG_MAX_PARALLEL: int = int(os.environ.get("TITAN_DAG_MAX_PARALLEL", "3"))
+"""Maximum parallel steps in DAG execution."""
+
+# ---------------------------------------------------------------------------
+# UI Automation / VLM (Phase 6)
+# ---------------------------------------------------------------------------
+TITAN_UI_AUTOMATION: bool = _bool(os.environ.get("TITAN_UI_AUTOMATION", "true"))
+"""Enable pywinauto-based UI automation tools."""
+
+TITAN_VLM_ENABLED: bool = _bool(os.environ.get("TITAN_VLM_ENABLED", "false"))
+"""Enable Vision Language Model for screen verification."""
+
+TITAN_VLM_NAME: str = os.environ.get("TITAN_VLM_NAME", "vikhyatk/moondream2")
+"""HuggingFace model name for VLM."""
+
+TITAN_VLM_PATH: Optional[str] = os.environ.get("TITAN_VLM_PATH")
+"""Local path override for VLM model."""
+
+TITAN_VLM_DEVICE: str = os.environ.get("TITAN_VLM_DEVICE", "cpu")
+"""Device for VLM inference (cpu | cuda | hip)."""
+
+# ---------------------------------------------------------------------------
 # API / Security
 # ---------------------------------------------------------------------------
 TITAN_API_KEY: Optional[str] = os.environ.get("TITAN_API_KEY")

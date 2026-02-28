@@ -285,13 +285,17 @@ def create_enhanced_titan(config: Optional[Dict] = None):
         import logging
         logging.getLogger("entry").debug("PromptRegistry init failed: %s", exc)
 
-    # Wire ObservationDistiller into react_agent (Improvement 7)
+    # Wire ObservationDistiller into react_agent (Phase 3: use reasoning model for better comprehension)
     try:
         from sovereign_titan.agents.distiller import ObservationDistiller
         if hasattr(titan, 'react_agent') and titan.react_agent:
-            # Reuse the coding model if available (no extra VRAM)
-            coding_mdl = getattr(titan.react_agent, 'coding_model', None)
-            titan.react_agent.distiller = ObservationDistiller(model=coding_mdl)
+            # Prefer reasoning model (Phi-4-mini, 32K context) over coding model
+            distill_model = None
+            if settings.TITAN_FLEET_ENABLED and titan.model_fleet:
+                distill_model = titan.model_fleet.get_model("reasoning")
+            if distill_model is None:
+                distill_model = getattr(titan.react_agent, 'coding_model', None)
+            titan.react_agent.distiller = ObservationDistiller(model=distill_model)
     except Exception as exc:
         import logging
         logging.getLogger("entry").debug("ObservationDistiller init failed: %s", exc)
@@ -325,6 +329,68 @@ def create_enhanced_titan(config: Optional[Dict] = None):
         import logging
         logging.getLogger("entry").debug("MapReduceResearchDAG init failed: %s", exc)
         titan.research_dag = None
+
+    # ---------------------------------------------------------------
+    # Semantic Tool Routing (Phase 4)
+    # ---------------------------------------------------------------
+    if settings.TITAN_SEMANTIC_ROUTING:
+        try:
+            from sovereign_titan.routing.embeddings import SemanticToolMatcher, SemanticTaskClassifier
+            if hasattr(titan, 'react_agent') and titan.react_agent:
+                matcher = SemanticToolMatcher(titan.tool_registry)
+                if matcher.initialize():
+                    titan.react_agent._semantic_matcher = matcher
+
+                classifier = SemanticTaskClassifier()
+                if classifier.initialize():
+                    titan.react_agent._semantic_classifier = classifier
+        except Exception as exc:
+            import logging
+            logging.getLogger("entry").debug("Semantic routing init failed: %s", exc)
+
+    # ---------------------------------------------------------------
+    # DAG Task Execution (Phase 5)
+    # ---------------------------------------------------------------
+    if settings.TITAN_DAG_ENABLED:
+        try:
+            from sovereign_titan.agents.task_planner import TaskPlanner
+            from sovereign_titan.agents.dag_executor import DAGExecutor
+            if hasattr(titan, 'react_agent') and titan.react_agent:
+                # Use reasoning model for planning if available
+                plan_model = None
+                if settings.TITAN_FLEET_ENABLED and titan.model_fleet:
+                    plan_model = titan.model_fleet.get_model("reasoning")
+                if plan_model is None and titan.cognitive_core:
+                    plan_model = titan.cognitive_core.model_nexus
+                if plan_model:
+                    titan.react_agent._task_planner = TaskPlanner(plan_model, titan.tool_registry)
+                    titan.react_agent._dag_executor = DAGExecutor()
+        except Exception as exc:
+            import logging
+            logging.getLogger("entry").debug("DAG executor init failed: %s", exc)
+
+    # ---------------------------------------------------------------
+    # UI Automation Tools (Phase 6)
+    # ---------------------------------------------------------------
+    if settings.TITAN_UI_AUTOMATION:
+        try:
+            from sovereign_titan.tools.ui_inspect import UIInspectTool
+            from sovereign_titan.tools.verify_screen import VerifyScreenTool
+
+            ui_tool = UIInspectTool()
+            titan.tool_registry.register(ui_tool)
+
+            verify_tool = VerifyScreenTool()
+            # Wire desktop controller and vision engine
+            if hasattr(titan, 'computer') and titan.computer:
+                desktop_ctrl = getattr(titan.computer, 'desktop', None)
+                if desktop_ctrl:
+                    verify_tool.set_desktop_controller(desktop_ctrl)
+            verify_tool.set_vision_engine(titan.vision)
+            titan.tool_registry.register(verify_tool)
+        except Exception as exc:
+            import logging
+            logging.getLogger("entry").debug("UI automation tools init failed: %s", exc)
 
     # User Profile Manager — encrypted credential store
     titan.user_profile = None
