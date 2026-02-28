@@ -58,7 +58,7 @@ def _generate_password(length: int = 16) -> str:
 
 DISCOVER_FIELDS_JS = r"""(() => {
   const fields = [];
-  document.querySelectorAll('input, select, textarea').forEach(el => {
+  document.querySelectorAll('input, select, textarea').forEach((el, idx) => {
     if (el.type === 'hidden' || el.type === 'submit') return;
     const rect = el.getBoundingClientRect();
     if (rect.width === 0 && rect.height === 0) return;
@@ -68,6 +68,22 @@ DISCOVER_FIELDS_JS = r"""(() => {
     const label = el.labels?.[0]?.textContent?.trim() ||
                   el.closest('label')?.textContent?.trim() ||
                   el.getAttribute('aria-label') || '';
+    // Build a CSS selector — try id, name, aria-label, placeholder, then fallback to tagging
+    let selector = null;
+    if (el.id) {
+      selector = '#' + CSS.escape(el.id);
+    } else if (el.name) {
+      selector = '[name="' + el.name.replace(/"/g, '\\"') + '"]';
+    } else if (el.getAttribute('aria-label')) {
+      selector = el.tagName.toLowerCase() + '[aria-label="' + el.getAttribute('aria-label').replace(/"/g, '\\"') + '"]';
+    } else if (el.placeholder) {
+      selector = el.tagName.toLowerCase() + '[placeholder="' + el.placeholder.replace(/"/g, '\\"') + '"]';
+    } else {
+      // Tag the element with a unique data attribute for reliable selection
+      const uid = 'auto-' + Math.random().toString(36).slice(2, 10);
+      el.setAttribute('data-automation-field', uid);
+      selector = '[data-automation-field="' + uid + '"]';
+    }
     fields.push({
       tag: el.tagName.toLowerCase(),
       type: el.type || '',
@@ -78,9 +94,7 @@ DISCOVER_FIELDS_JS = r"""(() => {
       autocomplete: el.autocomplete || '',
       required: el.required,
       visible: visible,
-      selector: el.id ? '#' + CSS.escape(el.id)
-               : el.name ? '[name="' + el.name.replace(/"/g, '\\"') + '"]'
-               : null,
+      selector: selector,
     });
   });
   return JSON.stringify(fields);
@@ -423,13 +437,19 @@ class AutomationEngine:
         if task.state == AutomationState.CANCELLED:
             return
 
-        # Apply any overrides
+        # Apply any overrides — match by selector, label, name, or placeholder
         overrides = self._confirm_overrides.pop(task.id, None)
         if overrides:
             for field in task.fields:
                 sel = field.get("selector") or ""
-                if sel in overrides:
-                    field["value"] = overrides[sel]
+                label = field.get("label") or ""
+                name = field.get("name") or ""
+                placeholder = field.get("placeholder") or ""
+                # Try matching against any field identifier
+                for key in (sel, label, name, placeholder):
+                    if key and key in overrides:
+                        field["value"] = overrides[key]
+                        break
 
         # 5. Multi-step fill loop
         filled_selectors = set()
@@ -866,10 +886,32 @@ class AutomationEngine:
             display = "\u2022\u2022\u2022\u2022" if is_pwd else value[:40]
 
             tag = (field.get("tag") or "").lower()
+            autocomplete = (field.get("autocomplete") or "").lower()
+            # Detect autocomplete/dropdown inputs — these need type_text + delay
+            # so the site's JS handlers fire and show suggestions
+            is_autocomplete = autocomplete == "off" or "search" in autocomplete
+
             if tag == "select":
                 result = await self._browser_action(
                     action="select_option", selector=selector, value=value,
                 )
+            elif is_autocomplete:
+                # Click to focus, clear existing text, type character-by-character
+                await self._browser_action(action="click", selector=selector)
+                await self._browser_action(
+                    action="evaluate",
+                    script=f'document.querySelector(\'{selector}\')?.select()',
+                )
+                result = await self._browser_action(
+                    action="type_text", selector=selector, text=value,
+                )
+                # Wait for autocomplete dropdown to appear, then select first option
+                import asyncio
+                await asyncio.sleep(1.5)
+                await self._browser_action(action="press", key="ArrowDown")
+                await asyncio.sleep(0.3)
+                await self._browser_action(action="press", key="Enter")
+                await asyncio.sleep(0.5)
             else:
                 result = await self._browser_action(
                     action="fill", selector=selector, value=value,
@@ -1302,7 +1344,7 @@ class AutomationEngine:
     # Google Password Manager
     # ------------------------------------------------------------------
 
-    async def check_google_passwords(self, site: str) -> Optional[Dict[str, str]]:
+    async def check_google_passwords(self, site: str, headless: bool = False) -> Optional[Dict[str, str]]:
         """Check Google Password Manager for saved credentials for a site.
 
         Navigates to passwords.google.com, searches for *site*, and
@@ -1318,31 +1360,311 @@ class AutomationEngine:
 
         system_pin = self._get_system_pin()
 
+        # Ensure browser is running with Chrome profile (for Google auth)
+        dummy_task = AutomationTask("password check", f"https://passwords.google.com", "form_fill")
+        dummy_task.headless = headless
+        await self._ensure_browser_mode(dummy_task)
+
         # Navigate to Google Password Manager
+        logger.info("Navigating to passwords.google.com to search for '%s'...", site)
         result = await self._browser_action(
             action="goto", url=f"https://passwords.google.com/search?q={site}",
         )
         if not result.success:
+            logger.warning("Navigation to passwords.google.com failed: %s", result.error)
             return None
 
         await asyncio.sleep(3)
 
-        # If redirected to sign-in, we might need to authenticate
+        # Check if signed in — detect intro page or Google sign-in redirect
         current_url = await self._get_current_url()
-        if "accounts.google.com" in current_url:
-            logger.info("Google Password Manager requires sign-in")
+        logger.info("Current URL after navigation: %s", current_url)
+
+        needs_signin = ("accounts.google.com" in current_url
+                        or "/intro" in current_url)
+
+        if needs_signin:
+            logger.info("Google Password Manager requires sign-in — attempting auto-login...")
+
+            # Resolve Google credentials early — check both dedicated field
+            # and accounts list
+            google_pwd = ""
+            if self.user_profile:
+                profile = self.user_profile.get_profile()
+                google_pwd = profile.get("google_password", "")
+                if not google_pwd:
+                    google_creds = self.user_profile.get_credentials_for_site("google.com")
+                    google_pwd = (google_creds or {}).get("password", "")
+            logger.info("Google password present: %s", bool(google_pwd))
+
+            # If on the intro page, click "Sign in" button first
+            if "/intro" in current_url:
+                signin_btn_js = r"""(() => {
+                  const btns = document.querySelectorAll('a, button, [role="button"]');
+                  for (const b of btns) {
+                    const text = (b.textContent || '').trim().toLowerCase();
+                    if (text === 'sign in' || text === 'get started') {
+                      const uid = 'auto-' + Math.random().toString(36).slice(2, 10);
+                      b.setAttribute('data-automation-target', uid);
+                      return JSON.stringify({selector: '[data-automation-target="' + uid + '"]'});
+                    }
+                  }
+                  return null;
+                })()"""
+                btn_result = await self._browser_action(action="evaluate", script=signin_btn_js)
+                if btn_result.success:
+                    raw = btn_result.output or ""
+                    if isinstance(raw, str) and raw.startswith("JavaScript result:"):
+                        raw = raw[len("JavaScript result:"):].strip()
+                    try:
+                        btn_info = json.loads(raw) if raw and raw != "null" else None
+                    except (json.JSONDecodeError, TypeError):
+                        btn_info = None
+                    if btn_info and btn_info.get("selector"):
+                        logger.info("Clicking sign-in button...")
+                        await self._browser_action(action="click", selector=btn_info["selector"])
+                        await asyncio.sleep(5)  # Google sign-in redirect takes time
+
+            current_url = await self._get_current_url()
+            logger.info("URL after sign-in click: %s", current_url)
+
+            # Now on accounts.google.com — try auto-sign-in
+            if "accounts.google.com" in current_url:
+                # Wait for page to fully render
+                await asyncio.sleep(2)
+
+                # Dump page text to help debug picker failures
+                page_text_js = r"(() => (document.body.innerText || '').slice(0, 500))()"
+                page_dump = await self._browser_action(action="evaluate", script=page_text_js)
+                logger.info("Sign-in page text: %s",
+                            (page_dump.output or "")[:200] if page_dump.success else "unavailable")
+
+                # Try account picker — find the element, mark it, then use
+                # Playwright's real click (JS .click() doesn't trigger Google's SPA nav)
+                picker_js = f"""(() => {{
+                  const target = {json.dumps(google_email.lower())};
+                  const user = {json.dumps(google_email.split("@")[0].lower() if "@" in google_email else google_email.lower())};
+                  // data-email / data-identifier attributes
+                  const items = document.querySelectorAll('[data-email], [data-identifier], li, div[role="link"]');
+                  for (const el of items) {{
+                    const email = (el.getAttribute('data-email') || el.getAttribute('data-identifier') || '').toLowerCase();
+                    const text = (el.textContent || '').toLowerCase();
+                    if (email.includes(user) || text.includes(target) || text.includes(user)) {{
+                      const uid = 'pick-' + Math.random().toString(36).slice(2, 10);
+                      el.setAttribute('data-automation-target', uid);
+                      return JSON.stringify({{found: true, selector: '[data-automation-target="' + uid + '"]', text: text.trim().slice(0, 50)}});
+                    }}
+                  }}
+                  // Broader search
+                  const all = document.querySelectorAll('a, button, div[tabindex], [role="button"]');
+                  for (const el of all) {{
+                    const text = (el.textContent || '').toLowerCase();
+                    if (text.includes(target) || text.includes(user)) {{
+                      const uid = 'pick-' + Math.random().toString(36).slice(2, 10);
+                      el.setAttribute('data-automation-target', uid);
+                      return JSON.stringify({{found: true, selector: '[data-automation-target="' + uid + '"]', text: text.trim().slice(0, 50)}});
+                    }}
+                  }}
+                  return JSON.stringify({{found: false}});
+                }})()"""
+                picker_result = await self._browser_action(action="evaluate", script=picker_js)
+                picker_raw = picker_result.output or ""
+                if isinstance(picker_raw, str) and picker_raw.startswith("JavaScript result:"):
+                    picker_raw = picker_raw[len("JavaScript result:"):].strip()
+                try:
+                    picker_info = json.loads(picker_raw)
+                except (json.JSONDecodeError, TypeError):
+                    picker_info = {}
+
+                picked = picker_info.get("found", False)
+                logger.info("Account picker result: %s", picker_info)
+
+                if picked and picker_info.get("selector"):
+                    # Use Playwright's real click — this triggers proper SPA navigation
+                    await self._browser_action(action="click", selector=picker_info["selector"])
+                    logger.info("Clicked account via Playwright: %s", picker_info.get("text", "")[:50])
+
+                if not picked:
+                    # Fill email form directly
+                    logger.info("Account picker didn't find account — trying email form fill")
+                    email_filled = False
+                    for selector in ['input[type="email"]', '#identifierId', 'input[name="identifier"]']:
+                        fill_result = await self._browser_action(
+                            action="fill", selector=selector, value=google_email,
+                        )
+                        if fill_result.success:
+                            email_filled = True
+                            logger.info("Filled email via %s", selector)
+                            break
+                    if email_filled:
+                        await self._browser_action(action="press", key="Enter")
+                    else:
+                        logger.warning("Could not find Google email input — taking screenshot")
+                        await self._browser_action(action="screenshot")
+                        # Fall through to manual wait
+                        if not google_pwd:
+                            logger.info("No Google password — waiting for manual sign-in (90s)...")
+                            for _ in range(60):
+                                await asyncio.sleep(1.5)
+                                check = await self._get_current_url()
+                                if "accounts.google.com" not in check:
+                                    break
+                            else:
+                                logger.warning("Google sign-in timed out")
+                                return None
+
+                # Wait for password page to render after account selection
+                # Google's sign-in is a SPA — page transitions take time
+                await asyncio.sleep(6)
+
+                # Check the page content to see what step we're on
+                step_check_js = r"(() => (document.body.innerText || '').slice(0, 300))()"
+                step_dump = await self._browser_action(action="evaluate", script=step_check_js)
+                page_text = ""
+                if step_dump.success:
+                    page_text = step_dump.output or ""
+                    if isinstance(page_text, str) and page_text.startswith("JavaScript result:"):
+                        page_text = page_text[len("JavaScript result:"):].strip()
+                logger.info("Page after account selection: %s", page_text[:200])
+
+                current_url = await self._get_current_url()
+                logger.info("URL after account selection: %s", current_url[:100])
+
+                if "accounts.google.com" in current_url and google_pwd:
+                    logger.info("Attempting password fill...")
+                    # First check if password field exists via quick JS probe
+                    pwd_check_js = r"""(() => {
+                      const selectors = ['input[type="password"]', 'input[name="Passwd"]'];
+                      for (const sel of selectors) {
+                        if (document.querySelector(sel)) return sel;
+                      }
+                      return '';
+                    })()"""
+
+                    pwd_filled = False
+                    for attempt in range(5):
+                        probe = await self._browser_action(action="evaluate", script=pwd_check_js)
+                        probe_raw = probe.output or ""
+                        if isinstance(probe_raw, str) and probe_raw.startswith("JavaScript result:"):
+                            probe_raw = probe_raw[len("JavaScript result:"):].strip()
+
+                        if probe_raw and probe_raw not in ("null", "undefined", ""):
+                            sel = probe_raw.strip().strip('"').strip("'")
+                            logger.info("Password field found: %s (attempt %d)", sel, attempt + 1)
+                            # Use Playwright fill() — properly simulates user input
+                            fill_result = await self._browser_action(
+                                action="fill", selector=sel, value=google_pwd,
+                            )
+                            if fill_result.success:
+                                logger.info("Password filled via Playwright")
+                                await asyncio.sleep(0.5)
+                                # Click "Next" button instead of Enter (more reliable)
+                                next_js = r"""(() => {
+                                  const btns = document.querySelectorAll('button, [role="button"]');
+                                  for (const b of btns) {
+                                    const text = (b.textContent || '').trim().toLowerCase();
+                                    if (text === 'next' || text === 'sign in') {
+                                      const uid = 'next-' + Math.random().toString(36).slice(2, 10);
+                                      b.setAttribute('data-automation-target', uid);
+                                      return '[data-automation-target="' + uid + '"]';
+                                    }
+                                  }
+                                  return '';
+                                })()"""
+                                next_result = await self._browser_action(action="evaluate", script=next_js)
+                                next_raw = next_result.output or ""
+                                if isinstance(next_raw, str) and next_raw.startswith("JavaScript result:"):
+                                    next_raw = next_raw[len("JavaScript result:"):].strip()
+                                next_sel = next_raw.strip().strip('"').strip("'") if next_raw else ""
+                                if next_sel:
+                                    await self._browser_action(action="click", selector=next_sel)
+                                    logger.info("Clicked 'Next' button")
+                                else:
+                                    await self._browser_action(action="press", key="Enter")
+                                    logger.info("Pressed Enter (no Next button found)")
+                                await asyncio.sleep(6)
+                                pwd_filled = True
+                                break
+                            else:
+                                logger.warning("Playwright fill failed on %s: %s", sel, fill_result.error)
+                        else:
+                            logger.info("No password field yet (attempt %d)", attempt + 1)
+                        await asyncio.sleep(3)
+
+                    if not pwd_filled:
+                        logger.warning("Could not fill password field after 5 attempts")
+
+                    # Check for post-password challenges (2FA, CAPTCHA, etc.)
+                    current_url = await self._get_current_url()
+                    if "accounts.google.com" in current_url:
+                        post_check_js = r"(() => (document.body.innerText || '').slice(0, 300))()"
+                        post_dump = await self._browser_action(action="evaluate", script=post_check_js)
+                        post_text = ""
+                        if post_dump.success:
+                            post_text = post_dump.output or ""
+                            if isinstance(post_text, str) and post_text.startswith("JavaScript result:"):
+                                post_text = post_text[len("JavaScript result:"):].strip()
+                        logger.info("Post-password page: %s", post_text[:200])
+                        # If still stuck, wait for manual completion
+                        if "verify" in post_text.lower() or "2-step" in post_text.lower() or "challenge" in current_url:
+                            logger.info("2FA/verification detected — waiting for manual completion (60s)...")
+                            for _ in range(40):
+                                await asyncio.sleep(1.5)
+                                check = await self._get_current_url()
+                                if "accounts.google.com" not in check:
+                                    break
+                            else:
+                                logger.warning("Verification timed out")
+                                return None
+                elif "accounts.google.com" in current_url:
+                    logger.info("No Google password available — waiting for manual sign-in (90s)...")
+                    for _ in range(60):
+                        await asyncio.sleep(1.5)
+                        check = await self._get_current_url()
+                        if "accounts.google.com" not in check:
+                            break
+                    else:
+                        logger.warning("Google sign-in timed out")
+                        return None
+
+            # Wait for any post-sign-in redirects
+            await asyncio.sleep(3)
+
+            # After sign-in, navigate to password manager search
+            current_url = await self._get_current_url()
+            logger.info("URL after sign-in flow: %s", current_url)
+            if "passwords.google.com" not in current_url or "/intro" in current_url:
+                result = await self._browser_action(
+                    action="goto", url=f"https://passwords.google.com/search?q={site}",
+                )
+                if not result.success:
+                    return None
+                await asyncio.sleep(3)
+
+        current_url = await self._get_current_url()
+        logger.info("On password manager page: %s", current_url)
+
+        # If still on intro or sign-in page, we failed to authenticate
+        if "/intro" in current_url or "accounts.google.com" in current_url:
+            logger.warning("Failed to sign in to Google Password Manager")
             return None
 
-        # Check if PIN/password prompt appears (for password reveal)
+        # Wait for the page to fully render
+        await asyncio.sleep(2)
+
+        # Check if re-authentication / PIN prompt appears
         pin_check_js = r"""(() => {
           const inputs = document.querySelectorAll('input[type="password"], input[type="tel"]');
           for (const inp of inputs) {
             const label = (inp.getAttribute('aria-label') || '').toLowerCase();
             const placeholder = (inp.placeholder || '').toLowerCase();
             if (label.includes('pin') || placeholder.includes('pin')
-                || label.includes('password') || label.includes('verify')) {
-              return JSON.stringify({found: true, selector: inp.id ? '#' + inp.id
-                : inp.name ? '[name="' + inp.name + '"]' : 'input[type="' + inp.type + '"]'});
+                || label.includes('password') || label.includes('verify')
+                || label.includes('confirm')) {
+              let sel = inp.id ? '#' + CSS.escape(inp.id)
+                : inp.name ? '[name="' + inp.name.replace(/"/g, '\\"') + '"]'
+                : 'input[type="' + inp.type + '"]';
+              return JSON.stringify({found: true, selector: sel, type: inp.type});
             }
           }
           return JSON.stringify({found: false});
@@ -1359,60 +1681,382 @@ class AutomationEngine:
                 pin_info = {}
 
             if pin_info.get("found") and system_pin:
+                logger.info("PIN/password prompt found — entering system PIN")
                 await self._browser_action(
                     action="fill", selector=pin_info["selector"], value=system_pin,
                 )
                 await self._browser_action(action="press", key="Enter")
-                await asyncio.sleep(2)
+                await asyncio.sleep(3)
 
-        # Try to extract credentials from the page
-        extract_js = r"""(() => {
-          // Look for credential entries on the password manager page
-          const entries = document.querySelectorAll(
-            '[data-credential], .password-entry, tr, [role="listitem"]'
-          );
-          const results = [];
-          for (const entry of entries) {
-            const text = entry.textContent || '';
-            // Look for username/email patterns
-            const emailMatch = text.match(/[\w.+-]+@[\w.-]+/);
-            const spans = entry.querySelectorAll('span, div, td');
-            let username = '';
-            let hasPassword = false;
-            for (const s of spans) {
-              const t = (s.textContent || '').trim();
-              if (t.includes('@') || t.length > 3) username = username || t;
-            }
-            // Check if there's a show/copy password button
-            const btns = entry.querySelectorAll('button, [role="button"]');
-            for (const b of btns) {
-              const bt = (b.textContent || '').toLowerCase();
-              if (bt.includes('show') || bt.includes('copy') || bt.includes('password')) {
-                hasPassword = true;
-              }
-            }
-            if (emailMatch || username) {
-              results.push({
-                username: emailMatch ? emailMatch[0] : username,
-                hasPassword: hasPassword
+        # Find and click the specific site entry from the search results
+        click_entry_js = r"""((targetSite) => {
+          // passwords.google.com search results are typically links/rows
+          const candidates = document.querySelectorAll('a, [role="link"], [role="listitem"], tr, li');
+          for (const el of candidates) {
+            const r = el.getBoundingClientRect();
+            if (r.width === 0 || r.height === 0) continue;
+            const text = (el.textContent || '').toLowerCase();
+            const href = (el.getAttribute('href') || '').toLowerCase();
+            // Match the target site in the entry text or href
+            if (text.includes(targetSite) || href.includes(targetSite)) {
+              const uid = 'auto-' + Math.random().toString(36).slice(2, 10);
+              el.setAttribute('data-automation-target', uid);
+              return JSON.stringify({
+                found: true,
+                selector: '[data-automation-target="' + uid + '"]',
+                text: (el.textContent || '').trim().slice(0, 100)
               });
             }
           }
-          return JSON.stringify(results.slice(0, 5));
-        })()"""
+          return JSON.stringify({found: false});
+        })""" + f"({json.dumps(site.lower())})"
 
-        extract_result = await self._browser_action(action="evaluate", script=extract_js)
-        if extract_result.success:
-            raw = extract_result.output or ""
+        click_result = await self._browser_action(action="evaluate", script=click_entry_js)
+        entry_clicked = False
+        if click_result.success:
+            raw = click_result.output or ""
             if isinstance(raw, str) and raw.startswith("JavaScript result:"):
                 raw = raw[len("JavaScript result:"):].strip()
             try:
-                entries = json.loads(raw)
-                if entries and len(entries) > 0:
-                    return {"username": entries[0].get("username", ""), "password": ""}
+                click_info = json.loads(raw)
             except (json.JSONDecodeError, TypeError):
-                pass
+                click_info = {}
 
+            if click_info.get("found"):
+                logger.info("Found credential entry: %s", click_info.get("text", "")[:60])
+                await self._browser_action(
+                    action="click", selector=click_info["selector"],
+                )
+                await asyncio.sleep(3)
+                entry_clicked = True
+                logger.info("Clicked into credential detail for %s", site)
+            else:
+                logger.info("No entry found matching '%s' in password manager", site)
+                return None
+
+        if not entry_clicked:
+            logger.info("Could not click credential entry for %s", site)
+            return None
+
+        # Check if re-verification is required to view credentials
+        # Google may ask "To continue, verify it's you" before showing details
+        reverify_check_js = r"(() => (document.body.innerText || '').slice(0, 400))()"
+        reverify_dump = await self._browser_action(action="evaluate", script=reverify_check_js)
+        reverify_text = ""
+        if reverify_dump.success:
+            reverify_text = reverify_dump.output or ""
+            if isinstance(reverify_text, str) and reverify_text.startswith("JavaScript result:"):
+                reverify_text = reverify_text[len("JavaScript result:"):].strip()
+
+        if "verify" in reverify_text.lower() and "password" in reverify_text.lower():
+            logger.info("Re-verification required to view credential details")
+            # Fill the Google password to re-authenticate
+            google_pwd_for_reverify = ""
+            if self.user_profile:
+                profile = self.user_profile.get_profile()
+                google_pwd_for_reverify = profile.get("google_password", "")
+                if not google_pwd_for_reverify:
+                    creds = self.user_profile.get_credentials_for_site("google.com")
+                    google_pwd_for_reverify = (creds or {}).get("password", "")
+
+            if google_pwd_for_reverify:
+                # Find and fill password field
+                reverify_pwd_check = r"""(() => {
+                  const selectors = ['input[type="password"]', 'input[name="Passwd"]'];
+                  for (const sel of selectors) {
+                    if (document.querySelector(sel)) return sel;
+                  }
+                  return '';
+                })()"""
+                for attempt in range(3):
+                    probe = await self._browser_action(action="evaluate", script=reverify_pwd_check)
+                    probe_raw = probe.output or ""
+                    if isinstance(probe_raw, str) and probe_raw.startswith("JavaScript result:"):
+                        probe_raw = probe_raw[len("JavaScript result:"):].strip()
+                    sel = probe_raw.strip().strip('"').strip("'") if probe_raw else ""
+                    if sel:
+                        fill_r = await self._browser_action(
+                            action="fill", selector=sel, value=google_pwd_for_reverify,
+                        )
+                        if fill_r.success:
+                            logger.info("Re-verification password filled")
+                            # Click Next button
+                            next_js = r"""(() => {
+                              const btns = document.querySelectorAll('button, [role="button"]');
+                              for (const b of btns) {
+                                const text = (b.textContent || '').trim().toLowerCase();
+                                if (text === 'next' || text === 'continue' || text === 'verify') {
+                                  const uid = 'rv-' + Math.random().toString(36).slice(2, 10);
+                                  b.setAttribute('data-automation-target', uid);
+                                  return '[data-automation-target="' + uid + '"]';
+                                }
+                              }
+                              return '';
+                            })()"""
+                            next_r = await self._browser_action(action="evaluate", script=next_js)
+                            next_raw = next_r.output or ""
+                            if isinstance(next_raw, str) and next_raw.startswith("JavaScript result:"):
+                                next_raw = next_raw[len("JavaScript result:"):].strip()
+                            next_sel = next_raw.strip().strip('"').strip("'") if next_raw else ""
+                            if next_sel:
+                                await self._browser_action(action="click", selector=next_sel)
+                            else:
+                                await self._browser_action(action="press", key="Enter")
+                            await asyncio.sleep(5)
+                            break
+                    await asyncio.sleep(2)
+            else:
+                logger.info("No Google password for re-verification — waiting (30s)...")
+                for _ in range(20):
+                    await asyncio.sleep(1.5)
+                    check_text = await self._browser_action(action="evaluate", script=reverify_check_js)
+                    ct = check_text.output or ""
+                    if isinstance(ct, str) and ct.startswith("JavaScript result:"):
+                        ct = ct[len("JavaScript result:"):].strip()
+                    if "verify" not in ct.lower():
+                        break
+
+        # Take a screenshot of the detail page
+        await self._browser_action(action="screenshot")
+
+        # Extract credential data from the detail page DOM structure
+        # Google Password Manager uses label/value pairs in structured elements
+        extract_js = r"""(() => {
+          let username = '';
+          let password = '';
+
+          // Strategy 1: Find elements near "Username"/"Password" labels
+          // Google PM typically uses structured divs with label text + value elements
+          const allElements = document.querySelectorAll('*');
+          let foundUserLabel = false;
+          let foundPwdLabel = false;
+          for (const el of allElements) {
+            if (el.children.length > 0) continue; // only leaf nodes
+            const text = (el.textContent || '').trim();
+            if (text === 'Username' || text === 'Email') {
+              foundUserLabel = true;
+              continue;
+            }
+            if (text === 'Password') {
+              foundPwdLabel = true;
+              foundUserLabel = false;
+              continue;
+            }
+            if (text === 'Note' || text === 'Edit' || text === 'Delete') {
+              foundPwdLabel = false;
+              continue;
+            }
+            if (foundUserLabel && text && text !== 'copy' && text.length > 1) {
+              username = text;
+              foundUserLabel = false;
+            }
+            if (foundPwdLabel && text && text !== 'copy' && text.length > 1
+                && !text.includes('Show') && !text.includes('Toggle')) {
+              password = text;
+              foundPwdLabel = false;
+            }
+          }
+
+          // Strategy 2: Look for input elements with credential values
+          if (!username) {
+            const inputs = document.querySelectorAll('input[type="text"], input[type="email"]');
+            for (const inp of inputs) {
+              if (inp.value && inp.value.length > 2) {
+                username = inp.value;
+                break;
+              }
+            }
+          }
+
+          // Strategy 3: Find email patterns in structured elements
+          if (!username) {
+            const spans = document.querySelectorAll('span, div, p');
+            for (const s of spans) {
+              const t = (s.textContent || '').trim();
+              if (t.match(/^[\w.+-]+@[\w.-]+\.\w+$/) || (t.length > 3 && t.length < 60 && !t.includes(' '))) {
+                // Check it's not a label
+                const parent = s.parentElement;
+                const siblings = parent ? parent.children : [];
+                for (const sib of siblings) {
+                  if (sib !== s && (sib.textContent || '').trim().match(/^(Username|Email)$/i)) {
+                    username = t;
+                    break;
+                  }
+                }
+                if (username) break;
+              }
+            }
+          }
+
+          // Check for show/copy password buttons
+          const btns = document.querySelectorAll('button, [role="button"]');
+          let showPwdSel = null;
+          let copyPwdSel = null;
+          for (const b of btns) {
+            const t = (b.textContent || '').toLowerCase().trim();
+            const ariaLabel = (b.getAttribute('aria-label') || '').toLowerCase();
+            if (ariaLabel.includes('show password') || ariaLabel.includes('toggle password')
+                || (t.includes('show') && t.includes('password'))) {
+              const uid = 'sp-' + Math.random().toString(36).slice(2, 10);
+              b.setAttribute('data-automation-target', uid);
+              showPwdSel = '[data-automation-target="' + uid + '"]';
+            }
+            if (ariaLabel.includes('copy password')
+                || (t === 'copy' && b.closest && b.closest('[class]')
+                    && (b.closest('[class]').textContent || '').includes('Password'))) {
+              const uid = 'cp-' + Math.random().toString(36).slice(2, 10);
+              b.setAttribute('data-automation-target', uid);
+              copyPwdSel = '[data-automation-target="' + uid + '"]';
+            }
+          }
+
+          return JSON.stringify({
+            username: username,
+            password: password,
+            showPasswordSelector: showPwdSel,
+            copyPasswordSelector: copyPwdSel,
+            bodySnippet: (document.body.innerText || '').slice(0, 300),
+          });
+        })()"""
+
+        extract_result = await self._browser_action(action="evaluate", script=extract_js)
+        if not extract_result.success:
+            logger.warning("Failed to extract credentials from password manager")
+            return None
+
+        raw = extract_result.output or ""
+        if isinstance(raw, str) and raw.startswith("JavaScript result:"):
+            raw = raw[len("JavaScript result:"):].strip()
+        try:
+            info = json.loads(raw)
+        except (json.JSONDecodeError, TypeError):
+            info = {}
+
+        logger.info("Password manager extract: username=%s, password=%s, showPwd=%s, copyPwd=%s, body=%s",
+                     info.get("username"), "***" if info.get("password") else "(none)",
+                     bool(info.get("showPasswordSelector")),
+                     bool(info.get("copyPasswordSelector")),
+                     (info.get("bodySnippet") or "").encode("ascii", "replace").decode()[:100])
+
+        username = info.get("username", "")
+        password = info.get("password", "")
+
+        # Try to get the password via copy-to-clipboard button first
+        if not password and info.get("copyPasswordSelector"):
+            logger.info("Trying to copy password via clipboard...")
+            await self._browser_action(
+                action="click", selector=info["copyPasswordSelector"],
+            )
+            await asyncio.sleep(1.5)
+
+            # Read from system clipboard via PowerShell (most reliable)
+            clip_tool = self.tool_registry.get("clipboard")
+            if clip_tool:
+                try:
+                    loop = asyncio.get_event_loop()
+                    clip_content = await loop.run_in_executor(
+                        None,  # default executor — don't block browser thread
+                        lambda: clip_tool.execute(action="get"),
+                    )
+                    if clip_content.success:
+                        clip_text = clip_content.output or ""
+                        # Output format: "Clipboard contents:\n{content}"
+                        if "Clipboard contents:" in clip_text:
+                            clip_text = clip_text.split("Clipboard contents:", 1)[1].strip()
+                        if clip_text and clip_text != "Clipboard is empty." and len(clip_text) < 200:
+                            password = clip_text
+                            logger.info("Password obtained via clipboard tool (PowerShell)")
+                except Exception as e:
+                    logger.debug("Clipboard tool failed: %s", e)
+
+            # Fallback: try JS clipboard API (may fail without permissions)
+            if not password:
+                clipboard_js = r"""(() => {
+                  try {
+                    // Synchronous fallback: check if there's a textarea with the password
+                    const ta = document.querySelector('textarea[readonly]');
+                    if (ta && ta.value) return ta.value;
+                    return '';
+                  } catch(e) { return ''; }
+                })()"""
+                clip_result = await self._browser_action(action="evaluate", script=clipboard_js)
+                if clip_result.success:
+                    clip_raw = clip_result.output or ""
+                    if isinstance(clip_raw, str) and clip_raw.startswith("JavaScript result:"):
+                        clip_raw = clip_raw[len("JavaScript result:"):].strip()
+                    if clip_raw and clip_raw not in ("null", "undefined", ""):
+                        password = clip_raw.strip('"').strip("'")
+                        logger.info("Password obtained via JS fallback")
+
+        # Try to reveal the password if there's a show button and we still don't have it
+        if not password and info.get("showPasswordSelector"):
+            if google_pwd or system_pin:
+                await self._browser_action(
+                    action="click", selector=info["showPasswordSelector"],
+                )
+                await asyncio.sleep(2)
+
+                # Check for PIN prompt after clicking show
+                pin_result2 = await self._browser_action(action="evaluate", script=pin_check_js)
+                if pin_result2.success:
+                    raw2 = pin_result2.output or ""
+                    if isinstance(raw2, str) and raw2.startswith("JavaScript result:"):
+                        raw2 = raw2[len("JavaScript result:"):].strip()
+                    try:
+                        pin_info2 = json.loads(raw2)
+                    except (json.JSONDecodeError, TypeError):
+                        pin_info2 = {}
+                    if pin_info2.get("found"):
+                        await self._browser_action(
+                            action="fill", selector=pin_info2["selector"], value=system_pin,
+                        )
+                        await self._browser_action(action="press", key="Enter")
+                        await asyncio.sleep(3)
+
+                # Try to read the revealed password from the page
+                pwd_extract_js = r"""(() => {
+                  // Strategy 1: Input elements with password values
+                  const pwdInputs = document.querySelectorAll('input[type="text"], input[type="password"]');
+                  for (const inp of pwdInputs) {
+                    if (inp.value && inp.value.length > 2) {
+                      const label = (inp.getAttribute('aria-label') || '').toLowerCase();
+                      const name = (inp.name || '').toLowerCase();
+                      if (label.includes('password') || name.includes('password')
+                          || label.includes('pass') || name.includes('pass')) {
+                        return inp.value;
+                      }
+                    }
+                  }
+                  // Strategy 2: Walk DOM looking for text after "Password" label
+                  const all = document.querySelectorAll('*');
+                  let afterPwd = false;
+                  for (const el of all) {
+                    if (el.children.length > 0) continue;
+                    const text = (el.textContent || '').trim();
+                    if (text === 'Password') { afterPwd = true; continue; }
+                    if (afterPwd && text && text !== 'copy' && text.length > 2
+                        && !text.includes('Show') && !text.includes('Toggle')
+                        && text !== 'Note' && text !== 'Edit' && text !== 'Delete') {
+                      return text;
+                    }
+                    if (text === 'Note' || text === 'Edit') afterPwd = false;
+                  }
+                  return '';
+                })()"""
+                pwd_result = await self._browser_action(action="evaluate", script=pwd_extract_js)
+                if pwd_result.success:
+                    pwd_raw = pwd_result.output or ""
+                    if isinstance(pwd_raw, str) and pwd_raw.startswith("JavaScript result:"):
+                        pwd_raw = pwd_raw[len("JavaScript result:"):].strip()
+                    if pwd_raw and pwd_raw not in ("null", "undefined", ""):
+                        password = pwd_raw.strip('"').strip("'")
+
+        if username or password:
+            logger.info("Found credentials for %s: username=%s, password=%s",
+                        site, username, "***" if password else "(none)")
+            return {"username": username, "password": password}
+
+        logger.info("No credentials found for %s in Google Password Manager", site)
         return None
 
     # ------------------------------------------------------------------
