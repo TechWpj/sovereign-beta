@@ -142,15 +142,21 @@ class SemanticTaskClassifier:
 
     Blends 70% semantic similarity with 30% regex pattern scores from
     the existing TaskClassifier for robust classification.
+
+    Also pre-computes embeddings for SEMANTIC_INTENTS from classifier.py —
+    if cosine similarity between the query and any intent exceeds the
+    SEMANTIC_BYPASS_THRESHOLD (0.65), the semantic result forcefully
+    overrides the regex result.
     """
 
     def __init__(self) -> None:
         self._model: Any = None
         self._category_embeddings: Dict[str, Any] = {}
+        self._intent_embeddings: List[Tuple[str, Any]] = []  # [(category, embedding), ...]
         self._initialized = False
 
     def initialize(self) -> bool:
-        """Pre-compute embeddings for category descriptions."""
+        """Pre-compute embeddings for category descriptions and semantic intents."""
         if self._initialized:
             return True
 
@@ -163,12 +169,35 @@ class SemanticTaskClassifier:
             model_name = settings.TITAN_EMBEDDING_MODEL
             self._model = SentenceTransformer(model_name)
 
+            # 1. Category-level embeddings (for blended scoring)
             texts = list(_CATEGORY_DESCRIPTIONS.values())
             names = list(_CATEGORY_DESCRIPTIONS.keys())
             embeddings = self._model.encode(texts, convert_to_tensor=False)
 
             for i, name in enumerate(names):
                 self._category_embeddings[name] = embeddings[i]
+
+            # 2. Fine-grained intent embeddings (for 0.65 bypass)
+            from sovereign_titan.routing.classifier import SEMANTIC_INTENTS, SEMANTIC_BYPASS_THRESHOLD
+            self._bypass_threshold = SEMANTIC_BYPASS_THRESHOLD
+
+            intent_texts: List[str] = []
+            intent_cats: List[str] = []
+            for category, phrases in SEMANTIC_INTENTS.items():
+                for phrase in phrases:
+                    intent_texts.append(phrase)
+                    intent_cats.append(category)
+
+            if intent_texts:
+                intent_embs = self._model.encode(intent_texts, convert_to_tensor=False)
+                self._intent_embeddings = [
+                    (intent_cats[i], intent_embs[i])
+                    for i in range(len(intent_texts))
+                ]
+                logger.info(
+                    "Loaded %d semantic intents across %d categories (bypass=%.2f)",
+                    len(intent_texts), len(SEMANTIC_INTENTS), self._bypass_threshold,
+                )
 
             self._initialized = True
             logger.info("Task classifier initialized with %d categories", len(names))
@@ -181,7 +210,9 @@ class SemanticTaskClassifier:
     def classify(self, query: str) -> str:
         """Classify a query using hybrid semantic + regex scoring.
 
-        Falls back to regex-only TaskClassifier if embeddings unavailable.
+        If any SEMANTIC_INTENTS phrase has cosine similarity > 0.65 with
+        the query, that category wins immediately (bypass).  Otherwise
+        falls back to the 70/30 semantic+regex blend.
         """
         from sovereign_titan.routing.classifier import TaskClassifier
 
@@ -198,13 +229,34 @@ class SemanticTaskClassifier:
 
             query_emb = self._model.encode(query, convert_to_tensor=False)
 
-            # Semantic scores (normalized to 0-1)
+            # ----------------------------------------------------------
+            # Step 1: Check fine-grained intents for high-confidence bypass
+            # ----------------------------------------------------------
+            if self._intent_embeddings:
+                best_intent_cat: Optional[str] = None
+                best_intent_sim = 0.0
+                for cat, emb in self._intent_embeddings:
+                    sim = float(st_util.cos_sim(query_emb, emb)[0][0])
+                    if sim > best_intent_sim:
+                        best_intent_sim = sim
+                        best_intent_cat = cat
+
+                if best_intent_cat and best_intent_sim > self._bypass_threshold:
+                    logger.debug(
+                        "Semantic bypass: '%s' → %s (sim=%.3f > %.2f)",
+                        query[:60], best_intent_cat, best_intent_sim,
+                        self._bypass_threshold,
+                    )
+                    return best_intent_cat
+
+            # ----------------------------------------------------------
+            # Step 2: Blended scoring (70% semantic + 30% regex)
+            # ----------------------------------------------------------
             semantic_scores: Dict[str, float] = {}
             for cat, cat_emb in self._category_embeddings.items():
                 sim = float(st_util.cos_sim(query_emb, cat_emb)[0][0])
                 semantic_scores[cat] = max(sim, 0.0)
 
-            # Regex scores from TaskClassifier patterns
             query_lower = query.lower().strip()
             regex_scores: Dict[str, float] = defaultdict(float)
             for task_type, patterns in TaskClassifier.TASK_PATTERNS.items():
@@ -212,13 +264,11 @@ class SemanticTaskClassifier:
                     if re.search(pattern, query_lower):
                         regex_scores[task_type] += weight
 
-            # Normalize regex scores to 0-1 range
             max_regex = max(regex_scores.values()) if regex_scores else 1.0
             if max_regex > 0:
                 for k in regex_scores:
                     regex_scores[k] /= max_regex
 
-            # Blend: 70% semantic + 30% regex
             all_cats = set(semantic_scores) | set(regex_scores)
             blended: Dict[str, float] = {}
             for cat in all_cats:

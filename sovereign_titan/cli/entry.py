@@ -341,6 +341,11 @@ def create_enhanced_titan(config: Optional[Dict] = None):
                 if matcher.initialize():
                     titan.react_agent._semantic_matcher = matcher
 
+                    # Share the embedding model with the execution path router
+                    # so it can match semantic_intents on paths.
+                    if hasattr(titan, 'execution_path_router') and titan.execution_path_router:
+                        titan.execution_path_router.set_semantic_model(matcher._model)
+
                 classifier = SemanticTaskClassifier()
                 if classifier.initialize():
                     titan.react_agent._semantic_classifier = classifier
@@ -364,7 +369,10 @@ def create_enhanced_titan(config: Optional[Dict] = None):
                     plan_model = titan.cognitive_core.model_nexus
                 if plan_model:
                     titan.react_agent._task_planner = TaskPlanner(plan_model, titan.tool_registry)
-                    titan.react_agent._dag_executor = DAGExecutor()
+                    dag_exec = DAGExecutor()
+                    # Wire ledger + distiller into DAG executor (if available later)
+                    titan._dag_executor_ref = dag_exec
+                    titan.react_agent._dag_executor = dag_exec
         except Exception as exc:
             import logging
             logging.getLogger("entry").debug("DAG executor init failed: %s", exc)
@@ -391,6 +399,37 @@ def create_enhanced_titan(config: Optional[Dict] = None):
         except Exception as exc:
             import logging
             logging.getLogger("entry").debug("UI automation tools init failed: %s", exc)
+
+    # ---------------------------------------------------------------
+    # Context Ledger — physical Markdown scratchpad for long tasks
+    # ---------------------------------------------------------------
+    try:
+        from sovereign_titan.memory.ledger import ContextLedger
+        from sovereign_titan.tools.ledger_tool import LedgerReadTocTool, LedgerReadSectionTool
+
+        ledger_dir = os.path.join(persist_dir or ".", "workspace")
+        ledger = ContextLedger(filepath=os.path.join(ledger_dir, "active_ledger.md"))
+        titan.context_ledger = ledger
+
+        toc_tool = LedgerReadTocTool(ledger)
+        section_tool = LedgerReadSectionTool(ledger)
+        titan.tool_registry.register(toc_tool)
+        titan.tool_registry.register(section_tool)
+
+        # Wire into react agent and DAG executor
+        if hasattr(titan, 'react_agent') and titan.react_agent:
+            titan.react_agent._context_ledger = ledger
+        dag_ref = getattr(titan, '_dag_executor_ref', None)
+        if dag_ref:
+            dag_ref.set_ledger(ledger)
+            # Also wire distiller into DAG executor
+            distiller = getattr(titan.react_agent, 'distiller', None) if hasattr(titan, 'react_agent') else None
+            if distiller:
+                dag_ref.set_distiller(distiller)
+    except Exception as exc:
+        import logging
+        logging.getLogger("entry").debug("Context ledger init failed: %s", exc)
+        titan.context_ledger = None
 
     # User Profile Manager — encrypted credential store
     titan.user_profile = None

@@ -5,6 +5,81 @@ from collections import defaultdict
 from typing import Dict, List, Tuple
 
 
+# ---------------------------------------------------------------------------
+# Semantic Intents — natural language descriptions for each cognitive mode.
+# When the SemanticTaskClassifier finds cosine similarity > 0.65 between the
+# user query and one of these, it forcefully overrides the regex result.
+# ---------------------------------------------------------------------------
+
+SEMANTIC_INTENTS: Dict[str, List[str]] = {
+    "tool_use": [
+        "open an application or program on my computer",
+        "launch a website in the browser",
+        "play a song or video on YouTube",
+        "take a screenshot of my screen",
+        "control the system volume or mute audio",
+        "read or write a file on disk",
+        "kill a running process or task",
+        "interact with buttons and UI elements on screen",
+        "search the web for current information",
+        "install or uninstall software",
+        "control system power shutdown restart sleep",
+    ],
+    "research": [
+        "verify a claim with credible sources",
+        "fact check this statement",
+        "find peer-reviewed evidence or citations",
+        "look up reliable references for this topic",
+    ],
+    "analysis": [
+        "compare the pros and cons of these options",
+        "evaluate and analyze this data critically",
+        "review the advantages and disadvantages",
+        "assess the implications of this decision",
+    ],
+    "code": [
+        "write a Python script or function",
+        "debug this code and fix the error",
+        "implement an algorithm in JavaScript",
+        "create a program to automate this task",
+    ],
+    "math": [
+        "calculate this mathematical expression",
+        "solve this equation or formula",
+        "compute statistics or probability",
+    ],
+    "creative": [
+        "write a story or poem",
+        "create a fictional narrative",
+        "imagine a creative scenario",
+    ],
+    "simple": [
+        "define this word or concept",
+        "explain how something works",
+        "answer a basic factual question",
+        "hello hi greetings",
+    ],
+    "memory_recall": [
+        "what were we talking about earlier",
+        "do you remember what I said before",
+        "recall our previous conversation",
+        "what did I ask you yesterday",
+        "remind me what we discussed",
+    ],
+    "needs_clarification": [
+        "do something with this",
+        "help me with that thing",
+        "fix it",
+        "make it better",
+    ],
+}
+
+# Threshold for semantic intent bypass — if cosine similarity between the
+# user query and any intent description exceeds this, the semantic result
+# overrides the regex classifier.
+SEMANTIC_BYPASS_THRESHOLD = 0.65
+
+
 class TaskClassifier:
     """Classifies tasks to determine best model.
 
@@ -68,6 +143,12 @@ class TaskClassifier:
         "research": [
             (r'\b(verify|credible|citation|fact[- ]check|peer[- ]reviewed|evidence)\b', 1),
             (r'\b(source|reference)\b.+\b(reliable|credible|check)\b', 2),
+        ],
+        "memory_recall": [
+            (r'\b(?:what|do you)\b.+\b(?:we|were|was)\b.+\b(?:talking|discussing|said)\b', 3),
+            (r'\b(?:remember|recall|remind)\b.+\b(?:earlier|before|yesterday|last\s+time|previous)\b', 3),
+            (r'\b(?:what did I|what was I|what were we)\b.+\b(?:ask|say|tell|discuss)\b', 3),
+            (r'\b(?:our|my)\s+(?:previous|earlier|last)\s+(?:conversation|chat|discussion)\b', 3),
         ],
         "education": [
             (r'\b(explain|teach|tutor|learn|understand)\b.+\b(how|why|what|concept)\b', 1),

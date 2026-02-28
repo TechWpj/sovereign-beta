@@ -542,6 +542,13 @@ COMMUNICATION RULES:
         if semantic_hints:
             base += semantic_hints
 
+        # Context Ledger TOC — let the model know what data is on the scratchpad
+        ledger = getattr(self, '_context_ledger', None)
+        if ledger:
+            ledger_summary = ledger.get_summary()
+            if ledger_summary:
+                base += f"\n{ledger_summary}\n"
+
         # Gather optional sections
         verbosity = self._build_verbosity_rules()
         task_guidance = ""
@@ -1810,6 +1817,95 @@ COMMUNICATION RULES:
             "iterations": 1,
         }
 
+    # Regex to detect memory recall queries
+    _MEMORY_RECALL_RE = re.compile(
+        r'\b(?:what|do you)\b.+\b(?:we|were|was)\b.+\b(?:talking|discussing|said|chatting)\b|'
+        r'\b(?:remember|recall|remind)\b.+\b(?:earlier|before|yesterday|last\s+time|previous)\b|'
+        r'\b(?:what did I|what was I|what were we)\b.+\b(?:ask|say|tell|discuss)\b|'
+        r'\b(?:our|my)\s+(?:previous|earlier|last)\s+(?:conversation|chat|discussion)\b',
+        re.IGNORECASE,
+    )
+
+    def _try_memory_recall(self, task: str) -> Optional[Dict[str, Any]]:
+        """Auto-fire memory_search for memory recall queries.
+
+        When the user asks "what were we talking about earlier?" or similar,
+        bypass the ReAct loop and directly invoke the memory_search tool,
+        then synthesize a friendly answer from the results.
+        """
+        # Check via semantic classifier first, then regex fallback
+        is_recall = False
+        if self._semantic_classifier:
+            try:
+                cat = self._semantic_classifier.classify(task)
+                if cat == "memory_recall":
+                    is_recall = True
+            except Exception:
+                pass
+
+        if not is_recall:
+            is_recall = bool(self._MEMORY_RECALL_RE.search(task))
+
+        if not is_recall:
+            return None
+
+        # Check that memory_search tool is available
+        if not self.tools:
+            return None
+        tool_names = self.tools.list_tools() if hasattr(self.tools, 'list_tools') else []
+        if "memory_search" not in tool_names:
+            return None
+
+        self.logger.info("Auto-triggering memory_search for recall query")
+        result = self.tools.execute("memory_search", query=task, n_results=5)
+
+        if not result.success or not result.output:
+            return {
+                "answer": "I don't have any relevant memories from our previous conversations.",
+                "reasoning_trace": [],
+                "tools_used": [{"tool": "memory_search", "input": {"query": task}}],
+                "iterations": 1,
+            }
+
+        # Synthesize a friendly answer from memory results
+        memories = result.output
+        if isinstance(memories, list):
+            memory_text = "\n".join(
+                f"- {m.get('text', str(m))[:200]}"
+                for m in memories[:5]
+            )
+        else:
+            memory_text = str(memories)[:800]
+
+        # Use the model to produce a conversational summary if available
+        answer = memory_text
+        if self.model:
+            try:
+                synth_prompt = (
+                    f"The user asked: {task}\n\n"
+                    f"Here are relevant past conversation memories:\n{memory_text}\n\n"
+                    "Summarize what was discussed in 2-3 sentences, speaking naturally."
+                )
+                answer = self.model.generate(
+                    prompt=synth_prompt,
+                    temperature=0.7,
+                    max_tokens=256,
+                )
+            except Exception:
+                pass
+
+        return {
+            "answer": answer,
+            "reasoning_trace": [{
+                "thought": "User is asking about past conversations",
+                "action": "memory_search",
+                "action_input": {"query": task},
+                "observation": memory_text[:500],
+            }],
+            "tools_used": [{"tool": "memory_search", "input": {"query": task}}],
+            "iterations": 1,
+        }
+
     def _pre_search_current_info(self, task: str) -> Optional[str]:
         """Auto-search for queries that need real-time information.
 
@@ -2023,6 +2119,14 @@ COMMUNICATION RULES:
             self.logger.info("Fast-path external AI for: %s", task[:60])
             self._record_session_turn(task, ext_result.get("answer", ""))
             return ext_result
+
+        # Fast path: memory recall — auto-fire memory_search for "what
+        # were we talking about" type queries.
+        recall_result = self._try_memory_recall(task)
+        if recall_result:
+            self.logger.info("Memory recall for: %s", task[:60])
+            self._record_session_turn(task, recall_result.get("answer", ""))
+            return recall_result
 
         # Clarification check: reject vague commands
         clarification = self._needs_clarification(task)

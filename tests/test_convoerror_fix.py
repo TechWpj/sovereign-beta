@@ -53,7 +53,8 @@ class TestMediaQuerySanitizer:
 
     def test_query_contains_youtube(self):
         params = _extract_play_media("play Cradles by Sub Urban on YouTube")
-        assert "YouTube" in params["query"]
+        # Query uses site:youtube.com operator to force YouTube results
+        assert "youtube" in params["query"].lower()
 
     def test_media_name_preserved(self):
         params = _extract_play_media("play Cradles by Sub Urban on YouTube")

@@ -615,7 +615,7 @@ class TitanAPIServer:
                 if self.conversation_memory:
                     try:
                         conv_ctx = self.conversation_memory.get_context_for_query(
-                            last_user_msg, n_recent=3, n_relevant=2,
+                            last_user_msg, n_recent=5, n_relevant=2,
                         )
                     except Exception as exc:
                         self.logger.debug("Conversation context failed: %s", exc)
@@ -949,6 +949,8 @@ class TitanAPIServer:
             for acct in profile.get("accounts", []):
                 if acct.get("password"):
                     acct["password"] = "\u2022\u2022\u2022\u2022"
+            if profile.get("google_password"):
+                profile["google_password"] = "\u2022\u2022\u2022\u2022"
             # Mask SSN
             if profile.get("ssn"):
                 profile["ssn"] = "\u2022\u2022\u2022-\u2022\u2022-" + profile["ssn"][-4:] if len(profile["ssn"]) >= 4 else "\u2022\u2022\u2022\u2022"
@@ -972,6 +974,9 @@ class TitanAPIServer:
                     if acct.get("password") == "\u2022\u2022\u2022\u2022":
                         prev = existing_accts.get(acct.get("site", ""), {})
                         acct["password"] = prev.get("password", "")
+            # Preserve existing google password when masked value is sent back
+            if body.get("google_password") == "\u2022\u2022\u2022\u2022":
+                body["google_password"] = existing.get("google_password", "")
             # Preserve existing SSN when masked value is sent back
             if "ssn" in body and isinstance(body["ssn"], str) and "\u2022" in body["ssn"]:
                 body["ssn"] = existing.get("ssn", "")
@@ -981,6 +986,8 @@ class TitanAPIServer:
             for acct in updated.get("accounts", []):
                 if acct.get("password"):
                     acct["password"] = "\u2022\u2022\u2022\u2022"
+            if updated.get("google_password"):
+                updated["google_password"] = "\u2022\u2022\u2022\u2022"
             if updated.get("ssn"):
                 updated["ssn"] = "\u2022\u2022\u2022-\u2022\u2022-" + updated["ssn"][-4:] if len(updated["ssn"]) >= 4 else "\u2022\u2022\u2022\u2022"
             return updated
@@ -1005,6 +1012,38 @@ class TitanAPIServer:
 
             result = self.tool_registry.execute(request.tool, **request.parameters)
             return result.to_dict()
+
+        # ---------------------------------------------------------------
+        # HITL Approval endpoints (Phase 6)
+        # ---------------------------------------------------------------
+
+        @app.get("/v1/approvals")
+        async def list_approvals():
+            """List all pending HITL approval requests."""
+            from sovereign_titan.security.decorators import ApprovalQueue
+            queue = ApprovalQueue.get_instance()
+            return {"pending": queue.get_pending()}
+
+        @app.post("/v1/approvals/{request_id}")
+        async def respond_to_approval(request_id: str, approved: bool = True):
+            """Approve or deny a pending action.
+
+            POST /v1/approvals/abc12345?approved=true
+            POST /v1/approvals/abc12345?approved=false
+            """
+            from sovereign_titan.security.decorators import ApprovalQueue
+            queue = ApprovalQueue.get_instance()
+            found = queue.respond(request_id, approved)
+            if not found:
+                raise HTTPException(
+                    status_code=404,
+                    detail=f"No pending approval with ID '{request_id}'",
+                )
+            return {
+                "request_id": request_id,
+                "approved": approved,
+                "status": "responded",
+            }
 
         @app.get("/v1/tools/stats")
         async def tool_stats():
@@ -1434,7 +1473,12 @@ class TitanAPIServer:
             if not description:
                 raise HTTPException(status_code=400, detail="No task description provided")
             headless = body.get("headless", False)
-            task = await self.automation_engine.start(description, headless=headless)
+            field_values = body.get("field_values")    # Dict[str, str]
+            preferences = body.get("preferences")      # Dict[str, Any]
+            task = await self.automation_engine.start(
+                description, headless=headless,
+                field_values=field_values, preferences=preferences,
+            )
             return {"task_id": task.id, "state": task.state.value, "description": task.description}
 
         @app.get("/v1/automation/{task_id}/stream")
@@ -1506,6 +1550,87 @@ class TitanAPIServer:
             if not self.automation_engine:
                 raise HTTPException(status_code=503, detail="Automation engine not available")
             return {"tasks": self.automation_engine.list_tasks()}
+
+        @app.get("/v1/automation/{task_id}/results")
+        async def get_automation_results(task_id: str, request: Request):
+            """Get parsed results for an automation task."""
+            _require_admin_key(request)
+            if not self.automation_engine:
+                raise HTTPException(status_code=503, detail="Automation engine not available")
+            task = self.automation_engine.active_tasks.get(task_id)
+            if not task:
+                raise HTTPException(status_code=404, detail="Task not found")
+            return {
+                "task_id": task_id,
+                "state": task.state.value,
+                "parsed_results": task.parsed_results,
+                "selected_result": task.selected_result,
+                "preferences": task.preferences,
+            }
+
+        @app.get("/v1/automation/{task_id}/booking-options")
+        async def get_booking_options(task_id: str, request: Request):
+            """Get booking class options for an automation task."""
+            _require_admin_key(request)
+            if not self.automation_engine:
+                raise HTTPException(status_code=503, detail="Automation engine not available")
+            task = self.automation_engine.active_tasks.get(task_id)
+            if not task:
+                raise HTTPException(status_code=404, detail="Task not found")
+            return {
+                "task_id": task_id,
+                "state": task.state.value,
+                "booking_options": task.booking_options,
+                "selected_class": task.selected_class,
+            }
+
+        @app.post("/v1/automation/{task_id}/select-class")
+        async def select_booking_class(task_id: str, request: Request):
+            """Select a booking class option by index."""
+            _require_admin_key(request)
+            if not self.automation_engine:
+                raise HTTPException(status_code=503, detail="Automation engine not available")
+            body = await request.json()
+            option_index = body.get("option_index")
+            if option_index is None:
+                raise HTTPException(status_code=400, detail="option_index is required")
+            try:
+                await self.automation_engine.select_class(task_id, int(option_index))
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc))
+            return {"status": "class_selected", "option_index": option_index}
+
+        @app.get("/v1/automation/{task_id}/fare-options")
+        async def get_fare_options(task_id: str, request: Request):
+            """Get airline fare class options (e.g. Main Basic, Classic, Extra) for an automation task."""
+            _require_admin_key(request)
+            if not self.automation_engine:
+                raise HTTPException(status_code=503, detail="Automation engine not available")
+            task = self.automation_engine.active_tasks.get(task_id)
+            if not task:
+                raise HTTPException(status_code=404, detail="Task not found")
+            return {
+                "task_id": task_id,
+                "state": task.state.value,
+                "airline_fares": task.airline_fares,
+                "selected_fare": task.selected_fare,
+            }
+
+        @app.post("/v1/automation/{task_id}/select-fare")
+        async def select_fare(task_id: str, request: Request):
+            """Select an airline fare class option by index."""
+            _require_admin_key(request)
+            if not self.automation_engine:
+                raise HTTPException(status_code=503, detail="Automation engine not available")
+            body = await request.json()
+            option_index = body.get("option_index")
+            if option_index is None:
+                raise HTTPException(status_code=400, detail="option_index is required")
+            try:
+                await self.automation_engine.select_fare(task_id, int(option_index))
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc))
+            return {"status": "fare_selected", "option_index": option_index}
 
         @app.get("/v1/consciousness/thoughts")
         async def get_thoughts(n: int = 10):

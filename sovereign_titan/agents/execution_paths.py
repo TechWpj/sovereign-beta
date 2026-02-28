@@ -88,23 +88,34 @@ def extract_best_url(text: str, keyword: str = "") -> Optional[str]:
 
     keyword_lower = keyword.lower()
 
+    # Detect if this is a YouTube/media query (keyword contains music terms
+    # or site:youtube.com was in the search)
+    _is_youtube_query = any(
+        w in keyword_lower for w in ("youtube", "song", "music", "video", "audio")
+    )
+
     # Score each URL — higher is better
     def _score(url: str) -> int:
         s = 0
+        url_lower = url.lower()
         # Direct YouTube video link is the gold standard
-        if "youtube.com/watch?v=" in url or "youtu.be/" in url:
+        if "youtube.com/watch?v=" in url_lower or "youtu.be/" in url_lower:
             s += 100
         # YouTube Music search pages are low quality
-        if "music.youtube.com/search" in url:
+        elif "music.youtube.com/search" in url_lower:
             s -= 50
         # YouTube channel/user/playlist pages — not a specific video
-        if re.search(r'youtube\.com/(?:channel|user|playlist|@)', url):
+        elif re.search(r'youtube\.com/(?:channel|user|playlist|@)', url_lower):
             s -= 40
+        # Massive penalty for non-YouTube domains on YouTube queries.
+        # Prevents hallucinated links to MP3XD, SoundCloud, etc.
+        elif _is_youtube_query and "youtube.com" not in url_lower and "youtu.be" not in url_lower:
+            s -= 500
         # Generic search pages are low quality
-        if "/search" in url and "watch" not in url:
+        if "/search" in url_lower and "watch" not in url_lower:
             s -= 30
         # Wikipedia is informational, not media playback
-        if "wikipedia.org" in url:
+        if "wikipedia.org" in url_lower:
             s -= 20
         # Prefer URLs in context that mentions the keyword
         idx = text.find(url)
@@ -168,6 +179,10 @@ class ExecutionPath:
         extract_params: Callable that takes the raw user task string and
             returns a dict of extracted parameters (e.g., {"query": "..."}).
         priority: Higher priority paths are checked first (default 50).
+        semantic_intents: Natural-language descriptions that the Semantic
+            Router can match against (cosine similarity).  When the Brain
+            Stem matches one of these, this path is triggered even if the
+            regex doesn't match.
     """
     name: str
     pattern: re.Pattern
@@ -175,6 +190,7 @@ class ExecutionPath:
     description: str = ""
     extract_params: Optional[Callable[[str], Dict[str, str]]] = None
     priority: int = 50
+    semantic_intents: List[str] = field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------
@@ -286,9 +302,9 @@ def _extract_play_media(task: str) -> Dict[str, str]:
     )
 
     # Build a search-engine-friendly query.
-    # Include multiple music-context keywords so search engines can
-    # auto-correct phonetic misspellings and disambiguate results.
-    query = f"{media} official song audio YouTube"
+    # Force site:youtube.com so DuckDuckGo restricts results to YouTube.
+    # The search engine also auto-corrects phonetic misspellings.
+    query = f"{media} official song audio site:youtube.com"
 
     return {"query": query, "media_name": media, "browser": "chrome"}
 
@@ -573,10 +589,31 @@ def _extract_url_from_search(result: Any) -> Dict[str, str]:
 def _extract_url_from_search_with_keyword(
     result: Any, variables: Dict[str, str],
 ) -> Dict[str, str]:
-    """Extract URL from search results, preferring keyword match."""
+    """Extract URL from search results, preferring keyword match.
+
+    If DuckDuckGo fails to return a usable YouTube URL (e.g. severe
+    spelling errors), construct a YouTube search URL as the ultimate
+    fallback so the user at least lands on YouTube's own results page.
+    """
     text = str(result.output if hasattr(result, "output") else result)
     keyword = variables.get("media_name", variables.get("query", ""))
     url = extract_best_url(text, keyword)
+
+    # Ultimate fallback: if no URL found or the best URL is a non-YouTube
+    # garbage link, build a YouTube search URL directly
+    if not url or (
+        "youtube.com" not in url and "youtu.be" not in url
+        and any(w in keyword.lower() for w in ("song", "music", "video", "audio", "youtube"))
+    ):
+        from urllib.parse import quote_plus
+        safe_keyword = variables.get("media_name", keyword)
+        fallback = f"https://www.youtube.com/results?search_query={quote_plus(safe_keyword)}"
+        logger.info(
+            "YouTube fallback: no good URL found for '%s' — using %s",
+            safe_keyword, fallback,
+        )
+        return {"found_url": fallback}
+
     return {"found_url": url or ""}
 
 
@@ -817,6 +854,10 @@ class ExecutionPathRouter:
 
     When a path matches, it executes the workflow step-by-step without
     involving the LLM for flow control. Records outcomes for learning.
+
+    Supports optional semantic intent matching via a SemanticToolMatcher —
+    paths with ``semantic_intents`` can be triggered by cosine similarity
+    even when the regex doesn't fire.
     """
 
     OUTCOMES_FILE = "path_outcomes.json"
@@ -834,8 +875,53 @@ class ExecutionPathRouter:
         self.persist_dir = persist_dir
         self.paths: List[ExecutionPath] = []
         self.outcomes: Dict[str, PathOutcome] = {}
+        self._semantic_model = None  # Set via set_semantic_model()
+        self._intent_cache: Dict[str, Any] = {}  # path_name -> list of embeddings
         self._load_outcomes()
         self._register_default_paths()
+
+    def set_semantic_model(self, model: Any) -> None:
+        """Set the sentence-transformer model for semantic intent matching.
+
+        Called during wiring (entry.py) after the embedding model is loaded.
+        Pre-computes embeddings for all path semantic_intents.
+        """
+        self._semantic_model = model
+        self._intent_cache.clear()
+        for path in self.paths:
+            if path.semantic_intents:
+                try:
+                    embs = model.encode(path.semantic_intents, convert_to_tensor=False)
+                    self._intent_cache[path.name] = embs
+                except Exception:
+                    pass
+        if self._intent_cache:
+            logger.info(
+                "Pre-computed semantic intents for %d execution paths",
+                len(self._intent_cache),
+            )
+
+    def _semantic_match_path(self, task: str, path: ExecutionPath) -> bool:
+        """Check if the task matches any of the path's semantic intents.
+
+        Returns True if cosine similarity > 0.65 for any intent.
+        """
+        if not self._semantic_model or path.name not in self._intent_cache:
+            return False
+        try:
+            from sentence_transformers import util as st_util
+            query_emb = self._semantic_model.encode(task, convert_to_tensor=False)
+            for intent_emb in self._intent_cache[path.name]:
+                sim = float(st_util.cos_sim(query_emb, intent_emb)[0][0])
+                if sim > 0.65:
+                    logger.debug(
+                        "Semantic intent match for path '%s' (sim=%.3f): %s",
+                        path.name, sim, task[:60],
+                    )
+                    return True
+        except Exception:
+            pass
+        return False
 
     # ------------------------------------------------------------------
     # Path registration
@@ -882,6 +968,12 @@ class ExecutionPathRouter:
             description="Search for media on YouTube, then open the URL in Chrome",
             extract_params=_extract_play_media,
             priority=80,
+            semantic_intents=[
+                "play a song or video on YouTube",
+                "listen to music on YouTube",
+                "watch a video on YouTube",
+                "open YouTube and play something",
+            ],
         ))
 
         # ----- Path: search_and_open_url -----
@@ -914,6 +1006,11 @@ class ExecutionPathRouter:
             description="Search for something, then open the found URL",
             extract_params=_extract_search_and_open,
             priority=75,
+            semantic_intents=[
+                "search for something and open the result",
+                "find a website and navigate to it",
+                "look up a link and open it in the browser",
+            ],
         ))
 
         # ----- Path: open_website -----
@@ -1261,7 +1358,14 @@ class ExecutionPathRouter:
         candidates: List[Tuple[float, ExecutionPath, Dict[str, str]]] = []
 
         for path in self.paths:
-            if path.pattern.search(task):
+            matched = path.pattern.search(task)
+
+            # Semantic intent matching — if the path has intents and a
+            # semantic matcher is available, check cosine similarity.
+            if not matched and path.semantic_intents:
+                matched = self._semantic_match_path(task, path)
+
+            if matched:
                 # search_only is a broad catch-all — skip if the query
                 # contains keywords that belong to a specific tool.
                 if path.name == "search_only" and _SEARCH_ONLY_EXCLUSION_RE.search(task):

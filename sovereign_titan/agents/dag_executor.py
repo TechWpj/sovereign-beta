@@ -20,10 +20,21 @@ class DAGExecutor:
 
     Steps whose dependencies are satisfied run concurrently, bounded by
     a configurable semaphore (default: TITAN_DAG_MAX_PARALLEL).
+
+    Optionally auto-dumps step results to a ContextLedger and distills
+    them via an ObservationDistiller before storage.
     """
 
     def __init__(self, max_parallel: Optional[int] = None) -> None:
         self._max_parallel = max_parallel or settings.TITAN_DAG_MAX_PARALLEL
+        self._ledger = None     # Optional ContextLedger
+        self._distiller = None  # Optional ObservationDistiller
+
+    def set_ledger(self, ledger: Any) -> None:
+        self._ledger = ledger
+
+    def set_distiller(self, distiller: Any) -> None:
+        self._distiller = distiller
 
     async def run(
         self,
@@ -57,6 +68,8 @@ class DAGExecutor:
                     # Store result in context under each provided variable
                     for var in node.provides:
                         ctx[var] = result
+                    # Auto-dump to ledger if available
+                    self._dump_to_ledger(node, result)
                 except Exception as exc:
                     error_msg = str(exc)
                     graph.mark_failed(node.id, error_msg)
@@ -113,6 +126,13 @@ class DAGExecutor:
             len(completed_steps), len(graph.nodes), n_parallel,
         )
 
+        # Update ledger status
+        if self._ledger:
+            status = f"{len(completed_steps)}/{len(graph.nodes)} steps completed"
+            if failed_steps:
+                status += f" ({len(failed_steps)} failed)"
+            self._ledger.set_status(status)
+
         return {
             "success": len(failed_steps) == 0,
             "results": results,
@@ -120,3 +140,29 @@ class DAGExecutor:
             "completed_steps": completed_steps,
             "failed_steps": failed_steps,
         }
+
+    def _dump_to_ledger(self, node: StepNode, result: Any) -> None:
+        """Optionally distill and dump a step result to the Context Ledger."""
+        if not self._ledger:
+            return
+        try:
+            text = str(result.output if hasattr(result, "output") else result)
+
+            # Distill if available and content is long
+            if self._distiller and len(text) > 1000:
+                distilled = self._distiller.distill(
+                    text,
+                    tool_name=node.tool,
+                    task=node.description,
+                )
+                if distilled:
+                    text = distilled
+
+            # Truncate to prevent huge ledger entries
+            if len(text) > 2000:
+                text = text[:1997] + "..."
+
+            heading = f"Step {node.id}: {node.description}"
+            self._ledger.append_filtered_data(heading, text)
+        except Exception as exc:
+            logger.debug("Ledger dump failed for step %s: %s", node.id, exc)
