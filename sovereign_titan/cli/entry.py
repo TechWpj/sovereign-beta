@@ -407,7 +407,8 @@ def create_enhanced_titan(config: Optional[Dict] = None):
         from sovereign_titan.memory.ledger import ContextLedger
         from sovereign_titan.tools.ledger_tool import LedgerReadTocTool, LedgerReadSectionTool
 
-        ledger_dir = os.path.join(persist_dir or ".", "workspace")
+        _persist = os.path.dirname(settings.TITAN_KNOWLEDGE_PERSIST_PATH or ".")
+        ledger_dir = os.path.join(_persist or ".", "workspace")
         ledger = ContextLedger(filepath=os.path.join(ledger_dir, "active_ledger.md"))
         titan.context_ledger = ledger
 
@@ -415,6 +416,11 @@ def create_enhanced_titan(config: Optional[Dict] = None):
         section_tool = LedgerReadSectionTool(ledger)
         titan.tool_registry.register(toc_tool)
         titan.tool_registry.register(section_tool)
+        import logging as _log
+        _log.getLogger("entry").info(
+            "Context ledger initialized: %s (tools: ledger_read_toc, ledger_read)",
+            os.path.join(ledger_dir, "active_ledger.md"),
+        )
 
         # Wire into react agent and DAG executor
         if hasattr(titan, 'react_agent') and titan.react_agent:
@@ -428,7 +434,7 @@ def create_enhanced_titan(config: Optional[Dict] = None):
                 dag_ref.set_distiller(distiller)
     except Exception as exc:
         import logging
-        logging.getLogger("entry").debug("Context ledger init failed: %s", exc)
+        logging.getLogger("entry").warning("Context ledger init failed: %s", exc)
         titan.context_ledger = None
 
     # User Profile Manager — encrypted credential store
