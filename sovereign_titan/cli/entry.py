@@ -341,11 +341,6 @@ def create_enhanced_titan(config: Optional[Dict] = None):
                 if matcher.initialize():
                     titan.react_agent._semantic_matcher = matcher
 
-                    # Share the embedding model with the execution path router
-                    # so it can match semantic_intents on paths.
-                    if hasattr(titan, 'execution_path_router') and titan.execution_path_router:
-                        titan.execution_path_router.set_semantic_model(matcher._model)
-
                 classifier = SemanticTaskClassifier()
                 if classifier.initialize():
                     titan.react_agent._semantic_classifier = classifier
@@ -554,6 +549,16 @@ def create_enhanced_titan(config: Optional[Dict] = None):
         if hasattr(titan, 'react_agent') and titan.react_agent:
             titan.react_agent.execution_path_router = path_router
         titan.execution_path_router = path_router
+
+        # Wire the semantic embedding model into the path router so it
+        # can match semantic_intents on execution paths.  The matcher is
+        # initialised earlier (Semantic Routing section) but the path
+        # router only exists now — deferred wiring avoids a timing gap.
+        _matcher = getattr(
+            getattr(titan, 'react_agent', None), '_semantic_matcher', None
+        )
+        if _matcher and getattr(_matcher, '_model', None):
+            path_router.set_semantic_model(_matcher._model)
     except Exception as exc:
         import logging
         logging.getLogger("entry").debug("ExecutionPathRouter init failed: %s", exc)

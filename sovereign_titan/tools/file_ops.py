@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Dict, Any
 
 from sovereign_titan.tools.base import BaseTool, ToolResult
+from sovereign_titan.security.decorators import requires_approval
 
 
 class FileReadTool(BaseTool):
@@ -122,6 +123,7 @@ class FileDeleteTool(BaseTool):
         'io.sys', 'msdos.sys',
     }
 
+    @requires_approval("Titan is about to delete: {path}")
     def execute(self, path: str, recursive: bool = False) -> ToolResult:
         try:
             resolved = Path(path).expanduser().resolve()
