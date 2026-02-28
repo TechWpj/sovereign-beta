@@ -57,6 +57,7 @@ _SEARCH_ONLY_EXCLUSION_RE = re.compile(
     r'\b(?:clipboard|copy|paste|volume|mute|unmute|screenshot|screen\s*capture)\b|'
     r'\b(?:calculator|calculate|compute|solve|factorial|square\s+root)\b|'
     r'\b(?:ask\s+(?:gemini|claude|chatgpt|gpt))\b|'
+    r'\b(?:claude\s+code)\b|'
     r'\b(?:open|launch|start|run)\s+\w|'          # app launch
     r'\b(?:time|date|clock)\b.*\b(?:is it|right now|currently)\b|'
     r'\b(?:what|which)\b.*\b(?:process|app|program)s?\b.*\b(?:running|active|using)\b',
@@ -512,6 +513,22 @@ def _extract_focus_window(task: str) -> Dict[str, str]:
     if match:
         return {"window": match.group(1).strip()}
     return {"window": task}
+
+
+def _extract_claude_code_task(task: str) -> Dict[str, str]:
+    """Extract the coding prompt from a Claude Code delegation request."""
+    cleaned = re.sub(
+        r'^(?:please\s+)?(?:ask|have|get|let|use|tell)\s+'
+        r'(?:claude\s+)?(?:code\s+)?(?:cli\s+)?(?:to\s+)?',
+        '', task, flags=re.IGNORECASE,
+    ).strip()
+    return {"prompt": cleaned or task}
+
+
+def _build_claude_code_params(
+    task: str, variables: Dict[str, str], prev_result: Any = None,
+) -> Dict[str, Any]:
+    return {"prompt": variables.get("prompt", task)}
 
 
 # ---------------------------------------------------------------------------
@@ -1193,6 +1210,28 @@ class ExecutionPathRouter:
             priority=60,
         ))
 
+        # ----- Path: claude_code_task -----
+        self.register(ExecutionPath(
+            name="claude_code_task",
+            pattern=re.compile(
+                r'\b(?:ask|have|get|let|use|tell)\s+(?:claude\s+)?(?:code\s+)?(?:cli\s+)?(?:to\s+)?'
+                r'(?:write|code|create|build|fix|debug|refactor|review|implement|add|generate|'
+                r'update|modify|edit|change|delete|remove|test|scaffold|architect|design)\b|'
+                r'\bclaude\s+code\s*:',
+                re.IGNORECASE,
+            ),
+            steps=[
+                ExecutionStep(
+                    tool="claude_code",
+                    build_params=_build_claude_code_params,
+                    description="Delegate coding task to Claude Code CLI",
+                ),
+            ],
+            description="Delegate a coding task to Claude Code CLI",
+            extract_params=_extract_claude_code_task,
+            priority=85,
+        ))
+
         # ----- Web workflow paths (Phase 3E) -----
         try:
             from sovereign_titan.agents.web_workflows import get_web_workflow_paths
@@ -1771,6 +1810,19 @@ class ExecutionPathRouter:
             if last_result and hasattr(last_result, "output"):
                 return str(last_result.output)
             return f"Created {label}." + (f" Title: {title}" if title else "")
+
+        if name == "claude_code_task":
+            if last_result and hasattr(last_result, "output"):
+                output = str(last_result.output)
+                cost = ""
+                if hasattr(last_result, "metadata") and last_result.metadata:
+                    c = last_result.metadata.get("cost_usd", 0)
+                    if c:
+                        cost = f"\n(Cost: ${c:.4f})"
+                if len(output) > 3000:
+                    output = output[:3000] + "\n... [truncated]"
+                return f"Claude Code completed the task:{cost}\n\n{output}"
+            return "Claude Code completed the task."
 
         # Generic
         steps_desc = ", ".join(t["tool"] for t in tools_used)

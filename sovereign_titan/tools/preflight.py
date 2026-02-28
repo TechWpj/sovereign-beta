@@ -157,6 +157,23 @@ def check_window_title_provided(params: Dict[str, Any]) -> Optional[str]:
     return None
 
 
+def check_claude_cli_available(params: Dict[str, Any]) -> Optional[str]:
+    """Check that Claude Code CLI is installed and reachable."""
+    import subprocess as _sp
+    try:
+        result = _sp.run(
+            ["claude", "--version"],
+            capture_output=True, text=True, timeout=5,
+        )
+        if result.returncode != 0:
+            return "FATAL_ERROR: Claude Code CLI is not functioning properly."
+    except FileNotFoundError:
+        return "FATAL_ERROR: Claude Code CLI is not installed. Install with: npm install -g @anthropic-ai/claude-code"
+    except Exception as exc:
+        return f"FATAL_ERROR: Cannot reach Claude Code CLI: {exc}"
+    return None
+
+
 # ---------------------------------------------------------------------------
 # Pre-flight registry
 # ---------------------------------------------------------------------------
@@ -191,6 +208,7 @@ PREFLIGHT_CHECKS: Dict[Tuple[str, Optional[str]], Callable] = {
     ("window_control", "close"): check_window_title_provided,
     ("window_control", "snap_left"): check_window_title_provided,
     ("window_control", "snap_right"): check_window_title_provided,
+    ("claude_code", None): check_claude_cli_available,
 }
 
 
@@ -237,6 +255,7 @@ RESOURCE_BOUNDS: Dict[str, Dict[str, Any]] = {
     "software_control": {"timeout": 300},
     "screen_interact": {"timeout": 10},
     "external_ai": {"timeout": 120, "max_output_chars": 50000},
+    "claude_code": {"timeout": 600, "max_output_chars": 50000},
 }
 
 # Rate limiting state

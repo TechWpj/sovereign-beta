@@ -1630,7 +1630,7 @@ COMMUNICATION RULES:
     # Regex to detect external AI delegation requests
     _EXTERNAL_AI_RE = re.compile(
         r'\b(?:ask|use|query|call|consult|have|let|get)\s+'
-        r'(?P<provider>gemini|claude|chatgpt|gpt|openai)\s+'
+        r'(?P<provider>gemini|claude(?!\s*code\b)(?!\s*cli\b)|chatgpt|gpt|openai)\s+'
         r'(?:to\s+)?(?P<prompt>.+)',
         re.IGNORECASE,
     )

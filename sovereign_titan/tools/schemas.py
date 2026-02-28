@@ -273,6 +273,18 @@ class UserCredentialsParams(BaseModel):
         extra = "forbid"
 
 
+class ClaudeCodeParams(BaseModel):
+    """Parameters for claude_code tool."""
+    prompt: str = Field(..., min_length=1, max_length=100000)
+    working_dir: str = Field(default="", max_length=1000)
+    model: Literal["sonnet", "opus", "haiku"] = Field(default="sonnet")
+    max_budget: float = Field(default=1.00, ge=0.01, le=25.0)
+    allowed_tools: str = Field(default="", max_length=500)
+
+    class Config:
+        extra = "forbid"
+
+
 # ---------------------------------------------------------------------------
 # Registry mapping: tool_name -> schema class
 # ---------------------------------------------------------------------------
@@ -302,6 +314,7 @@ TOOL_SCHEMAS: Dict[str, type] = {
     "external_ai": ExternalAIParams,
     "document_create": DocumentCreateParams,
     "user_credentials": UserCredentialsParams,
+    "claude_code": ClaudeCodeParams,
 }
 
 
