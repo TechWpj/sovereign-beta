@@ -82,7 +82,7 @@ All models are quantized (Q4_K_M) and fine-tuned via LoRA on 414 training exampl
 ### Computation & Code
 - **calculator** — Math evaluation
 - **code** — Python/shell execution
-- **claude_code** — Invoke Claude Code via MCP or HTTP
+- **external_code** — Invoke external AI code assistant via MCP or HTTP
 
 ### File & Storage
 - **file_read** / **file_write** / **file_delete** — Local file operations
@@ -184,7 +184,7 @@ Zero hard dependencies. All features are in optional groups installable via:
 pip install sovereign-titan[all]   # Everything
 pip install sovereign-titan[core]  # numpy, scipy
 pip install sovereign-titan[gpu]   # torch
-pip install sovereign-titan[llm]   # openai, anthropic, transformers
+pip install sovereign-titan[llm]   # openai, transformers
 pip install sovereign-titan[api]   # fastapi, uvicorn
 pip install sovereign-titan[voice] # whisper, sounddevice
 ```
