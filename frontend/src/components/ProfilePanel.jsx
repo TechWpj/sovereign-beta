@@ -17,6 +17,7 @@ export default function ProfilePanel() {
   const [error, setError] = useState('');
   const [showSSN, setShowSSN] = useState(false);
   const [showPasswords, setShowPasswords] = useState({});
+  const [showGooglePwd, setShowGooglePwd] = useState(false);
   const [showPin, setShowPin] = useState(false);
   const [showAdminPwd, setShowAdminPwd] = useState(false);
 
@@ -297,6 +298,21 @@ export default function ProfilePanel() {
                   value={profile.google_account || ''}
                   onChange={(e) => update('google_account', e.target.value)}
                 />
+                <div className="relative">
+                  <input
+                    className={inputCls + ' pr-7'}
+                    placeholder="Google Account Password"
+                    type={showGooglePwd ? 'text' : 'password'}
+                    value={profile.google_password || ''}
+                    onChange={(e) => update('google_password', e.target.value)}
+                  />
+                  <button
+                    onClick={() => setShowGooglePwd(!showGooglePwd)}
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 text-titan-text-muted hover:text-titan-text"
+                  >
+                    {showGooglePwd ? <EyeOff size={11} /> : <Eye size={11} />}
+                  </button>
+                </div>
                 <div className="relative">
                   <input
                     className={inputCls + ' pr-7'}

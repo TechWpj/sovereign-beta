@@ -1,37 +1,37 @@
 {
   "play_media_on_youtube": {
     "path_name": "play_media_on_youtube",
-    "success_count": 12,
+    "success_count": 66,
     "fail_count": 0,
-    "last_used": 1772107312.0304575,
+    "last_used": 1772281279.4893296,
     "last_error": ""
   },
   "open_website": {
     "path_name": "open_website",
-    "success_count": 14,
+    "success_count": 18,
     "fail_count": 0,
-    "last_used": 1772107345.0398939,
+    "last_used": 1772252206.190315,
     "last_error": ""
   },
   "volume_control": {
     "path_name": "volume_control",
-    "success_count": 12,
+    "success_count": 15,
     "fail_count": 0,
-    "last_used": 1772107525.913529,
+    "last_used": 1772180521.5267406,
     "last_error": ""
   },
   "take_screenshot": {
     "path_name": "take_screenshot",
-    "success_count": 4,
+    "success_count": 10,
     "fail_count": 0,
-    "last_used": 1772106426.9107807,
+    "last_used": 1772263202.3017788,
     "last_error": ""
   },
   "list_windows": {
     "path_name": "list_windows",
-    "success_count": 14,
+    "success_count": 19,
     "fail_count": 0,
-    "last_used": 1772107552.7612336,
+    "last_used": 1772180248.1744385,
     "last_error": ""
   },
   "kill_process": {
@@ -43,17 +43,17 @@
   },
   "system_info": {
     "path_name": "system_info",
-    "success_count": 10,
+    "success_count": 13,
     "fail_count": 2,
-    "last_used": 1772107491.250984,
+    "last_used": 1772154084.5771108,
     "last_error": "Step 1 (system_map) failed: Unknown query_type: gpu. Use: all, summary, displays, monitors, audio, cameras, usb, bluetooth, printers, network, processes, services, startup, motherboard, bios, storage,"
   },
   "read_file": {
     "path_name": "read_file",
-    "success_count": 5,
-    "fail_count": 0,
-    "last_used": 1772107528.034371,
-    "last_error": ""
+    "success_count": 9,
+    "fail_count": 1,
+    "last_used": 1772127896.5964358,
+    "last_error": "Step 1 (file_read) failed: FATAL_ERROR: File not found: contents of C:/Users/treyd/OneDrive/Desktop/sovereign/pyproject.toml and tell me the project name"
   },
   "write_file": {
     "path_name": "write_file",
@@ -78,9 +78,9 @@
   },
   "speak_text": {
     "path_name": "speak_text",
-    "success_count": 8,
+    "success_count": 10,
     "fail_count": 2,
-    "last_used": 1772107545.8295307,
+    "last_used": 1772252280.0735524,
     "last_error": "Step 1 (audio_control) failed: No text provided to speak"
   },
   "focus_window": {
@@ -92,16 +92,30 @@
   },
   "search_only": {
     "path_name": "search_only",
-    "success_count": 8,
+    "success_count": 39,
     "fail_count": 0,
-    "last_used": 1772107363.5882912,
+    "last_used": 1772281996.5846825,
     "last_error": ""
   },
   "search_and_open_url": {
     "path_name": "search_and_open_url",
-    "success_count": 7,
+    "success_count": 10,
     "fail_count": 0,
-    "last_used": 1772107399.6542192,
+    "last_used": 1772154143.325514,
+    "last_error": ""
+  },
+  "bad": {
+    "path_name": "bad",
+    "success_count": 0,
+    "fail_count": 48,
+    "last_used": 1772366800.0096467,
+    "last_error": "Step 's1' needs variable(s) {'found_url'} but no step provides them"
+  },
+  "create_document": {
+    "path_name": "create_document",
+    "success_count": 11,
+    "fail_count": 0,
+    "last_used": 1772359300.8556461,
     "last_error": ""
   }
 }

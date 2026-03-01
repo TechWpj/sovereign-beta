@@ -49,6 +49,19 @@ FIELD_MAP: Dict[str, str] = {
 }
 
 # ---------------------------------------------------------------------------
+# Semantic field templates (prefilled field_values → label matching)
+# ---------------------------------------------------------------------------
+
+FIELD_TEMPLATES: Dict[str, List[str]] = {
+    "origin": ["from", "origin", "departure city", "departing", "leaving from"],
+    "destination": ["to", "destination", "arrival city", "arriving", "going to", "where to"],
+    "departure_date": ["depart", "departure date", "leaving", "start date", "check-in"],
+    "return_date": ["return", "return date", "coming back", "end date", "check-out"],
+    "passengers": ["passenger", "travelers", "adults", "guests"],
+    "class": ["class", "cabin", "travel class"],
+}
+
+# ---------------------------------------------------------------------------
 # HTML autocomplete attribute map
 # ---------------------------------------------------------------------------
 

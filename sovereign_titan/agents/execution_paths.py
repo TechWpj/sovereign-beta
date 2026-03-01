@@ -59,6 +59,17 @@ _CREATE_DOC_EXCLUSION_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Detect when a create_document task requires model-generated content
+# (e.g. "write a 1000 word document on climate change")
+_DOC_NEEDS_CONTENT_RE = re.compile(
+    r'\b(\d+)\s*(?:word|page|paragraph)',
+    re.IGNORECASE,
+)
+_DOC_WRITE_ABOUT_RE = re.compile(
+    r'\b(?:write|draft|generate|create)\b.*\b(?:about|on|regarding)\b',
+    re.IGNORECASE,
+)
+
 _SEARCH_ONLY_EXCLUSION_RE = re.compile(
     r'\b(?:clipboard|copy|paste|volume|mute|unmute|screenshot|screen\s*capture)\b|'
     r'\b(?:calculator|calculate|compute|solve|factorial|square\s+root)\b|'
@@ -1531,6 +1542,21 @@ class ExecutionPathRouter:
                             )
                     break
 
+            # For create_document: generate content if user expects
+            # model-written text (e.g. "write a 1000 word doc on X")
+            if path.name == "create_document" and step.tool == "document_create":
+                logger.info(
+                    "create_document content check: last_result=%s, 'content' in vars=%s, model=%s",
+                    last_result is not None, "content" in variables, self.model is not None,
+                )
+                if last_result is None and "content" not in variables:
+                    generated = self._generate_document_content(task, variables)
+                    if generated:
+                        variables["content"] = generated
+                        logger.info("Injected %d words of generated content", len(generated.split()))
+                    else:
+                        logger.warning("Content generation returned None")
+
             # Build parameters for this step
             try:
                 tool_params = step.build_params(task, variables, last_result)
@@ -1653,6 +1679,135 @@ class ExecutionPathRouter:
             "success": success,
         }
 
+    def _generate_document_content(
+        self, task: str, variables: Dict[str, str],
+    ) -> Optional[str]:
+        """Research a topic via web searches, then use the model to synthesize
+        findings into a professionally formatted Markdown document.
+
+        Pipeline:
+          1. Run 3-4 targeted web searches to gather source material
+          2. Combine all search results as research context
+          3. Model synthesizes into Markdown (headings, sections, bullets)
+          4. Return content ready for document_create's Markdown parser
+
+        Returns the generated Markdown text, or None if generation is not
+        needed or subsystems are unavailable.
+        """
+        if not self.model:
+            return None
+
+        # Check if the task implies content should be generated
+        word_match = _DOC_NEEDS_CONTENT_RE.search(task)
+        needs_write = _DOC_WRITE_ABOUT_RE.search(task)
+
+        if not word_match and not needs_write:
+            return None
+
+        title = variables.get("title", "")
+        topic = title or task
+        word_count = int(word_match.group(1)) if word_match else 500
+        word_count = min(word_count, 3000)
+
+        # ----- Step 1: Web research -----
+        research_context = ""
+        if self.tools:
+            # Generate 3 search queries covering different angles
+            queries = [topic]
+            try:
+                query_prompt = (
+                    f"Given this document topic: \"{topic}\"\n"
+                    f"Generate 2 additional specific web search queries that would "
+                    f"gather useful facts, statistics, and details for a {word_count}-word "
+                    f"document. Return ONLY the queries, one per line, no numbering."
+                )
+                extra = self.model.generate(
+                    prompt=query_prompt,
+                    system="Return only search queries, one per line.",
+                    temperature=0.3,
+                    max_tokens=128,
+                )
+                if extra:
+                    for line in extra.strip().split("\n"):
+                        line = line.strip().lstrip("0123456789.-) ")
+                        if line and len(line) > 5:
+                            queries.append(line[:150])
+            except Exception:
+                pass
+
+            # Run searches (max 4 queries)
+            search_results = []
+            for q in queries[:4]:
+                try:
+                    result = self.tools.execute("web_search", query=q, max_results=3)
+                    if result.success and result.output:
+                        search_results.append(
+                            f"[Search: {q}]\n{str(result.output)[:1500]}"
+                        )
+                        logger.info("Document research search: '%s'", q[:60])
+                except Exception as exc:
+                    logger.debug("Document research search failed for '%s': %s", q[:60], exc)
+
+            if search_results:
+                research_context = "\n\n".join(search_results)
+                logger.info(
+                    "Gathered %d search results (%d chars) for document research",
+                    len(search_results), len(research_context),
+                )
+
+        # ----- Step 2: Synthesize into formatted Markdown -----
+        research_section = ""
+        if research_context:
+            # Cap research context to leave room for generation
+            if len(research_context) > 6000:
+                research_context = research_context[:6000] + "\n[...truncated]"
+            research_section = (
+                f"\n\nHere is research material gathered from web searches. "
+                f"Use these facts, data, and details to write accurate, "
+                f"well-sourced content:\n\n{research_context}\n"
+            )
+
+        prompt = (
+            f"Write a professional document about: {topic}\n"
+            f"{research_section}\n"
+            f"Requirements:\n"
+            f"- Approximately {word_count} words\n"
+            f"- Use Markdown formatting for the document_create tool:\n"
+            f"  # for main headings, ## for subheadings, ### for sub-subheadings\n"
+            f"  - for bullet points, 1. for numbered lists\n"
+            f"  **bold** for emphasis, *italic* for terms\n"
+            f"  --- for page breaks between major sections\n"
+            f"- Structure: Introduction, multiple body sections with data, Conclusion\n"
+            f"- Include specific facts, statistics, and examples from the research\n"
+            f"- Professional, informative tone\n\n"
+            f"Write the complete document content now using Markdown formatting:"
+        )
+
+        try:
+            max_tokens = min(word_count * 2, 4096)
+            content = self.model.generate(
+                prompt=prompt,
+                system=(
+                    "You are a professional document writer. Write well-structured, "
+                    "factual content using Markdown formatting. Use # headings, "
+                    "## subheadings, **bold**, *italic*, - bullets, and --- page "
+                    "breaks. Output ONLY the document content, no commentary."
+                ),
+                temperature=0.5,
+                max_tokens=max_tokens,
+            )
+            if content and len(content.split()) > 50:
+                logger.info(
+                    "Generated %d words of document content for '%s' "
+                    "(from %d research sources)",
+                    len(content.split()), title[:60], len(search_results) if self.tools else 0,
+                )
+                return content
+        except Exception as exc:
+            logger.warning("Document content generation failed: %s", exc)
+
+        return None
+
     def execute_streaming(
         self,
         path: ExecutionPath,
@@ -1718,6 +1873,26 @@ class ExecutionPathRouter:
                     success = False
                     error_msg = "; ".join(provider_info)
                     break
+
+            # For create_document: generate content if user expects
+            # model-written text (e.g. "write a 1000 word doc on X")
+            if (
+                path.name == "create_document"
+                and step.tool == "document_create"
+                and last_result is None
+                and "content" not in variables
+            ):
+                yield {
+                    "type": "thought",
+                    "content": "Researching topic and generating document content...",
+                }
+                generated = self._generate_document_content(task, variables)
+                if generated:
+                    variables["content"] = generated
+                    yield {
+                        "type": "thought",
+                        "content": f"Research complete — generated {len(generated.split())} words of formatted content",
+                    }
 
             # Build parameters
             try:

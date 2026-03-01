@@ -62,31 +62,74 @@ class BrowserController:
             if not self.headless:
                 launch_args.append("--start-maximized")
 
-            # Use a persistent automation profile for Google sign-in support.
-            # The profile lives in ~/.sovereign/automation_profile and persists
-            # across sessions. On first use the user signs into Google once;
-            # subsequent automations reuse that session.
+            # Use the user's actual Chrome profile for Google sign-in support.
+            # We copy the real Chrome profile to an automation directory so
+            # the original stays unlocked for normal browsing.  Cookies and
+            # sessions are preserved, so Google OAuth "just works".
             if self.use_chrome_profile and self.browser_type == "chromium":
-                profile_dir = Path.home() / ".sovereign" / "automation_profile"
-                profile_dir.mkdir(parents=True, exist_ok=True)
+                chrome_user_data = Path(os.environ.get("LOCALAPPDATA", "")) / "Google" / "Chrome" / "User Data"
+                automation_dir = Path.home() / ".sovereign" / "automation_profile"
+                automation_dir.mkdir(parents=True, exist_ok=True)
+
+                # Only seed the automation profile on first creation.
+                # Chrome cookies are encrypted per-profile and cannot be
+                # transferred, so we only copy Preferences for initial setup.
+                # After the first manual Google sign-in, the persistent context
+                # stores its own session cookies that survive across runs.
+                dst_default = automation_dir / "Default"
+                first_run = not dst_default.exists()
+                if first_run:
+                    self.logger.info("First-run: seeding automation profile preferences...")
+                    dst_default.mkdir(parents=True, exist_ok=True)
+                    src_default = chrome_user_data / "Default"
+                    for name in ("Preferences", "Secure Preferences"):
+                        src_file = src_default / name
+                        dst_file = dst_default / name
+                        if src_file.exists():
+                            try:
+                                shutil.copy2(str(src_file), str(dst_file))
+                            except Exception as exc:
+                                self.logger.debug("Could not copy %s: %s", name, exc)
+                    # Copy Local State to parent dir
+                    ls_src = chrome_user_data / "Local State"
+                    if ls_src.exists():
+                        try:
+                            shutil.copy2(str(ls_src), str(automation_dir / "Local State"))
+                        except Exception:
+                            pass
+
+                # Disable automation detection flags so Google doesn't block
+                # sign-in with "browser may not be secure" warning.
+                launch_args.extend([
+                    "--disable-blink-features=AutomationControlled",
+                    "--disable-infobars",
+                    "--no-first-run",
+                    "--disable-features=AutomationControlled",
+                ])
 
                 self.context = self.playwright.chromium.launch_persistent_context(
-                    str(profile_dir),
+                    str(automation_dir),
                     headless=self.headless,
                     channel="chrome",
                     args=launch_args,
                     no_viewport=not self.headless,
                     viewport={"width": 1280, "height": 720} if self.headless else None,
+                    ignore_default_args=["--enable-automation"],
                 )
                 self.browser = None  # persistent context has no separate browser
                 self._is_persistent = True
                 self.page = self.context.pages[0] if self.context.pages else self.context.new_page()
 
+                # Remove navigator.webdriver flag that Google uses to detect automation
+                self.context.add_init_script(
+                    "Object.defineProperty(navigator, 'webdriver', {get: () => undefined})"
+                )
+
                 # Listen for new pages (OAuth popups, new tabs) so we can switch
                 self.context.on("page", self._on_new_page)
 
                 self._initialized = True
-                self.logger.info("Browser started with persistent automation profile at %s", profile_dir)
+                self.logger.info("Browser started with persistent automation profile at %s", automation_dir)
                 return {"success": True, "browser": "chrome (persistent profile)"}
 
             if self.browser_type == "firefox":

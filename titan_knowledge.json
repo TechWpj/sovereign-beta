@@ -1,1 +1,187 @@
-{"entities": {}, "relations": {}}
+{
+  "entities": {
+    "ent_self_sovereign": {
+      "id": "ent_self_sovereign",
+      "name": "Sovereign Titan",
+      "type": "concept",
+      "properties": {
+        "created_at": 1772190924.2609797
+      },
+      "created_at": 1772281937.5941257,
+      "updated_at": 1772281937.5941257
+    },
+    "ent_14e2602b87d8": {
+      "id": "ent_14e2602b87d8",
+      "name": "AMD Radeon RX 7900 XT 19.0GB",
+      "type": "concept",
+      "properties": {
+        "last_referenced": 1772190924.2640758,
+        "created_at": 1772190924.2640758
+      },
+      "created_at": 1772281937.5941257,
+      "updated_at": 1772281937.5941257
+    },
+    "ent_b4c54517047a": {
+      "id": "ent_b4c54517047a",
+      "name": "AMD64 Family 25 Model 97 Stepping 2, AuthenticAMD",
+      "type": "concept",
+      "properties": {
+        "last_referenced": 1772190924.266776,
+        "created_at": 1772190924.266776
+      },
+      "created_at": 1772281937.5941257,
+      "updated_at": 1772281937.5941257
+    },
+    "ent_11c976c9e36e": {
+      "id": "ent_11c976c9e36e",
+      "name": "31.19 GB RAM",
+      "type": "concept",
+      "properties": {
+        "last_referenced": 1772190924.2689161,
+        "created_at": 1772190924.2689161
+      },
+      "created_at": 1772281937.5941257,
+      "updated_at": 1772281937.5941257
+    },
+    "ent_eacbe7cf883d": {
+      "id": "ent_eacbe7cf883d",
+      "name": "3 specialist GGUF models via HIP/ROCm",
+      "type": "concept",
+      "properties": {
+        "last_referenced": 1772190924.271471,
+        "created_at": 1772190924.271471
+      },
+      "created_at": 1772281937.5941257,
+      "updated_at": 1772281937.5941257
+    },
+    "ent_b63820c92054": {
+      "id": "ent_b63820c92054",
+      "name": "22 registered tools",
+      "type": "concept",
+      "properties": {
+        "last_referenced": 1772190924.274766,
+        "created_at": 1772190924.274766
+      },
+      "created_at": 1772281937.5941257,
+      "updated_at": 1772281937.5941257
+    },
+    "ent_336e90f0dfae": {
+      "id": "ent_336e90f0dfae",
+      "name": "23 registered tools",
+      "type": "concept",
+      "properties": {
+        "last_referenced": 1772196613.814309,
+        "created_at": 1772196613.814309
+      },
+      "created_at": 1772281937.5941257,
+      "updated_at": 1772281937.5941257
+    },
+    "ent_afe0b8c45076": {
+      "id": "ent_afe0b8c45076",
+      "name": "24 registered tools",
+      "type": "concept",
+      "properties": {
+        "last_referenced": 1772252174.6939256,
+        "created_at": 1772252174.6939256
+      },
+      "created_at": 1772281937.5941257,
+      "updated_at": 1772281937.5941257
+    },
+    "ent_72b7d262f474": {
+      "id": "ent_72b7d262f474",
+      "name": "26 registered tools",
+      "type": "concept",
+      "properties": {
+        "last_referenced": 1772276584.8739917,
+        "created_at": 1772276584.8739917
+      },
+      "created_at": 1772281937.5941257,
+      "updated_at": 1772281937.5941257
+    },
+    "ent_d0c95247ef8c": {
+      "id": "ent_d0c95247ef8c",
+      "name": "28 registered tools",
+      "type": "concept",
+      "properties": {
+        "last_referenced": 1772281950.3686633,
+        "created_at": 1772281950.3686633
+      },
+      "created_at": 1772281950.3686633,
+      "updated_at": 1772281950.3686633
+    }
+  },
+  "relations": {
+    "rel_ent_self_sovereign_has_hardware_ent_14e2602b87d8": {
+      "id": "rel_ent_self_sovereign_has_hardware_ent_14e2602b87d8",
+      "source": "ent_self_sovereign",
+      "relation": "has_hardware",
+      "target": "ent_14e2602b87d8",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_self_sovereign_has_hardware_ent_b4c54517047a": {
+      "id": "rel_ent_self_sovereign_has_hardware_ent_b4c54517047a",
+      "source": "ent_self_sovereign",
+      "relation": "has_hardware",
+      "target": "ent_b4c54517047a",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_self_sovereign_has_hardware_ent_11c976c9e36e": {
+      "id": "rel_ent_self_sovereign_has_hardware_ent_11c976c9e36e",
+      "source": "ent_self_sovereign",
+      "relation": "has_hardware",
+      "target": "ent_11c976c9e36e",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_self_sovereign_has_architecture_ent_eacbe7cf883d": {
+      "id": "rel_ent_self_sovereign_has_architecture_ent_eacbe7cf883d",
+      "source": "ent_self_sovereign",
+      "relation": "has_architecture",
+      "target": "ent_eacbe7cf883d",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_self_sovereign_has_capability_ent_b63820c92054": {
+      "id": "rel_ent_self_sovereign_has_capability_ent_b63820c92054",
+      "source": "ent_self_sovereign",
+      "relation": "has_capability",
+      "target": "ent_b63820c92054",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_self_sovereign_has_capability_ent_336e90f0dfae": {
+      "id": "rel_ent_self_sovereign_has_capability_ent_336e90f0dfae",
+      "source": "ent_self_sovereign",
+      "relation": "has_capability",
+      "target": "ent_336e90f0dfae",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_self_sovereign_has_capability_ent_afe0b8c45076": {
+      "id": "rel_ent_self_sovereign_has_capability_ent_afe0b8c45076",
+      "source": "ent_self_sovereign",
+      "relation": "has_capability",
+      "target": "ent_afe0b8c45076",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_self_sovereign_has_capability_ent_72b7d262f474": {
+      "id": "rel_ent_self_sovereign_has_capability_ent_72b7d262f474",
+      "source": "ent_self_sovereign",
+      "relation": "has_capability",
+      "target": "ent_72b7d262f474",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_self_sovereign_has_capability_ent_d0c95247ef8c": {
+      "id": "rel_ent_self_sovereign_has_capability_ent_d0c95247ef8c",
+      "source": "ent_self_sovereign",
+      "relation": "has_capability",
+      "target": "ent_d0c95247ef8c",
+      "properties": {},
+      "weight": 1.0
+    }
+  }
+}

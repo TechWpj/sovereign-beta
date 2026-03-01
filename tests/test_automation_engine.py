@@ -299,8 +299,8 @@ class TestAutomationEngine:
         # Confirm
         await engine.confirm(task.id)
 
-        # Wait for completion (engine has internal sleeps, need longer wait)
-        for _ in range(200):
+        # Wait for completion (engine has internal sleeps + parse results phase)
+        for _ in range(300):
             if task.state in (AutomationState.COMPLETED, AutomationState.FAILED):
                 break
             await asyncio.sleep(0.1)
@@ -340,7 +340,7 @@ class TestAutomationEngine:
         # Override the email field
         await engine.confirm(task.id, {"#email": "override@test.com"})
 
-        for _ in range(200):
+        for _ in range(300):
             if task.state in (AutomationState.COMPLETED, AutomationState.FAILED):
                 break
             await asyncio.sleep(0.1)

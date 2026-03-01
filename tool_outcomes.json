@@ -2,12 +2,12 @@
   "open_program": [
     {
       "tool": "system_control",
-      "params_summary": "action=start_program; target=explorer",
+      "params_summary": "action=start_program; target=notepad",
       "success": true,
       "fail_count": 90,
-      "success_count": 72,
+      "success_count": 74,
       "last_error": "Program 'Settings' not found. Did you mean: setlang?",
-      "last_used": 1772107438.1534443
+      "last_used": 1772113868.9430287
     },
     {
       "tool": "shell",
@@ -29,12 +29,12 @@
     },
     {
       "tool": "web_search",
-      "params_summary": "query=Settings",
+      "params_summary": "query=flights from Peoria to Houston",
       "success": true,
       "fail_count": 1,
-      "success_count": 45,
+      "success_count": 46,
       "last_error": "Parameter validation error: 1 validation error for WebSearchParams\ntimeout\n  Extra inputs are not permitted [type=extra_forbidden, input_value=15, input_type=int]\n    For further information visit htt",
-      "last_used": 1772107433.3878603
+      "last_used": 1772197731.0123193
     },
     {
       "tool": "code_execute",
@@ -56,12 +56,12 @@
     },
     {
       "tool": "screen_interact",
-      "params_summary": "action=look; x=50; y=100",
+      "params_summary": "action=look; x=50; y=120",
       "success": true,
-      "fail_count": 3,
-      "success_count": 8,
-      "last_error": "Parameter validation error: 2 validation errors for ScreenInteractParams\naction\n  Input should be 'look', 'click', 'type', 'scroll', 'drag', 'double_click', 'right_click', 'hotkey', 'find_text' or 'wa",
-      "last_used": 1772105085.8195093
+      "fail_count": 4,
+      "success_count": 9,
+      "last_error": "Parameter validation error: 1 validation error for ScreenInteractParams\naction\n  Input should be 'look', 'click', 'type', 'scroll', 'drag', 'double_click', 'right_click', 'hotkey', 'find_text' or 'wai",
+      "last_used": 1772113843.8570344
     },
     {
       "tool": "clipboard",
@@ -141,12 +141,12 @@
   "web_search": [
     {
       "tool": "web_search",
-      "params_summary": "query=most recent Donald Trump news",
+      "params_summary": "query=incumbent president third term chances",
       "success": true,
       "fail_count": 0,
-      "success_count": 43,
+      "success_count": 44,
       "last_error": "",
-      "last_used": 1772102679.342586
+      "last_used": 1772276507.6603734
     },
     {
       "tool": "memory_search",
@@ -210,6 +210,24 @@
       "success_count": 4,
       "last_error": "Program '$url' not found.",
       "last_used": 1772094217.7165048
+    },
+    {
+      "tool": "browser_interact",
+      "params_summary": "action=goto; url=https://www.google.com/travel/flights",
+      "success": false,
+      "fail_count": 1,
+      "success_count": 0,
+      "last_error": "Navigation failed: cannot switch to a different thread (which happens to have exited)",
+      "last_used": 1772252315.4442382
+    },
+    {
+      "tool": "screen_interact",
+      "params_summary": "action=look",
+      "success": true,
+      "fail_count": 0,
+      "success_count": 1,
+      "last_error": "",
+      "last_used": 1772252320.702588
     }
   ],
   "open_url": [
@@ -242,12 +260,30 @@
     },
     {
       "tool": "browser_interact",
-      "params_summary": "action=fill; selector=#search-input",
-      "success": false,
-      "fail_count": 4,
-      "success_count": 0,
-      "last_error": "No value provided for fill action",
-      "last_used": 1772093901.5340645
+      "params_summary": "action=goto; url=https://www.google.com/travel/flights",
+      "success": true,
+      "fail_count": 8,
+      "success_count": 1,
+      "last_error": "Navigation failed: cannot switch to a different thread (which happens to have exited)",
+      "last_used": 1772252299.6696165
+    },
+    {
+      "tool": "web_search",
+      "params_summary": "query=round-trip flights from New York (JFK) t",
+      "success": true,
+      "fail_count": 0,
+      "success_count": 1,
+      "last_error": "",
+      "last_used": 1772252234.8690903
+    },
+    {
+      "tool": "screen_interact",
+      "params_summary": "action=look; x=50; y=120",
+      "success": true,
+      "fail_count": 0,
+      "success_count": 1,
+      "last_error": "",
+      "last_used": 1772252258.4169571
     }
   ],
   "play_media": [
@@ -294,18 +330,18 @@
       "params_summary": "expression=1547 * 382",
       "success": true,
       "fail_count": 0,
-      "success_count": 26,
+      "success_count": 53,
       "last_error": "",
-      "last_used": 1772107571.5987425
+      "last_used": 1772284013.6047626
     },
     {
       "tool": "code_execute",
-      "params_summary": "code=print(<expression>)",
+      "params_summary": "code=import math; result = math.factorial(10)",
       "success": true,
       "fail_count": 0,
-      "success_count": 5,
+      "success_count": 10,
       "last_error": "",
-      "last_used": 1771804201.530485
+      "last_used": 1772153640.2595072
     },
     {
       "tool": "shell",
@@ -315,6 +351,24 @@
       "success_count": 0,
       "last_error": "use calculator tool for math expressions",
       "last_used": 1771804201.530485
+    },
+    {
+      "tool": "external_ai",
+      "params_summary": "prompt=what is 2 + 2; provider=gemini",
+      "success": false,
+      "fail_count": 4,
+      "success_count": 0,
+      "last_error": "No API key for gemini. Set TITAN_GEMINI_API_KEY in .env or environment.",
+      "last_used": 1772127898.4578443
+    },
+    {
+      "tool": "calculate",
+      "params_summary": "expression=factorial(15)",
+      "success": false,
+      "fail_count": 1,
+      "success_count": 0,
+      "last_error": "Unknown tool: calculate",
+      "last_used": 1772127903.6480985
     }
   ],
   "file_read": [
@@ -672,12 +726,12 @@
     },
     {
       "tool": "web_search",
-      "params_summary": "query=open device manager windows",
+      "params_summary": "query=book flight to New York",
       "success": true,
       "fail_count": 5,
-      "success_count": 68,
+      "success_count": 90,
       "last_error": "Parameter validation error: 1 validation error for WebSearchParams\ntimeout\n  Extra inputs are not permitted [type=extra_forbidden, input_value=30, input_type=int]\n    For further information visit htt",
-      "last_used": 1772105164.812115
+      "last_used": 1772276255.4324603
     },
     {
       "tool": "system_map",
@@ -690,12 +744,12 @@
     },
     {
       "tool": "memory_search",
-      "params_summary": "collection=['windows']; query=open program lists",
+      "params_summary": "query=are you there",
       "success": true,
       "fail_count": 3,
-      "success_count": 59,
+      "success_count": 71,
       "last_error": "Memory search error: unhashable type: 'list'",
-      "last_used": 1772077985.6452413
+      "last_used": 1772180197.9585297
     },
     {
       "tool": "ANSWER",
@@ -708,12 +762,12 @@
     },
     {
       "tool": "web_fetch",
-      "params_summary": "url=https://copilot.microsoft.com/",
+      "params_summary": "url=https://www.calculatorsoup.com/calculato",
       "success": true,
-      "fail_count": 5,
+      "fail_count": 6,
       "success_count": 7,
-      "last_error": "Fetch failed: Client error '404 Not Found' for url 'https://www.timeanddate.com/current-time/time-zone.html'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/404",
-      "last_used": 1772102476.3492448
+      "last_error": "Fetch failed: Client error '404 Not Found' for url 'https://www.calculatorsoup.com/calculator/square-root.php?q=144'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Statu",
+      "last_used": 1772153921.7421942
     },
     {
       "tool": "audio_control",
@@ -744,21 +798,21 @@
     },
     {
       "tool": "screen_interact",
-      "params_summary": "action=look; x=50; y=100",
+      "params_summary": "action=look",
       "success": true,
-      "fail_count": 3,
-      "success_count": 37,
-      "last_error": "Parameter validation error: 2 validation errors for ScreenInteractParams\naction\n  Input should be 'look', 'click', 'type', 'scroll', 'drag', 'double_click', 'right_click', 'hotkey', 'find_text' or 'wa",
-      "last_used": 1772105168.495398
+      "fail_count": 5,
+      "success_count": 48,
+      "last_error": "Parameter validation error: 1 validation error for ScreenInteractParams\nselector\n  Extra inputs are not permitted [type=extra_forbidden, input_value='#main-content, .flight-search-results', input_type",
+      "last_used": 1772263197.745707
     },
     {
       "tool": "code_execute",
-      "params_summary": "code=def reverse_string(s):\n    return s[::-1",
+      "params_summary": "code=import math; result = round(math.sqrt(14",
       "success": true,
       "fail_count": 5,
-      "success_count": 2,
+      "success_count": 4,
       "last_error": "Code blocked: ['Blocked import: youtube_dl', 'Blocked call: youtube_dl.download()']",
-      "last_used": 1772058948.1213527
+      "last_used": 1772153927.23938
     },
     {
       "tool": "window_control",
@@ -771,12 +825,12 @@
     },
     {
       "tool": "calculator",
-      "params_summary": "expression=800 / (60 + 80) * 60",
+      "params_summary": "expression=sqrt(144)",
       "success": true,
       "fail_count": 0,
-      "success_count": 1,
+      "success_count": 2,
       "last_error": "",
-      "last_used": 1772056684.4919374
+      "last_used": 1772154061.3971567
     },
     {
       "tool": "screen_control",
@@ -789,12 +843,12 @@
     },
     {
       "tool": "clock",
-      "params_summary": "command=$date = Get-Date; Write-Output \"Current ",
+      "params_summary": "",
       "success": true,
       "fail_count": 0,
-      "success_count": 9,
+      "success_count": 10,
       "last_error": "",
-      "last_used": 1772079878.2221425
+      "last_used": 1772177308.061186
     },
     {
       "tool": "browser_interact",
@@ -813,6 +867,15 @@
       "success_count": 0,
       "last_error": "Unknown tool: open_url",
       "last_used": 1772105118.9528377
+    },
+    {
+      "tool": "clipboard",
+      "params_summary": "action=get",
+      "success": false,
+      "fail_count": 3,
+      "success_count": 0,
+      "last_error": "Parameter validation error: 1 validation error for ClipboardParams\naction\n  Input should be 'read' or 'write' [type=literal_error, input_value='get', input_type=str]\n    For further information visit ",
+      "last_used": 1772154135.1931345
     }
   ]
 }

@@ -20,6 +20,8 @@ _EMPTY_PROFILE: Dict[str, Any] = {
     "accounts": [],
     # Google account email used for Chrome persistent profile & Google OAuth
     "google_account": "",
+    # Google account password (for auto sign-in to Google services)
+    "google_password": "",
     # System PIN used for unlocking password managers, Windows Hello, etc.
     "system_pin": "",
     # Admin/system credentials (flexible dict — Windows login, sudo, etc.)
@@ -63,7 +65,7 @@ class UserProfileManager:
     def update_profile(self, data: Dict[str, Any]) -> Dict[str, Any]:
         """Merge *data* into the profile, persist, and return the updated copy."""
         for key in ("name", "email", "phone", "date_of_birth", "ssn",
-                     "google_account", "system_pin"):
+                     "google_account", "google_password", "system_pin"):
             if key in data:
                 self._profile[key] = data[key]
 
@@ -141,6 +143,8 @@ class UserProfileManager:
             parts.append(f"Address: {', '.join(addr_parts)}")
         if p.get("google_account"):
             parts.append(f"Google account: {p['google_account']}")
+        if p.get("google_password"):
+            parts.append("Google password: set")
         sites = [a.get("site", "?") for a in p.get("accounts", []) if a.get("site")]
         if sites:
             parts.append(f"Stored credentials for: {', '.join(sites)}")
