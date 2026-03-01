@@ -897,6 +897,7 @@ class DeepAnalysisPipeline:
             ),
             temperature=0.3,
             max_tokens=1500,
+            repeat_penalty=1.3,
         )
 
         if synthesis_ledger:
@@ -924,20 +925,28 @@ class DeepAnalysisPipeline:
             "3. NEVER fabricate data — only use information from the research above\n"
             "4. Use markdown headings (## Section Name)\n"
             "5. Include specific data points: numbers, percentages, dates, names\n"
-            "6. Write at least 1000 words of body content\n"
-            "7. Do NOT write the introduction or conclusion yet\n\n"
-            "Write the body sections now."
+            "6. Each section MUST be at least 3 substantial paragraphs (4-6 sentences each)\n"
+            "7. Provide analysis and explanation, not just listing facts — explain WHY data matters\n"
+            "8. Include cause-and-effect reasoning, comparisons, and real-world implications\n"
+            "9. Write at least 1500 words of body content across all sections\n"
+            "10. Do NOT write the introduction or conclusion yet\n\n"
+            "Write the body sections now. Make each section thorough and substantive."
         )
 
         body = self.model.generate(
             prompt=body_prompt,
             system=(
-                "You are an expert research writer. Write detailed, fact-rich body "
-                "sections using only the provided research data. Never fabricate information."
+                "You are an expert research writer producing publication-quality content. "
+                "Write detailed, analytical body sections with rich explanations, not just "
+                "surface-level summaries. Every section needs depth: explain significance, "
+                "draw connections between data points, and analyze implications. "
+                "Use only the provided research data. Never fabricate information."
             ),
             temperature=0.4,
-            max_tokens=4096,
+            max_tokens=6144,
+            repeat_penalty=1.3,
         )
+        body = self._truncate_repetition(body)
 
         if synthesis_ledger:
             try:
@@ -952,17 +961,19 @@ class DeepAnalysisPipeline:
         intro_conclusion_prompt = (
             f"Write the INTRODUCTION and CONCLUSION for this research document.\n\n"
             f"Topic: {task}\n\n"
-            f"DOCUMENT BODY (already written):\n{body[:6000]}\n\n"
+            f"DOCUMENT BODY (already written):\n{body[:8000]}\n\n"
             f"KEY RESEARCH FINDINGS:\n{all_findings[:4000]}\n\n"
             "INSTRUCTIONS:\n"
-            "1. Write a compelling introduction (2-3 paragraphs) that:\n"
-            "   - Opens with a hook or key statistic\n"
-            "   - Provides context for why this topic matters\n"
-            "   - Previews the document structure\n"
-            "2. Write a thorough conclusion (2-3 paragraphs) that:\n"
-            "   - Summarizes key findings with specific data points\n"
-            "   - Draws meaningful conclusions from the research\n"
-            "   - Provides forward-looking implications or recommendations\n\n"
+            "1. Write a compelling introduction (3-4 paragraphs) that:\n"
+            "   - Opens with a powerful hook: a striking statistic, provocative question, or real-world scenario\n"
+            "   - Provides thorough context for why this topic matters NOW\n"
+            "   - Defines scope and key terms the reader needs\n"
+            "   - Previews the document structure and what the reader will learn\n"
+            "2. Write a thorough conclusion (3-4 paragraphs) that:\n"
+            "   - Synthesizes (not just summarizes) key findings with specific data points\n"
+            "   - Draws meaningful, non-obvious conclusions from the research\n"
+            "   - Discusses broader implications and potential future developments\n"
+            "   - Ends with a strong closing statement or call to action\n\n"
             "Format as:\n"
             "## Introduction\n[text]\n\n## Conclusion\n[text]"
         )
@@ -970,12 +981,15 @@ class DeepAnalysisPipeline:
         intro_conclusion = self.model.generate(
             prompt=intro_conclusion_prompt,
             system=(
-                "You are an expert research writer. Write compelling introductions "
-                "and data-supported conclusions."
+                "You are an expert research writer. Write compelling, substantive "
+                "introductions and data-supported conclusions that demonstrate deep "
+                "understanding of the material."
             ),
             temperature=0.4,
-            max_tokens=2048,
+            max_tokens=3072,
+            repeat_penalty=1.3,
         )
+        intro_conclusion = self._truncate_repetition(intro_conclusion)
 
         if synthesis_ledger:
             try:
@@ -1025,21 +1039,25 @@ class DeepAnalysisPipeline:
             f"- Duplicate headings\n"
             f"- Incomplete sentences\n"
             f"- Missing transitions between sections\n\n"
-            f"DOCUMENT:\n{final_doc[:12000]}\n\n"
-            f"Return the polished document. Preserve ALL factual content — "
+            f"DOCUMENT:\n{final_doc[:14000]}\n\n"
+            f"Return the COMPLETE polished document. Preserve ALL factual content — "
             f"do not remove data or shorten sections. Only improve flow, "
-            f"fix formatting, and add transitions where needed."
+            f"fix formatting, and add transitions where needed. "
+            f"Do NOT add meta-commentary about your edits — just return the document."
         )
 
         polished = self.model.generate(
             prompt=polish_prompt,
             system=(
-                "You are a document editor. Polish the formatting and flow without "
-                "removing any factual content. Return the complete document."
+                "You are a document editor. Return the polished document and nothing else. "
+                "Do not add commentary, notes, or explanations about your changes. "
+                "Preserve ALL factual content. Only improve flow and fix formatting."
             ),
             temperature=0.3,
-            max_tokens=4096,
+            max_tokens=6144,
+            repeat_penalty=1.4,
         )
+        polished = self._truncate_repetition(polished)
 
         # Use polished if it's substantial, otherwise use assembled
         if polished and len(polished) > len(final_doc) * 0.5:
@@ -1087,6 +1105,65 @@ class DeepAnalysisPipeline:
             final_content += f"\n\n---\n**Document saved:** {doc_path}"
 
         yield {"type": "answer", "content": final_content}
+
+    # ------------------------------------------------------------------
+    # Repetition Detection
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _truncate_repetition(text: str, window: int = 80, threshold: int = 3) -> str:
+        """Detect and truncate repetitive loops in model output.
+
+        Scans the text for any line-level chunk of *window* characters that
+        repeats *threshold* or more times consecutively.  When found, the
+        text is truncated just before the first repeated occurrence.
+        """
+        if not text or len(text) < window * threshold:
+            return text
+
+        lines = text.split('\n')
+        seen_lines: dict[str, int] = {}
+        repeat_start = -1
+        consecutive = 0
+        prev_key = None
+
+        for i, line in enumerate(lines):
+            key = line.strip()
+            if not key:
+                continue
+            if key == prev_key:
+                consecutive += 1
+                if consecutive >= threshold and repeat_start == -1:
+                    repeat_start = i - threshold + 1
+            else:
+                consecutive = 1
+            prev_key = key
+
+        # Also check for multi-line block repetition
+        if repeat_start == -1:
+            block_size = 4  # check 4-line blocks
+            for i in range(len(lines) - block_size * threshold):
+                block = '\n'.join(lines[i:i + block_size]).strip()
+                if len(block) < 40:
+                    continue
+                count = 0
+                j = i
+                while j + block_size <= len(lines):
+                    candidate = '\n'.join(lines[j:j + block_size]).strip()
+                    if candidate == block:
+                        count += 1
+                        j += block_size
+                    else:
+                        break
+                if count >= threshold:
+                    repeat_start = i + block_size
+                    break
+
+        if repeat_start > 0:
+            truncated = '\n'.join(lines[:repeat_start]).rstrip()
+            return truncated
+
+        return text
 
     # ------------------------------------------------------------------
     # Research Data Gathering

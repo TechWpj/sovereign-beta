@@ -393,7 +393,8 @@ class ModelNexus:
     def generate(self, prompt: str, temperature: float = 0.7,
                  max_tokens: int = 2048, system: Optional[str] = None,
                  top_p: float = 0.9, stop_sequences: Optional[List[str]] = None,
-                 grammar: Optional[Any] = None) -> str:
+                 grammar: Optional[Any] = None,
+                 repeat_penalty: Optional[float] = None) -> str:
         """Generate text. Returns generated string."""
         # Check cache first
         if self._cache and self._cache.should_cache(system):
@@ -401,7 +402,7 @@ class ModelNexus:
             if cached is not None:
                 return cached.get("text", "")
 
-        result = self._generate_internal(prompt, system, max_tokens, temperature, top_p, stop_sequences, grammar=grammar)
+        result = self._generate_internal(prompt, system, max_tokens, temperature, top_p, stop_sequences, grammar=grammar, repeat_penalty=repeat_penalty)
 
         # Store in cache
         if self._cache and self._cache.should_cache(system):
@@ -417,7 +418,8 @@ class ModelNexus:
                            temperature: float = 0.7,
                            top_p: float = 0.9,
                            stop_sequences: Optional[List[str]] = None,
-                           grammar: Optional[Any] = None) -> Dict[str, Any]:
+                           grammar: Optional[Any] = None,
+                           repeat_penalty: Optional[float] = None) -> Dict[str, Any]:
         """Internal generation returning full result dict."""
         start_time = time.time()
         self.inference_count += 1
@@ -435,6 +437,8 @@ class ModelNexus:
             )
             if grammar is not None:
                 backend_kwargs["grammar"] = grammar
+            if repeat_penalty is not None:
+                backend_kwargs["repeat_penalty"] = repeat_penalty
             raw = self._backend.generate(formatted, **backend_kwargs)
 
             text = raw["text"]
