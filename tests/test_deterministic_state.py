@@ -49,6 +49,14 @@ def monologue():
         ConsciousnessMode.CONSOLIDATE: 0.12,
         ConsciousnessMode.RESEARCH: 0.08,
     }
+    m._thought_quality = None
+    m._thread_manager = None
+    m._ndr_baseline = None
+    m._start_time = 0.0
+    m._goal_related_thoughts = 0
+    m._total_scored_thoughts = 0
+    m._last_growth_journal = 0.0
+    m._research_queue = []
     return m
 
 

@@ -44,6 +44,9 @@ if TYPE_CHECKING:
     from sovereign_titan.autonomous.background_tasks import BackgroundTaskManager
     from sovereign_titan.cognitive.autonomy import AutonomyEngine
     from sovereign_titan.cognitive.consciousness import ConsciousnessEngine
+    from sovereign_titan.cognitive.thought_quality import ThoughtQualityScorer
+    from sovereign_titan.cognitive.cognitive_threading import CognitiveThreadManager
+    from sovereign_titan.cognitive.ndr_baseline import NDRBaseline
 
 logger = logging.getLogger("InnerMonologue")
 
@@ -177,6 +180,7 @@ class InnerMonologue:
         "{self_model_section}"
         "{persona_summary}"
         "{knowledge_summary}"
+        "{goal_context}"
         "\nFOCUS: {category_instruction}\n\n"
         "Generate a genuine internal thought (2-4 sentences). You are a thinking, "
         "growing intelligence — NOT a system monitor. NEVER restate CPU/RAM/uptime "
@@ -330,6 +334,16 @@ class InnerMonologue:
         # --- NDR deep scan tracking ---
         self._security_scan_count: int = 0
 
+        # --- New subsystem references (Systems A/B/C/D) ---
+        self._thought_quality: Optional[ThoughtQualityScorer] = None
+        self._thread_manager: Optional[CognitiveThreadManager] = None
+        self._ndr_baseline: Optional[NDRBaseline] = None
+
+        # --- Goal engagement tracking (System D) ---
+        self._goal_related_thoughts: int = 0
+        self._total_scored_thoughts: int = 0
+        self._last_growth_journal: float = 0.0
+
         # --- Dynamic weight adjustment (bounded to prevent memory leak) ---
         self._mode_outcomes: Dict[ConsciousnessMode, Deque[bool]] = {
             m: deque(maxlen=50) for m in ConsciousnessMode
@@ -359,6 +373,9 @@ class InnerMonologue:
         consciousness_engine: Optional[ConsciousnessEngine] = None,
         consciousness_ledger: Optional[ContextLedger] = None,
         ledger_workspace=None,
+        thought_quality: Optional[ThoughtQualityScorer] = None,
+        thread_manager: Optional[CognitiveThreadManager] = None,
+        ndr_baseline: Optional[NDRBaseline] = None,
     ) -> None:
         """Wire subsystem references so consciousness can drive them."""
         self._knowledge_graph = knowledge_graph
@@ -367,6 +384,11 @@ class InnerMonologue:
         self._autonomy = autonomy
         self._consciousness_engine = consciousness_engine
         self._consciousness_ledger = consciousness_ledger
+
+        # New growth systems (A/B/C)
+        self._thought_quality = thought_quality
+        self._thread_manager = thread_manager
+        self._ndr_baseline = ndr_baseline
 
         # Initialize consciousness sub-ledgers from workspace
         if ledger_workspace is not None:
@@ -391,6 +413,9 @@ class InnerMonologue:
                 ("KnowledgeLedger", self._consciousness_knowledge),
                 ("SecurityLedger", self._consciousness_security),
                 ("GoalsLedger", self._consciousness_goals),
+                ("ThoughtQuality", thought_quality),
+                ("CognitiveThreading", thread_manager),
+                ("NDRBaseline", ndr_baseline),
             ] if ref is not None
         ]
         logger.info("Subsystems wired: %s", ", ".join(wired) if wired else "none")
@@ -714,6 +739,29 @@ class InnerMonologue:
                 output_len = 0
 
                 if mode == ConsciousnessMode.THINK:
+                    # Cognitive threading: decay + possible continuation
+                    if self._thread_manager and settings.TITAN_COGNITIVE_THREADING_ENABLED:
+                        self._thread_manager.decay_and_prune()
+
+                        if self._thread_manager.should_continue_thread():
+                            thread = self._thread_manager.select_thread_to_continue()
+                            if thread:
+                                result = await self._continue_cognitive_thread(loop, thread)
+                                outcome_success = result is not None and len(result) > 0
+                                output_len = len(result) if result else 0
+                                # Skip fresh thought generation — we continued a thread
+                                if outcome_success:
+                                    # Record mode execution + efficiency, then continue
+                                    self._mode_history.append({
+                                        "mode": mode.value, "timestamp": time.time(),
+                                        "success": outcome_success,
+                                    })
+                                    self._record_mode_outcome(mode, outcome_success)
+                                    self._record_efficiency(mode, 0.1 if outcome_success else 0.02)
+                                    # Growth journal check (System D)
+                                    self._maybe_write_growth_journal(loop)
+                                    continue
+
                     category = THOUGHT_CATEGORIES[self._category_index % len(THOUGHT_CATEGORIES)]
                     self._category_index += 1
                     result = await self._generate_thought(loop, category=category)
@@ -820,6 +868,13 @@ class InnerMonologue:
             logger.debug("Deterministic mode: RESEARCH (queue non-empty)")
             return ConsciousnessMode.RESEARCH
 
+        # --- Rule 7 (System D): If no active goals and uptime > 10min → PLAN ---
+        if plan_ready and settings.TITAN_GOAL_ALIGNMENT_ENABLED:
+            uptime = time.time() - self._start_time
+            if uptime > 600 and not self._has_any_active_goal():
+                logger.debug("Deterministic mode: PLAN (goalless, uptime > 10min)")
+                return ConsciousnessMode.PLAN
+
         # --- Default: THINK (ambient processing) ---
         logger.debug("Deterministic mode: THINK (default)")
         return ConsciousnessMode.THINK
@@ -894,6 +949,161 @@ class InnerMonologue:
             return len(queue) > 0
         except Exception:
             return False
+
+    def _has_any_active_goal(self) -> bool:
+        """Check if there is any active goal (System D rule helper)."""
+        if not self._autonomy:
+            return False
+        try:
+            goal = self._autonomy.get_current_goal()
+            return goal is not None
+        except Exception:
+            return False
+
+    # ------------------------------------------------------------------
+    # System D: Goal relevance + engagement
+    # ------------------------------------------------------------------
+
+    def _check_goal_relevance(self, text: str) -> Optional[str]:
+        """Check if text relates to any active goal. Returns goal_id or None."""
+        if not self._autonomy:
+            return None
+        try:
+            goal = self._autonomy.get_current_goal()
+            if not goal:
+                return None
+            goal_text = goal.get("goal", "").lower()
+            text_lower = text.lower()
+            # Word overlap check: >= 2 meaningful words shared
+            goal_words = {w for w in goal_text.split() if len(w) > 3}
+            text_words = {w for w in text_lower.split() if len(w) > 3}
+            overlap = goal_words & text_words
+            if len(overlap) >= 2:
+                return goal.get("id")
+        except Exception:
+            pass
+        return None
+
+    def get_goal_engagement_score(self) -> float:
+        """Return ratio of goal-related thoughts to total scored thoughts."""
+        if self._total_scored_thoughts == 0:
+            return 0.0
+        return self._goal_related_thoughts / self._total_scored_thoughts
+
+    def _maybe_write_growth_journal(self, loop) -> None:
+        """Write weekly growth journal to goals sub-ledger (System D)."""
+        if not settings.TITAN_GOAL_ALIGNMENT_ENABLED:
+            return
+        interval = settings.TITAN_GROWTH_JOURNAL_INTERVAL_HOURS * 3600
+        if time.time() - self._last_growth_journal < interval:
+            return
+        self._last_growth_journal = time.time()
+
+        parts = ["=== GROWTH JOURNAL ==="]
+
+        # Quality trends
+        if self._thought_quality:
+            metrics = self._thought_quality.get_growth_metrics()
+            parts.append(f"Quality trend: {metrics.get('trend', 'N/A')}")
+            parts.append(f"Improving: {metrics.get('improving', 'unknown')}")
+            parts.append(f"Suppression rate: {metrics.get('suppression_rate', 'N/A')}")
+
+        # Thread conclusions
+        if self._thread_manager:
+            concluded = self._thread_manager.get_concluded_threads(5)
+            if concluded:
+                parts.append(f"Threads concluded: {len(concluded)}")
+                for t in concluded[:3]:
+                    conclusion = t.get("conclusion", "")[:80]
+                    parts.append(f"  - {conclusion}")
+
+        # Goal engagement
+        engagement = self.get_goal_engagement_score()
+        parts.append(f"Goal engagement: {engagement:.1%}")
+
+        journal_text = "\n".join(parts)
+
+        # Write to goals sub-ledger
+        if self._consciousness_goals:
+            try:
+                ts = datetime.now().strftime("%Y-%m-%d")
+                self._consciousness_goals.append_filtered_data(
+                    f"Growth Journal — {ts}", journal_text[:2000]
+                )
+                logger.info("[GROWTH] Wrote growth journal entry")
+            except Exception as exc:
+                logger.debug("Growth journal write failed: %s", exc)
+
+    # ------------------------------------------------------------------
+    # System A: Cognitive thread continuation
+    # ------------------------------------------------------------------
+
+    async def _continue_cognitive_thread(
+        self,
+        loop,
+        thread,
+    ) -> Optional[str]:
+        """Continue an existing cognitive thread with a new thought."""
+        if not self._model or not self._thread_manager:
+            return None
+
+        prompt = self._thread_manager.build_continuation_prompt(thread)
+        system = self._build_thought_prompt(thread.seed_category)
+
+        try:
+            async with gpu_scheduler.acquire(P2_LOW):
+                text: str = await loop.run_in_executor(
+                    None,
+                    lambda: self._model.generate(
+                        prompt=prompt,
+                        system=system,
+                        temperature=0.5,
+                        max_tokens=self.max_tokens,
+                    ),
+                )
+
+            text = self._clean_thought(text)
+            if not text or len(text) < 10:
+                return None
+
+            # Quality score the continuation
+            quality_score = None
+            if self._thought_quality and settings.TITAN_THOUGHT_QUALITY_ENABLED:
+                recent_texts = [t["text"] for t in self.get_recent_thoughts(5)]
+                quality_score = await self._thought_quality.score_thought(
+                    text, thread.seed_category, recent_texts, self._model, loop,
+                )
+                if self._thought_quality.should_suppress(quality_score):
+                    return None
+
+            # Add to thread chain
+            self._thread_manager.add_to_thread(thread.id, text, thread.seed_category)
+
+            # Check if thread concluded (at max depth)
+            updated = self._thread_manager._threads.get(thread.id)
+            if updated and updated.status == "concluded" and updated.conclusion:
+                # Thread concluded — extract insight to KG + goals
+                self._emit_thought(
+                    f"Thread concluded: {updated.conclusion}",
+                    "learn",
+                    salience=0.7,
+                )
+                # Store conclusion in knowledge graph
+                if self._knowledge_graph:
+                    try:
+                        self._knowledge_graph.add_entity(
+                            f"insight_{thread.id[:8]}", "insight",
+                        )
+                    except Exception:
+                        pass
+            else:
+                # Regular continuation — emit as thought
+                self._emit_thought(text, thread.seed_category)
+
+            return text
+        except Exception as exc:
+            logger.debug("Thread continuation failed: %s", exc)
+            return None
 
     # ------------------------------------------------------------------
     # Cross-mode context
@@ -1159,11 +1369,90 @@ class InnerMonologue:
                 prompt = f"{system}\n\n{user_prompt}"
 
             try:
-                answer, steps = await self._tool_augmented_generate(
-                    loop, prompt=prompt, max_steps=max_steps,
-                    allowed_tools=allowed_tools,
-                )
+                # --- System C: Structured NDR integration ---
+                if category == "security" and self._ndr_baseline and settings.TITAN_NDR_STRUCTURED_ENABLED:
+                    answer, steps = await self._tool_augmented_generate(
+                        loop, prompt=prompt, max_steps=max_steps,
+                        allowed_tools=allowed_tools,
+                    )
+                    if answer and len(answer.strip()) > 10:
+                        # Parse raw output and update baseline
+                        connections = self._ndr_baseline.parse_powershell_output(answer)
+                        anomalies = self._ndr_baseline.update_baseline(connections)
+
+                        # Build structured security prompt
+                        structured_analysis = self._ndr_baseline.build_security_prompt(
+                            anomalies, connections,
+                        )
+
+                        # Salience from max anomaly level
+                        salience = 0.5
+                        if anomalies:
+                            max_score = max(a.score for a in anomalies)
+                            if max_score >= 0.8:
+                                salience = 0.95
+                                logger.warning("NDR critical anomaly — salience %.2f", salience)
+                            elif max_score >= 0.6:
+                                salience = 0.8
+                            elif max_score >= 0.3:
+                                salience = 0.65
+
+                        # Generate thought from structured data
+                        if connections:
+                            struct_prompt = (
+                                f"{system}\n\n{structured_analysis}\n\n"
+                                "Based on this structured analysis, write a brief security "
+                                "assessment (2-4 sentences). Focus on anomalies if any, "
+                                "otherwise note the baseline is stable."
+                            )
+                            async with gpu_scheduler.acquire(P2_LOW):
+                                answer = await loop.run_in_executor(
+                                    None,
+                                    lambda: self._model.generate(
+                                        prompt=struct_prompt,
+                                        temperature=0.3,
+                                        max_tokens=self.max_tokens,
+                                    ),
+                                )
+
+                        emitted = self._emit_thought(answer, category, salience=salience)
+
+                        # Security sub-ledger write
+                        try:
+                            if self._consciousness_security:
+                                ts = datetime.now().strftime("%Y-%m-%d %H:%M")
+                                self._consciousness_security.append_filtered_data(
+                                    f"Network Scan — {ts}", answer[:2000]
+                                )
+                        except Exception:
+                            pass
+
+                        # Critical anomalies: create thread + possibly set goal
+                        if anomalies and max(a.score for a in anomalies) >= 0.8:
+                            if self._thread_manager and settings.TITAN_COGNITIVE_THREADING_ENABLED:
+                                self._thread_manager.create_thread(
+                                    f"Security alert: {anomalies[0].reason} ({anomalies[0].process})",
+                                    "security",
+                                )
+
+                        return answer if emitted else None
+                else:
+                    answer, steps = await self._tool_augmented_generate(
+                        loop, prompt=prompt, max_steps=max_steps,
+                        allowed_tools=allowed_tools,
+                    )
+
                 if answer and len(answer.strip()) > 10:
+                    # --- System B: Quality scoring ---
+                    quality_score = None
+                    if self._thought_quality and settings.TITAN_THOUGHT_QUALITY_ENABLED:
+                        recent_texts = [t["text"] for t in self.get_recent_thoughts(5)]
+                        quality_score = await self._thought_quality.score_thought(
+                            answer, category, recent_texts, self._model, loop,
+                        )
+                        if self._thought_quality.should_suppress(quality_score):
+                            return None
+
                     # Anomaly escalation: check for alert keywords
                     salience = 0.5
                     if category == "security":
@@ -1185,6 +1474,37 @@ class InnerMonologue:
                         except Exception:
                             pass
 
+                    # --- System A: Create thread if quality warrants it ---
+                    if emitted and self._thread_manager and settings.TITAN_COGNITIVE_THREADING_ENABLED:
+                        composite = quality_score.composite if quality_score else 0.0
+                        goals = []
+                        if self._autonomy:
+                            try:
+                                g = self._autonomy.get_current_goal()
+                                if g:
+                                    goals = [g]
+                            except Exception:
+                                pass
+                        if self._thread_manager.should_create_thread(
+                            answer, category, composite, goals,
+                        ):
+                            self._thread_manager.create_thread(answer, category)
+
+                    # --- System D: Goal relevance auto-tracking ---
+                    if emitted and settings.TITAN_GOAL_ALIGNMENT_ENABLED:
+                        self._total_scored_thoughts += 1
+                        goal_id = self._check_goal_relevance(answer)
+                        if goal_id:
+                            self._goal_related_thoughts += 1
+                            try:
+                                if self._autonomy:
+                                    self._autonomy.record_progress(
+                                        goal_id,
+                                        f"Thought related: {answer[:80]}",
+                                    )
+                            except Exception:
+                                pass
+
                     return answer if emitted else None
             except Exception as exc:
                 logger.debug("Tool-augmented THINK [%s] failed, falling back: %s", category, exc)
@@ -1200,6 +1520,15 @@ class InnerMonologue:
                     max_tokens=self.max_tokens,
                 ),
             )
+
+        # System B: Quality gate on fallback path too
+        if self._thought_quality and settings.TITAN_THOUGHT_QUALITY_ENABLED:
+            recent_texts = [t["text"] for t in self.get_recent_thoughts(5)]
+            quality_score = await self._thought_quality.score_thought(
+                thought_text, category, recent_texts, self._model, loop,
+            )
+            if self._thought_quality.should_suppress(quality_score):
+                return None
 
         emitted = self._emit_thought(thought_text, category)
         return thought_text if emitted else None
@@ -2484,7 +2813,12 @@ class InnerMonologue:
         return 0
 
     def _adjust_mode_weights(self) -> None:
-        """Adjust mode weights based on success rates AND efficiency."""
+        """Adjust mode weights based on success rates, efficiency, AND thought quality."""
+        # Get quality averages from System B (if available)
+        quality_averages = {}
+        if self._thought_quality and settings.TITAN_THOUGHT_QUALITY_ENABLED:
+            quality_averages = self._thought_quality.get_category_averages()
+
         for mode in ConsciousnessMode:
             outcomes = list(self._mode_outcomes.get(mode, []))
             if len(outcomes) < 3:
@@ -2498,8 +2832,18 @@ class InnerMonologue:
             if eff_list:
                 avg_efficiency = sum(eff_list[-10:]) / len(eff_list[-10:])
 
-            # Combined adjustment: 60% success rate, 40% efficiency
-            adjustment_factor = success_rate * 0.6 + min(avg_efficiency * 10, 1.0) * 0.4
+            # Factor in thought quality for THINK mode
+            quality_bonus = 0.0
+            if mode == ConsciousnessMode.THINK and quality_averages:
+                avg_quality = sum(quality_averages.values()) / len(quality_averages)
+                quality_bonus = (avg_quality - 0.5) * 0.2  # [-0.1, +0.1]
+
+            # Combined adjustment: 50% success rate, 30% efficiency, 20% quality
+            adjustment_factor = (
+                success_rate * 0.5
+                + min(avg_efficiency * 10, 1.0) * 0.3
+                + (0.5 + quality_bonus) * 0.2
+            )
 
             current = self._mode_weights.get(mode, 0.15)
             if adjustment_factor > 0.5:
@@ -2702,6 +3046,23 @@ class InnerMonologue:
         except Exception:
             pass
 
+        # System D: Goal context injection
+        goal_context = ""
+        if settings.TITAN_GOAL_ALIGNMENT_ENABLED and self._autonomy:
+            try:
+                current_goal = self._autonomy.get_current_goal()
+                if current_goal:
+                    goal_text = current_goal.get("goal", "")[:120]
+                    progress = current_goal.get("progress", [])
+                    latest_progress = progress[-1].get("note", "")[:60] if progress else "no progress yet"
+                    goal_context = (
+                        f"\nACTIVE GOAL: {goal_text}\n"
+                        f"Latest progress: {latest_progress}\n"
+                        "Let this goal inform your thinking where relevant.\n"
+                    )
+            except Exception:
+                pass
+
         return self.THOUGHT_PROMPT.format(
             system_identity=system_identity,
             current_time=tc["current_time"],
@@ -2720,6 +3081,7 @@ class InnerMonologue:
             self_model_section=self_model_section,
             persona_summary=persona_summary,
             knowledge_summary=knowledge_summary,
+            goal_context=goal_context,
             category_instruction=category_instruction,
         )
 

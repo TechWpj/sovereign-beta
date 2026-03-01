@@ -1697,6 +1697,50 @@ class TitanAPIServer:
                 ledgers[name] = ledger.get_all_content() if ledger else ""
             return {"ledgers": ledgers}
 
+        @app.get("/v1/consciousness/quality")
+        async def consciousness_quality():
+            """Get thought quality scoring history and growth metrics."""
+            tq = getattr(self.titan, '_thought_quality', None)
+            if not tq:
+                return {"enabled": False, "history": [], "growth_metrics": {}}
+            return {
+                "enabled": True,
+                "history": tq.get_history(20),
+                "growth_metrics": tq.get_growth_metrics(),
+                "category_averages": tq.get_category_averages(),
+            }
+
+        @app.get("/v1/consciousness/threads")
+        async def consciousness_threads():
+            """Get cognitive threads (active and concluded)."""
+            tm = getattr(self.titan, '_thread_manager', None)
+            if not tm:
+                return {"enabled": False, "active": [], "concluded": [], "stats": {}}
+            data = tm.get_all_threads()
+            data["enabled"] = True
+            return data
+
+        @app.get("/v1/consciousness/security/baseline")
+        async def consciousness_security_baseline():
+            """Get NDR baseline process reputation table."""
+            ndr = getattr(self.titan, '_ndr_baseline', None)
+            if not ndr:
+                return {"enabled": False, "stats": {}}
+            data = ndr.get_stats()
+            data["enabled"] = True
+            return data
+
+        @app.get("/v1/consciousness/engagement")
+        async def consciousness_engagement():
+            """Get goal engagement and growth data."""
+            if not self.inner_monologue:
+                return {"engagement": 0.0, "goal_related": 0, "total_scored": 0}
+            return {
+                "engagement": self.inner_monologue.get_goal_engagement_score(),
+                "goal_related": self.inner_monologue._goal_related_thoughts,
+                "total_scored": self.inner_monologue._total_scored_thoughts,
+            }
+
         @app.get("/v1/knowledge/stats")
         async def knowledge_stats():
             """Get knowledge graph statistics."""

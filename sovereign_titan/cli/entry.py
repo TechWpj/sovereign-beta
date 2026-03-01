@@ -670,6 +670,46 @@ def create_enhanced_titan(config: Optional[Dict] = None):
             if ws:
                 titan.research_dag._workspace = ws
 
+    # ---------------------------------------------------------------
+    # Consciousness Growth Engine (Systems A/B/C)
+    # ---------------------------------------------------------------
+    titan._thought_quality = None
+    titan._thread_manager = None
+    titan._ndr_baseline = None
+
+    if settings.TITAN_THOUGHT_QUALITY_ENABLED:
+        try:
+            from sovereign_titan.cognitive.thought_quality import ThoughtQualityScorer
+            titan._thought_quality = ThoughtQualityScorer(
+                threshold=settings.TITAN_THOUGHT_QUALITY_THRESHOLD,
+                persist_path=settings.TITAN_THOUGHT_QUALITY_PERSIST_PATH,
+            )
+        except Exception as exc:
+            import logging
+            logging.getLogger("entry").debug("ThoughtQualityScorer init failed: %s", exc)
+
+    if settings.TITAN_COGNITIVE_THREADING_ENABLED:
+        try:
+            from sovereign_titan.cognitive.cognitive_threading import CognitiveThreadManager
+            titan._thread_manager = CognitiveThreadManager(
+                max_active=settings.TITAN_COGNITIVE_THREAD_MAX_ACTIVE,
+                max_depth=settings.TITAN_COGNITIVE_THREAD_MAX_DEPTH,
+                persist_path=settings.TITAN_COGNITIVE_THREADS_PERSIST_PATH,
+            )
+        except Exception as exc:
+            import logging
+            logging.getLogger("entry").debug("CognitiveThreadManager init failed: %s", exc)
+
+    if settings.TITAN_NDR_STRUCTURED_ENABLED:
+        try:
+            from sovereign_titan.cognitive.ndr_baseline import NDRBaseline
+            titan._ndr_baseline = NDRBaseline(
+                persist_path=settings.TITAN_NDR_BASELINE_PERSIST_PATH,
+            )
+        except Exception as exc:
+            import logging
+            logging.getLogger("entry").debug("NDRBaseline init failed: %s", exc)
+
     # Wire subsystems into consciousness
     if titan.inner_monologue:
         titan.inner_monologue.wire_subsystems(
@@ -680,6 +720,9 @@ def create_enhanced_titan(config: Optional[Dict] = None):
             consciousness_engine=getattr(titan, 'consciousness_engine', None),
             consciousness_ledger=getattr(titan, '_consciousness_ledger', None),
             ledger_workspace=getattr(titan, 'workspace', None),
+            thought_quality=titan._thought_quality,
+            thread_manager=titan._thread_manager,
+            ndr_baseline=titan._ndr_baseline,
         )
 
     return titan

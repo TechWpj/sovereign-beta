@@ -226,6 +226,51 @@ TITAN_CONSCIOUSNESS_RESEARCH_COOLDOWN: int = int(os.environ.get("TITAN_CONSCIOUS
 """Minimum seconds between RESEARCH consciousness cycles (default 10 min)."""
 
 # ---------------------------------------------------------------------------
+# Thought Quality Scoring (System B)
+# ---------------------------------------------------------------------------
+TITAN_THOUGHT_QUALITY_ENABLED: bool = _bool(os.environ.get("TITAN_THOUGHT_QUALITY_ENABLED", "true"))
+"""Enable thought quality scoring and suppression gate."""
+
+TITAN_THOUGHT_QUALITY_THRESHOLD: float = float(os.environ.get("TITAN_THOUGHT_QUALITY_THRESHOLD", "0.3"))
+"""Minimum composite quality score to emit a thought (0.0-1.0)."""
+
+TITAN_THOUGHT_QUALITY_PERSIST_PATH: str = os.environ.get("TITAN_THOUGHT_QUALITY_PERSIST_PATH", "./titan_thought_quality.json")
+"""File path for thought quality history persistence."""
+
+# ---------------------------------------------------------------------------
+# Cognitive Threading (System A)
+# ---------------------------------------------------------------------------
+TITAN_COGNITIVE_THREADING_ENABLED: bool = _bool(os.environ.get("TITAN_COGNITIVE_THREADING_ENABLED", "true"))
+"""Enable cognitive threads that build on thoughts across cycles."""
+
+TITAN_COGNITIVE_THREADS_PERSIST_PATH: str = os.environ.get("TITAN_COGNITIVE_THREADS_PERSIST_PATH", "./titan_threads.json")
+"""File path for cognitive thread persistence."""
+
+TITAN_COGNITIVE_THREAD_MAX_ACTIVE: int = int(os.environ.get("TITAN_COGNITIVE_THREAD_MAX_ACTIVE", "4"))
+"""Maximum number of active cognitive threads."""
+
+TITAN_COGNITIVE_THREAD_MAX_DEPTH: int = int(os.environ.get("TITAN_COGNITIVE_THREAD_MAX_DEPTH", "5"))
+"""Maximum chain depth per cognitive thread before auto-conclusion."""
+
+# ---------------------------------------------------------------------------
+# Goal-Aligned Consciousness (System D)
+# ---------------------------------------------------------------------------
+TITAN_GOAL_ALIGNMENT_ENABLED: bool = _bool(os.environ.get("TITAN_GOAL_ALIGNMENT_ENABLED", "true"))
+"""Enable goal context injection and automatic progress tracking."""
+
+TITAN_GROWTH_JOURNAL_INTERVAL_HOURS: int = int(os.environ.get("TITAN_GROWTH_JOURNAL_INTERVAL_HOURS", "168"))
+"""Hours between growth journal entries (default 168 = 1 week)."""
+
+# ---------------------------------------------------------------------------
+# Structured NDR Baseline (System C)
+# ---------------------------------------------------------------------------
+TITAN_NDR_STRUCTURED_ENABLED: bool = _bool(os.environ.get("TITAN_NDR_STRUCTURED_ENABLED", "true"))
+"""Enable structured NDR with behavioral learning."""
+
+TITAN_NDR_BASELINE_PERSIST_PATH: str = os.environ.get("TITAN_NDR_BASELINE_PERSIST_PATH", "./workspace/security/ndr_baseline.json")
+"""File path for NDR baseline persistence."""
+
+# ---------------------------------------------------------------------------
 # Ledger Workspace (Disk-Backed Context)
 # ---------------------------------------------------------------------------
 TITAN_WORKSPACE_ROOT: str = os.environ.get("TITAN_WORKSPACE_ROOT", "./workspace")
