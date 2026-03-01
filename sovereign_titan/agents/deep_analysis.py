@@ -186,28 +186,24 @@ class DeepAnalysisPipeline:
 
     def _plan_phases(self, task: str) -> List[Dict[str, str]]:
         """Use the LLM to break the task into research phases."""
-        tools_desc = self.tools.get_tools_description()
+        tool_names = ", ".join(self.tools.list_tools()[:10])
 
         plan_prompt = (
-            f"You are a research planner. Given the following task, break it into "
-            f"3-6 focused research phases. Each phase should investigate a specific "
-            f"aspect of the task.\n\n"
+            f"Break this research task into 3-5 phases.\n\n"
             f"Task: {task}\n\n"
-            f"{tools_desc}\n\n"
-            f"Return ONLY a JSON array of objects, each with:\n"
-            f'- "phase_name": short name for the phase\n'
-            f'- "description": what to investigate in this phase\n'
-            f'- "tools_to_use": which tools would be most useful\n\n'
-            f"Example:\n"
-            f'[{{"phase_name": "Initial Research", "description": "Search for...", "tools_to_use": "web_search, web_fetch"}}]\n\n'
-            f"Return ONLY the JSON array, no other text."
+            f"Tools available: {tool_names}\n\n"
+            f'Return a JSON array. Example:\n'
+            f'[{{"phase_name": "Background Research", "description": "Search for background information on the topic", "tools_to_use": "web_search, web_fetch"}},\n'
+            f' {{"phase_name": "Data Collection", "description": "Gather specific statistics and data points", "tools_to_use": "web_search, web_fetch"}},\n'
+            f' {{"phase_name": "Analysis", "description": "Analyze and verify the collected data", "tools_to_use": "calculator, code_execute"}}]\n\n'
+            f"Return ONLY the JSON array."
         )
 
         response = self.model.generate(
             prompt=plan_prompt,
-            system="You are a research planning assistant. Return only valid JSON.",
+            system="You are a research planner. Return only a valid JSON array.",
             temperature=0.3,
-            max_tokens=1024,
+            max_tokens=512,
         )
 
         return self._parse_plan(response, task)
@@ -234,49 +230,72 @@ class DeepAnalysisPipeline:
         start = cleaned.find("[")
         end = cleaned.rfind("]")
 
+        phases = None
         if start >= 0 and end > start:
             json_str = cleaned[start : end + 1]
-            try:
-                phases = json.loads(json_str)
-            except json.JSONDecodeError:
-                # Second attempt: fix single quotes and unquoted keys
+            for attempt_str in (json_str,):
+                try:
+                    phases = json.loads(attempt_str)
+                    break
+                except json.JSONDecodeError:
+                    pass
+
+            if phases is None:
+                # Fix single quotes, unquoted keys, and newlines inside strings
                 fixed = json_str.replace("'", '"')
                 fixed = re.sub(r'(?<=[{\[,])\s*(\w+)\s*:', r' "\1":', fixed)
+                # Collapse stray newlines inside string values
+                fixed = re.sub(r'(?<=": ")([^"]*)\n([^"]*")', r'\1 \2', fixed)
                 try:
                     phases = json.loads(fixed)
                 except json.JSONDecodeError:
-                    phases = None
+                    pass
 
-            if isinstance(phases, list) and len(phases) > 0:
-                # Validate each phase has required fields
-                valid = []
-                for p in phases:
-                    if isinstance(p, dict) and "phase_name" in p and "description" in p:
-                        valid.append({
-                            "phase_name": str(p["phase_name"]),
-                            "description": str(p["description"]),
-                            "tools_to_use": str(p.get("tools_to_use", "")),
-                        })
-                if valid:
-                    return valid
+        # Third attempt: extract individual JSON objects if array parse failed
+        if not isinstance(phases, list) or len(phases) == 0:
+            obj_pattern = re.compile(
+                r'\{\s*"phase_name"\s*:\s*"([^"]+)"\s*,\s*'
+                r'"description"\s*:\s*"([^"]+)"'
+                r'(?:\s*,\s*"tools_to_use"\s*:\s*"([^"]*)")?\s*\}',
+            )
+            matches = obj_pattern.findall(cleaned)
+            if matches:
+                phases = [
+                    {"phase_name": m[0], "description": m[1],
+                     "tools_to_use": m[2] if m[2] else "web_search, web_fetch"}
+                    for m in matches
+                ]
 
-        # Fallback: create a simple 3-phase plan
+        if isinstance(phases, list) and len(phases) > 0:
+            # Validate each phase has required fields
+            valid = []
+            for p in phases:
+                if isinstance(p, dict) and "phase_name" in p and "description" in p:
+                    valid.append({
+                        "phase_name": str(p["phase_name"]),
+                        "description": str(p["description"]),
+                        "tools_to_use": str(p.get("tools_to_use", "")),
+                    })
+            if valid:
+                return valid
+
+        # Fallback: create a task-aware 3-phase plan
         self.logger.warning("Could not parse phase plan, using default 3-phase plan")
         return [
             {
                 "phase_name": "Initial Research",
-                "description": f"Gather initial information about: {task}",
+                "description": f"Search for key facts and current information about: {task}",
                 "tools_to_use": "web_search, web_fetch",
             },
             {
                 "phase_name": "Deep Investigation",
-                "description": f"Investigate specific details and technical aspects of: {task}",
-                "tools_to_use": "web_search, web_fetch, code_execute",
+                "description": f"Fetch detailed articles and gather specific data about: {task}",
+                "tools_to_use": "web_search, web_fetch",
             },
             {
                 "phase_name": "Analysis & Verification",
-                "description": f"Verify findings and analyze implications of: {task}",
-                "tools_to_use": "calculator, code_execute",
+                "description": f"Cross-check findings, verify data accuracy, and identify key conclusions about: {task}",
+                "tools_to_use": "web_search, web_fetch, calculator",
             },
         ]
 
@@ -335,12 +354,20 @@ class DeepAnalysisPipeline:
             f"When done, provide a detailed summary of your findings."
         )
 
-        # Create a fresh agent for this phase
+        # Create a fresh agent for this phase, wiring in skill registry
+        # and prompt infrastructure so skill content injects into phases.
         agent = ReActAgent(
             self.model, self.tools, max_iterations=10,
             tool_memory=self.tool_memory,
             inner_monologue=self.inner_monologue,
         )
+        # Wire subsystems from the parent agent (if available via entry.py)
+        if hasattr(self, '_skill_registry') and self._skill_registry:
+            agent._skill_registry = self._skill_registry
+        if hasattr(self, '_prompt_compiler') and self._prompt_compiler:
+            agent._prompt_compiler = self._prompt_compiler
+        if hasattr(self, '_prompt_registry') and self._prompt_registry:
+            agent._prompt_registry = self._prompt_registry
 
         # Run the agent and yield its events with phase annotation
         findings = ""

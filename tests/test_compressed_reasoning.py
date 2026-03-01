@@ -307,7 +307,7 @@ class TestFailureHintCompression:
             "open_program", "system_control", ["system_control"]
         )
         assert "SYS: DUPLICATE" in result
-        assert "~repeat" in result
+        assert "Do NOT repeat" in result
 
     def test_failure_hint_no_tool_memory(self, agent):
         agent.tool_memory = None

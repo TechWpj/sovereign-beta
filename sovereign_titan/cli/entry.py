@@ -317,6 +317,14 @@ def create_enhanced_titan(config: Optional[Dict] = None):
     if hasattr(titan, 'deep_analysis') and titan.deep_analysis and titan.tool_memory:
         titan.deep_analysis.tool_memory = titan.tool_memory
 
+    # Wire skill/prompt infrastructure into DeepAnalysis so per-phase agents get skills
+    if hasattr(titan, 'deep_analysis') and titan.deep_analysis:
+        if hasattr(titan, 'react_agent') and titan.react_agent:
+            for attr in ('_skill_registry', '_prompt_compiler', '_prompt_registry'):
+                val = getattr(titan.react_agent, attr, None)
+                if val:
+                    setattr(titan.deep_analysis, attr, val)
+
     # Wire ObservationDistiller into DeepAnalysis (Risk Fix: prevents hallucination poisoning)
     if hasattr(titan, 'deep_analysis') and titan.deep_analysis:
         if hasattr(titan, 'react_agent') and titan.react_agent:

@@ -43,6 +43,17 @@ class WebSearchParams(BaseModel):
     class Config:
         extra = "forbid"
 
+    @field_validator("max_results", mode="before")
+    @classmethod
+    def coerce_max_results(cls, v):
+        """Model sometimes sends string like '3' instead of int."""
+        if isinstance(v, str):
+            try:
+                return int(v)
+            except ValueError:
+                return 5
+        return v
+
 
 class WebFetchParams(BaseModel):
     """Parameters for web_fetch tool."""
@@ -51,6 +62,14 @@ class WebFetchParams(BaseModel):
 
     class Config:
         extra = "forbid"
+
+    @field_validator("extract_text", mode="before")
+    @classmethod
+    def coerce_extract_text(cls, v):
+        """Model often sends strings like 'text/html' instead of bool."""
+        if isinstance(v, str):
+            return v.lower() in ("true", "1", "yes")
+        return v
 
     @field_validator("url")
     @classmethod
@@ -324,9 +343,25 @@ def validate_tool_params(tool_name: str, params: Dict[str, Any]) -> Dict[str, An
     Returns the validated (and coerced) parameters as a dict.
     Raises ``ValidationError`` if validation fails.
     Returns params unchanged if no schema exists for the tool.
+
+    Extra parameters not defined in the schema are silently stripped
+    before validation so that small-model hallucinations (e.g. ``_id``,
+    ``_type``) don't cause hard failures.
     """
     schema_cls = TOOL_SCHEMAS.get(tool_name)
     if schema_cls is None:
         return params
-    validated = schema_cls(**params)
+
+    # Strip unknown keys before validation — the model frequently
+    # hallucinates extra params like "_id", "_type", "id", etc.
+    known_fields = set(schema_cls.model_fields.keys())
+    cleaned = {k: v for k, v in params.items() if k in known_fields}
+    if len(cleaned) < len(params):
+        import logging
+        stripped = set(params.keys()) - known_fields
+        logging.getLogger("ToolSchemas").debug(
+            "Stripped unknown params from %s: %s", tool_name, stripped,
+        )
+
+    validated = schema_cls(**cleaned)
     return validated.model_dump(exclude_none=True)

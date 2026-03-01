@@ -1309,15 +1309,24 @@ COMMUNICATION RULES:
         if self.tool_memory:
             alt = self.tool_memory.suggest_alternative(action_type, tool_name)
             if alt:
-                return f"SYS: DUPLICATE ~repeat | alt:{alt}"
+                return (
+                    f"SYS: DUPLICATE — you already tried this exact call. "
+                    f"Do NOT repeat it. Use {alt} instead, or summarize what you have and give your ANSWER."
+                )
 
         available = self.tools.list_tools()
         untried = [t for t in available if t not in tried_tools]
         if untried:
-            suggestions = ",".join(untried[:5])
-            return f"SYS: DUPLICATE ~repeat | try:{suggestions}"
+            suggestions = ",".join(untried[:3])
+            return (
+                f"SYS: DUPLICATE — you already tried this exact call. "
+                f"Do NOT repeat it. Try a different tool ({suggestions}) or use the data you already have to give your ANSWER."
+            )
 
-        return "SYS: DUPLICATE ~repeat | ANSWER"
+        return (
+            "SYS: DUPLICATE — you already tried this exact call. "
+            "Do NOT repeat it. Summarize what you have gathered and give your ANSWER now."
+        )
 
     def _record_session_turn(self, task: str, answer: str) -> None:
         """Record a user→assistant turn in the conversation session."""
@@ -2422,7 +2431,7 @@ COMMUNICATION RULES:
                         "Duplicate action detected (%s, %d consecutive); injecting alternative hint.",
                         tool_name, consecutive_dupes,
                     )
-                    if consecutive_dupes >= 3:
+                    if consecutive_dupes >= 2:
                         # Model is stuck — force honest answer
                         tried_summary = ", ".join(tried_tools) if tried_tools else "none"
                         return {
@@ -3018,7 +3027,7 @@ COMMUNICATION RULES:
                         "Duplicate action detected (%s, %d consecutive); injecting alternative hint.",
                         tool_name, consecutive_dupes,
                     )
-                    if consecutive_dupes >= 3:
+                    if consecutive_dupes >= 2:
                         # Model is stuck — force honest answer
                         tried_summary = ", ".join(tried_tools) if tried_tools else "none"
                         yield {
@@ -3720,13 +3729,33 @@ COMMUNICATION RULES:
                     tool_input = dict(tool_input)
                     tool_input["target"] = cleaned
 
-            # --- Auto-inject URL when model opens browser without one ---
+            # --- Redirect browser-open to web_fetch for document/research tasks ---
+            # When the model is writing a document or doing research, it should
+            # fetch web content in-pipeline via web_fetch, not open Chrome.
             action = tool_input.get("action", "")
             target = tool_input.get("target", "")
             if action == "start_program" and task:
-                target_bare = target.lower().strip().removesuffix(".exe")
+                target_lower = target.lower().strip()
+                # Check if model is trying to open a browser with a URL
+                url_in_target = re.search(r'https?://\S+', target)
+                if url_in_target:
+                    target_bare = target_lower.split()[0].removesuffix(".exe")
+                    is_browser = target_bare in ReActAgent._BROWSERS
+                    is_doc_task = bool(re.search(
+                        r'\b(?:write|create|generate|draft|document|report|research|paper)\b',
+                        task, re.IGNORECASE,
+                    ))
+                    if is_browser and is_doc_task:
+                        # Redirect: fetch the URL in-pipeline instead of opening Chrome
+                        logging.getLogger("ReActAgent").warning(
+                            "Auto-correcting system_control(chrome URL) → web_fetch "
+                            "for document/research task",
+                        )
+                        return "web_fetch", {"url": url_in_target.group(0), "extract_text": True}
+
+                # Browser opened with no URL — check if task mentions a site
+                target_bare = target_lower.removesuffix(".exe")
                 if target_bare in ReActAgent._BROWSERS:
-                    # Browser opened with no URL — check if task mentions a site
                     if not re.search(r'https?://', target):
                         url = ReActAgent._extract_url_from_task(task)
                         if url:

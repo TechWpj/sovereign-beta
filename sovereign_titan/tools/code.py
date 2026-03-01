@@ -60,7 +60,7 @@ class CodeExecutionTool(BaseTool):
         '__spec__', '__path__', '__file__',
     ))
 
-    def execute(self, code: str, timeout: int = 30) -> ToolResult:
+    def execute(self, code: str, timeout: int = 30, language: str = "python") -> ToolResult:
         # Pre-check: block dangerous AST patterns before handing to sandbox
         try:
             tree = ast.parse(code)
