@@ -1,8 +1,9 @@
-"""Ledger tools — let the ReAct agent read from the Context Ledger.
+"""Ledger tools — let the ReAct agent read/write the Context Ledger.
 
-Two tools:
+Three tools:
   ledger_read_toc  — returns headings of all recorded sections
   ledger_read      — returns the content of a specific section
+  ledger_write     — save research findings under a heading
 """
 from __future__ import annotations
 
@@ -68,3 +69,48 @@ class LedgerReadSectionTool(BaseTool):
             return ToolResult(False, None, "No heading specified")
         content = self._ledger.read_section(heading)
         return ToolResult(True, content)
+
+
+class LedgerWriteTool(BaseTool):
+    """Save research findings to the context ledger under a heading."""
+
+    name = "ledger_write"
+    description = (
+        "Save important research findings to the context ledger. "
+        "Use this to record key facts, data points, statistics, and quotes "
+        "found during research so they are preserved for the final document. "
+        "Each call creates or replaces a section with the given heading."
+    )
+    parameters: Dict[str, Any] = {
+        "heading": {
+            "type": "string",
+            "description": "Section heading (e.g. 'Key Statistics', 'Historical Timeline')",
+            "required": True,
+        },
+        "content": {
+            "type": "string",
+            "description": "The research data to save (facts, quotes, statistics)",
+            "required": True,
+        },
+    }
+
+    def __init__(self, ledger: Optional["ContextLedger"] = None) -> None:
+        super().__init__()
+        self._ledger = ledger
+
+    def set_ledger(self, ledger: "ContextLedger") -> None:
+        self._ledger = ledger
+
+    def execute(self, heading: str = "", content: str = "", **kwargs: Any) -> ToolResult:
+        if not self._ledger:
+            return ToolResult(False, None, "Context ledger not initialized")
+        if not heading:
+            return ToolResult(False, None, "No heading specified")
+        if not content:
+            return ToolResult(False, None, "No content specified")
+        self._ledger.append_filtered_data(heading, content[:4000])
+        return ToolResult(
+            True,
+            f"Saved {len(content)} chars under '{heading}'. "
+            f"Ledger now has {len(self._ledger.sections)} sections.",
+        )

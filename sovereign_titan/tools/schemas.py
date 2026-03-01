@@ -312,6 +312,15 @@ class ClaudeCodeParams(BaseModel):
         extra = "forbid"
 
 
+class LedgerWriteParams(BaseModel):
+    """Parameters for ledger_write tool."""
+    heading: str = Field(..., min_length=1, max_length=200)
+    content: str = Field(..., min_length=1, max_length=5000)
+
+    class Config:
+        extra = "forbid"
+
+
 # ---------------------------------------------------------------------------
 # Registry mapping: tool_name -> schema class
 # ---------------------------------------------------------------------------
@@ -342,6 +351,7 @@ TOOL_SCHEMAS: Dict[str, type] = {
     "document_create": DocumentCreateParams,
     "user_credentials": UserCredentialsParams,
     "claude_code": ClaudeCodeParams,
+    "ledger_write": LedgerWriteParams,
 }
 
 

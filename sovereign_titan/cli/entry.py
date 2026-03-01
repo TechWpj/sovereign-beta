@@ -417,7 +417,7 @@ def create_enhanced_titan(config: Optional[Dict] = None):
     # ---------------------------------------------------------------
     try:
         from sovereign_titan.memory.ledger import ContextLedger
-        from sovereign_titan.tools.ledger_tool import LedgerReadTocTool, LedgerReadSectionTool
+        from sovereign_titan.tools.ledger_tool import LedgerReadTocTool, LedgerReadSectionTool, LedgerWriteTool
 
         _persist = os.path.dirname(settings.TITAN_KNOWLEDGE_PERSIST_PATH or ".")
         ledger_dir = os.path.join(_persist or ".", "workspace")
@@ -426,11 +426,13 @@ def create_enhanced_titan(config: Optional[Dict] = None):
 
         toc_tool = LedgerReadTocTool(ledger)
         section_tool = LedgerReadSectionTool(ledger)
+        write_tool = LedgerWriteTool(ledger)
         titan.tool_registry.register(toc_tool)
         titan.tool_registry.register(section_tool)
+        titan.tool_registry.register(write_tool)
         import logging as _log
         _log.getLogger("entry").info(
-            "Context ledger initialized: %s (tools: ledger_read_toc, ledger_read)",
+            "Context ledger initialized: %s (tools: ledger_read_toc, ledger_read, ledger_write)",
             os.path.join(ledger_dir, "active_ledger.md"),
         )
 

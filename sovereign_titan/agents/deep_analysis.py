@@ -370,9 +370,11 @@ class DeepAnalysisPipeline:
         phase_prompt += (
             f"\nUse the available tools to thoroughly investigate this phase. "
             f"Gather concrete facts, data, and evidence. "
-            f"IMPORTANT: In your final answer, include ALL specific facts, statistics, "
-            f"names, dates, and data points you found. Do NOT summarize vaguely — "
-            f"copy the key details verbatim from tool results."
+            f"CRITICAL: After each successful web_search or web_fetch, use the "
+            f"ledger_write tool to save the key facts, statistics, names, dates, "
+            f"and data points you found. Use descriptive headings like "
+            f"'Nuclear Plants in Illinois' or 'Economic Impact Data'. "
+            f"This saved data will be used to write the final document."
         )
 
         # Create a fresh agent for this phase, wiring in skill registry
@@ -466,10 +468,14 @@ class DeepAnalysisPipeline:
         # Store combined findings + raw research in vector memory
         if combined.strip():
             try:
-                self.vector_store.add(
+                doc_id = self.vector_store.add(
                     combined,
                     metadata={"phase": phase_num, "phase_name": phase_name},
                     collection=collection,
+                )
+                self.logger.info(
+                    "Phase %d stored %d chars in collection '%s' (doc: %s)",
+                    phase_num, len(combined), collection, doc_id,
                 )
             except Exception as exc:
                 self.logger.warning("Failed to store phase findings: %s", exc)
@@ -503,39 +509,61 @@ class DeepAnalysisPipeline:
         """Retrieve all findings and produce a comprehensive synthesis."""
         yield {"type": "synthesis_start"}
 
-        # Retrieve ALL findings from vector memory
+        # PRIMARY: Read from Context Ledger — this has structured data
+        # that agents wrote during research phases via ledger_write tool,
+        # plus the raw research data we stored after each phase.
         all_findings = ""
-        try:
-            results = self.vector_store.search(
-                task, n_results=20, collection=collection,
-            )
-            if results:
-                parts = []
-                for r in results:
-                    meta = r.get("metadata", {})
-                    phase = meta.get("phase", "?")
-                    pname = meta.get("phase_name", "Unknown")
-                    parts.append(f"## Phase {phase}: {pname}\n{r.get('text', 'No findings')}")
-                all_findings = "\n\n".join(parts)
-        except Exception as exc:
-            self.logger.warning("Failed to retrieve findings for synthesis: %s", exc)
-
-        # Supplement with context ledger data (may have data not in vector store)
         ledger = getattr(self, '_context_ledger', None)
+        ledger_sections = 0
         if ledger:
             try:
                 for heading in list(ledger.sections.keys()):
                     if heading == "Task":
                         continue
                     section_text = ledger.read_section(heading)
-                    if section_text and section_text not in all_findings:
-                        all_findings += f"\n\n## {heading} (from ledger)\n{section_text}"
+                    if section_text:
+                        all_findings += f"\n\n## {heading}\n{section_text}"
+                        ledger_sections += 1
             except Exception as exc:
-                self.logger.debug("Ledger read failed during synthesis: %s", exc)
+                self.logger.warning("Ledger read failed during synthesis: %s", exc)
+
+        # FALLBACK: If ledger is empty, read directly from vector memory
+        # (bypasses similarity floor and token budget)
+        results = None
+        if not all_findings:
+            try:
+                if hasattr(self.vector_store, '_memory_store'):
+                    docs = self.vector_store._memory_store.get(collection, [])
+                    if docs:
+                        parts = []
+                        for doc in docs:
+                            meta = doc.get("metadata", {})
+                            phase = meta.get("phase", "?")
+                            pname = meta.get("phase_name", "Unknown")
+                            parts.append(f"## Phase {phase}: {pname}\n{doc.get('text', 'No findings')}")
+                        all_findings = "\n\n".join(parts)
+                        results = docs
+
+                # Secondary fallback: semantic search (ChromaDB)
+                if not all_findings:
+                    results = self.vector_store.search(
+                        task, n_results=20, collection=collection,
+                    )
+                    if results:
+                        parts = []
+                        for r in results:
+                            meta = r.get("metadata", {})
+                            phase = meta.get("phase", "?")
+                            pname = meta.get("phase_name", "Unknown")
+                            parts.append(f"## Phase {phase}: {pname}\n{r.get('text', 'No findings')}")
+                        all_findings = "\n\n".join(parts)
+            except Exception as exc:
+                self.logger.warning("Failed to retrieve findings for synthesis: %s", exc)
 
         self.logger.info(
-            "Synthesis: retrieved %d chars of findings from %d vector results + ledger",
-            len(all_findings), len(results) if results else 0,
+            "Synthesis: %d chars from %d ledger sections + %d vector results",
+            len(all_findings), ledger_sections,
+            len(results) if results else 0,
         )
 
         if not all_findings:
@@ -545,19 +573,21 @@ class DeepAnalysisPipeline:
             }
             return
 
+        # Cap findings to ~12000 chars (~3000 tokens) to leave room for
+        # the synthesis output (4096 tokens) within the model's context
+        if len(all_findings) > 12000:
+            all_findings = all_findings[:12000] + "\n[...additional data truncated]"
+
         synthesis_prompt = (
-            f"You conducted {phase_count} research phases to investigate the following task:\n\n"
-            f"Task: {task}\n\n"
-            f"Here are all the findings and raw research data from your research:\n\n"
-            f"{all_findings}\n\n"
-            f"Using the research data above, write a comprehensive, detailed document. "
-            f"IMPORTANT INSTRUCTIONS:\n"
-            f"- Use SPECIFIC facts, statistics, names, dates, and numbers from the research data above\n"
-            f"- Do NOT make up information — only use what appears in the research data\n"
-            f"- Structure with clear headings and sections\n"
-            f"- Include direct quotes or data points where available\n"
-            f"- Write at least 800 words\n"
-            f"- Be thorough, specific, and well-organized"
+            f"Write a detailed research document based on the following data.\n\n"
+            f"Topic: {task}\n\n"
+            f"Research data:\n{all_findings}\n\n"
+            f"INSTRUCTIONS: Write a well-structured document with:\n"
+            f"1. An introduction section\n"
+            f"2. Multiple body sections with specific facts and data from the research above\n"
+            f"3. A conclusion section\n"
+            f"Use ONLY facts from the research data. Do not invent information.\n"
+            f"Write at least 800 words. Use markdown headings (## Section Name)."
         )
 
         response = self.model.generate(
