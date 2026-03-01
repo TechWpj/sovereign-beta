@@ -2,6 +2,7 @@ import { useState } from 'react';
 import Sidebar from './components/Sidebar';
 import ChatView from './components/ChatView';
 import AutomationView from './components/AutomationView';
+import ConsciousnessView from './components/ConsciousnessView';
 import { useConversations } from './hooks/useConversations';
 import { useChat } from './hooks/useChat';
 import { useVoice } from './hooks/useVoice';
@@ -68,7 +69,7 @@ export default function App() {
         activeTab={activeTab}
         onTabChange={setActiveTab}
       />
-      {activeTab === 'chat' ? (
+      {activeTab === 'chat' && (
         <ChatView
           conversation={activeConversation}
           isStreaming={isStreaming}
@@ -84,9 +85,9 @@ export default function App() {
           onStopSpeaking={stopSpeaking}
           timeContext={timeContext}
         />
-      ) : (
-        <AutomationView />
       )}
+      {activeTab === 'automations' && <AutomationView />}
+      {activeTab === 'consciousness' && <ConsciousnessView thoughts={thoughts} />}
     </div>
   );
 }

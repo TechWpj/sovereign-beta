@@ -85,8 +85,24 @@ class LedgerWorkspace:
         return self.get_environment("tools", tool_name)
 
     def get_consciousness_env(self) -> ContextLedger:
-        """Return the singleton consciousness ledger."""
+        """Return the singleton consciousness ledger (rolling thoughts)."""
         return self.get_environment("consciousness")
+
+    def get_consciousness_persona(self) -> ContextLedger:
+        """Return the consciousness persona ledger (identity, traits, values)."""
+        return self.get_environment("consciousness", "persona")
+
+    def get_consciousness_knowledge(self) -> ContextLedger:
+        """Return the consciousness knowledge ledger (facts, insights, learnings)."""
+        return self.get_environment("consciousness", "knowledge")
+
+    def get_consciousness_security(self) -> ContextLedger:
+        """Return the consciousness security ledger (NDR baselines, threat log)."""
+        return self.get_environment("consciousness", "security")
+
+    def get_consciousness_goals(self) -> ContextLedger:
+        """Return the consciousness goals ledger (micro-goals, growth objectives)."""
+        return self.get_environment("consciousness", "goals")
 
     # ------------------------------------------------------------------
     # Consolidation

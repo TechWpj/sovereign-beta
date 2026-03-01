@@ -230,7 +230,7 @@ def create_enhanced_titan(config: Optional[Dict] = None):
         titan.inner_monologue = InnerMonologue(config={
             "idle_interval": settings.TITAN_CONSCIOUSNESS_INTERVAL,
             "min_interval": 60,
-            "max_tokens": 80,
+            "max_tokens": 300,
         })
     else:
         titan.inner_monologue = None
@@ -679,6 +679,7 @@ def create_enhanced_titan(config: Optional[Dict] = None):
             autonomy=getattr(titan, 'autonomy', None),
             consciousness_engine=getattr(titan, 'consciousness_engine', None),
             consciousness_ledger=getattr(titan, '_consciousness_ledger', None),
+            ledger_workspace=getattr(titan, 'workspace', None),
         )
 
     return titan

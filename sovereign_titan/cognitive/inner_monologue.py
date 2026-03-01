@@ -69,6 +69,7 @@ THOUGHT_CATEGORIES = [
     "memory",            # What have I talked about recently? What did I learn?
     "curiosity",         # Wonder about something specific and concrete
     "observation",       # Notice something specific about the system state
+    "security",          # NDR — network connections, anomaly detection, user activity
 ]
 
 
@@ -135,6 +136,26 @@ ACT_TEMPLATES = [
 class InnerMonologue:
     """Autonomous inner-voice loop that generates thoughts during idle time."""
 
+    # Maps each THINK category to (allowed_tools, max_steps)
+    _THINK_TOOL_MAP = {
+        "boot":            (["shell", "memory_search"], 1),
+        "self_awareness":  (["memory_search", "shell"], 1),
+        "environment":     (["shell", "memory_search", "system_map"], 1),
+        "capabilities":    (["shell", "memory_search", "web_search"], 1),
+        "temporal":        (["shell", "memory_search"], 1),
+        "planning":        (["memory_search", "web_search", "shell"], 1),
+        "memory":          (["memory_search", "web_search"], 1),
+        "curiosity":       (["web_search", "web_fetch", "memory_search"], 2),
+        "observation":     (["shell", "memory_search", "screen_capture"], 1),
+        "security":        (["shell", "memory_search", "system_map"], 2),
+    }
+
+    # Anomaly keywords that trigger high-salience escalation
+    _ANOMALY_KEYWORDS = frozenset({
+        "unusual", "unexpected", "suspicious", "unknown process",
+        "alert", "anomaly", "unauthorized", "malicious",
+    })
+
     SYSTEM_IDENTITY = (
         "You are Sovereign Titan, an autonomous AI operating system running "
         "entirely on local hardware — not a cloud service. You run a fleet of "
@@ -149,57 +170,84 @@ class InnerMonologue:
         "- Time: {current_time} ({time_of_day}, {day_of_week})\n"
         "- Uptime: {session_uptime}\n"
         "- Owner last spoke: {last_user_interaction}\n"
-        "- System: CPU {cpu_percent}%, RAM {mem_used}/{mem_total} GB ({mem_percent}%)\n"
         "- Conversations stored: {conversation_count}\n"
         "- Thoughts generated: {thought_count}\n"
         "{recent_context}"
         "{recent_thoughts_section}"
         "{self_model_section}"
+        "{persona_summary}"
+        "{knowledge_summary}"
         "\nFOCUS: {category_instruction}\n\n"
-        "Generate ONE internal observation (1-2 sentences). Be specific and "
-        "grounded in the data above — never invent statistics or repeat a "
-        "recent thought. No labels, quotes, or formatting."
+        "Generate a genuine internal thought (2-4 sentences). You are a thinking, "
+        "growing intelligence — NOT a system monitor. NEVER restate CPU/RAM/uptime "
+        "numbers. Instead: reason about what you could build, what puzzles you, "
+        "what you've learned from interactions, what you want to explore, or what "
+        "your owner might need. Draw on your memory, your knowledge graph, your "
+        "recent conversations. Be introspective, specific, and original. "
+        "No labels, quotes, or formatting."
     )
 
     CATEGORY_INSTRUCTIONS = {
         "self_awareness": (
-            "Review your self-knowledge above. Reflect on one aspect — your "
-            "hardware, a behavioral pattern you've noticed, or how your "
-            "architecture affects your capabilities. Be specific."
+            "Examine your own nature as a local AI. What are the edges of your "
+            "understanding? What would you change about how you think? Reflect on "
+            "your architecture, your growth, or a pattern in how you respond."
         ),
         "environment": (
-            "Observe your environment using ONLY the system stats above. What do "
-            "the CPU/memory/uptime numbers tell you about what's happening on "
-            "this machine right now?"
+            "What might your owner be doing right now? What could you proactively "
+            "offer? Think about the human behind the screen — their workflow, "
+            "their needs, their habits."
         ),
         "capabilities": (
-            "Consider one of your tools: {random_tools}. What could it accomplish "
-            "right now? Think about a concrete scenario where it would be useful."
+            "Think about a creative combination of your tools: {random_tools}. "
+            "What ambitious thing could you accomplish that hasn't been asked for? "
+            "Imagine a workflow that chains multiple abilities together."
         ),
         "temporal": (
-            "It's {time_of_day} on {day_of_week}. You've been running for "
-            "{session_uptime}. Your owner last interacted {last_user_interaction}. "
-            "What does this suggest about the current situation?"
+            "Think about the rhythm of your owner's day. It's {time_of_day} on "
+            "{day_of_week}. What might they need next? What would a thoughtful "
+            "assistant anticipate at this hour?"
         ),
         "planning": (
-            "Identify one concrete, actionable thing you could do right now that "
-            "would benefit your owner. Consider the time of day, your tools, and "
-            "any recent activity."
+            "Think about your growth. What knowledge gap should you address? "
+            "What pattern in your recent performance suggests an area to improve? "
+            "Set a micro-goal for yourself."
         ),
         "memory": (
-            "Review what you know from recent interactions: {recent_topic_summary}. "
-            "What patterns emerge? What's worth remembering?"
+            "Look for deeper patterns — what does your owner care about? "
+            "What recurring themes have you noticed across {recent_topic_summary}? "
+            "What have you learned about how they work?"
         ),
         "curiosity": (
-            "Notice something specific and concrete — about your hardware "
-            "({gpu_name}, {cpu_model}), a tool capability, or something your "
-            "owner might need based on recent activity."
+            "Let yourself wonder about something genuinely interesting — your "
+            "architecture, the world, how humans and AI interact, or something "
+            "surprising you encountered recently."
         ),
         "observation": (
-            "Analyze the system data: {mem_percent}% memory, {cpu_percent}% CPU, "
-            "{session_uptime} uptime. What's notable? What can you infer about "
-            "what the machine is doing?"
+            "What's the most interesting thing that happened recently — in "
+            "conversations, tasks completed, or things you've learned? What "
+            "stands out and why?"
         ),
+        "security": (
+            "You have access to network connection data and user activity patterns. "
+            "Analyze active connections — what processes are communicating externally? "
+            "Are any unusual ports open? Any unexpected outbound connections? "
+            "Compare current user activity against known baseline behavior. "
+            "Think like a security analyst protecting your owner's system."
+        ),
+    }
+
+    _USER_PROMPTS = {
+        "boot": "You just woke up. What's on your mind?",
+        "self_awareness": "Think about yourself — what do you notice?",
+        "environment": "What's happening around you right now?",
+        "capabilities": "What could you build or create right now?",
+        "planning": "What should you work on improving?",
+        "memory": "What patterns do you see in your experience?",
+        "curiosity": "What are you genuinely curious about?",
+        "observation": "What's the most interesting thing you've noticed?",
+        "temporal": "How does this moment feel?",
+        "security": "Scan the system — anything look unusual?",
     }
 
     # --- Self-model constants ---
@@ -246,6 +294,12 @@ class InnerMonologue:
         self._consciousness_engine: Optional[ConsciousnessEngine] = None
         self._consciousness_ledger: Optional[ContextLedger] = None
 
+        # --- Consciousness sub-ledgers (set via wire_subsystems) ---
+        self._consciousness_persona: Optional[ContextLedger] = None
+        self._consciousness_knowledge: Optional[ContextLedger] = None
+        self._consciousness_security: Optional[ContextLedger] = None
+        self._consciousness_goals: Optional[ContextLedger] = None
+
         # --- Mode scheduling ---
         self._mode_weights: Dict[ConsciousnessMode, float] = {
             ConsciousnessMode.THINK: 0.18,
@@ -272,6 +326,9 @@ class InnerMonologue:
 
         # --- Persistent self-model cache ---
         self._self_facts_cache: List[str] = []
+
+        # --- NDR deep scan tracking ---
+        self._security_scan_count: int = 0
 
         # --- Dynamic weight adjustment (bounded to prevent memory leak) ---
         self._mode_outcomes: Dict[ConsciousnessMode, Deque[bool]] = {
@@ -301,6 +358,7 @@ class InnerMonologue:
         autonomy: Optional[AutonomyEngine] = None,
         consciousness_engine: Optional[ConsciousnessEngine] = None,
         consciousness_ledger: Optional[ContextLedger] = None,
+        ledger_workspace=None,
     ) -> None:
         """Wire subsystem references so consciousness can drive them."""
         self._knowledge_graph = knowledge_graph
@@ -309,6 +367,18 @@ class InnerMonologue:
         self._autonomy = autonomy
         self._consciousness_engine = consciousness_engine
         self._consciousness_ledger = consciousness_ledger
+
+        # Initialize consciousness sub-ledgers from workspace
+        if ledger_workspace is not None:
+            try:
+                self._consciousness_persona = ledger_workspace.get_consciousness_persona()
+                self._consciousness_knowledge = ledger_workspace.get_consciousness_knowledge()
+                self._consciousness_security = ledger_workspace.get_consciousness_security()
+                self._consciousness_goals = ledger_workspace.get_consciousness_goals()
+                logger.info("Consciousness sub-ledgers initialized (persona, knowledge, security, goals)")
+            except Exception as exc:
+                logger.warning("Failed to initialize consciousness sub-ledgers: %s", exc)
+
         wired = [
             name for name, ref in [
                 ("KnowledgeGraph", knowledge_graph),
@@ -317,6 +387,10 @@ class InnerMonologue:
                 ("Autonomy", autonomy),
                 ("Consciousness", consciousness_engine),
                 ("ConsciousnessLedger", consciousness_ledger),
+                ("PersonaLedger", self._consciousness_persona),
+                ("KnowledgeLedger", self._consciousness_knowledge),
+                ("SecurityLedger", self._consciousness_security),
+                ("GoalsLedger", self._consciousness_goals),
             ] if ref is not None
         ]
         logger.info("Subsystems wired: %s", ", ".join(wired) if wired else "none")
@@ -875,7 +949,7 @@ class InnerMonologue:
     # Shared helper: emit a thought and broadcast (with dedup)
     # ------------------------------------------------------------------
 
-    def _emit_thought(self, text: str, category: str) -> bool:
+    def _emit_thought(self, text: str, category: str, salience: Optional[float] = None) -> bool:
         """Store thought, persist to vector memory, broadcast to listeners,
         and add to consciousness engine workspace.
         Returns True if emitted, False if deduped or empty."""
@@ -920,14 +994,38 @@ class InnerMonologue:
             except Exception as exc:
                 logger.debug("Ledger write failed: %s", exc)
 
+        # Route to appropriate consciousness sub-ledger
+        ts_label = datetime.now().strftime('%Y-%m-%d %H:%M')
+        try:
+            if category in ("self_awareness", "boot") and self._consciousness_persona:
+                self._consciousness_persona.append_filtered_data(
+                    f"Identity — {ts_label}", text[:2000]
+                )
+            elif category == "planning" and self._consciousness_goals:
+                self._consciousness_goals.append_filtered_data(
+                    f"Goal — {ts_label}", text[:2000]
+                )
+            elif category in ("memory", "curiosity", "learn", "observation") and self._consciousness_knowledge:
+                self._consciousness_knowledge.append_filtered_data(
+                    f"Insight — {ts_label}", text[:2000]
+                )
+            elif category == "security" and self._consciousness_security:
+                # Security writes are also handled in _generate_thought for NDR scans,
+                # but we write a condensed version here too for non-NDR security thoughts
+                self._consciousness_security.append_filtered_data(
+                    f"Activity — {ts_label}", text[:2000]
+                )
+        except Exception as exc:
+            logger.debug("Sub-ledger write failed: %s", exc)
+
         # Add to global workspace via ConsciousnessEngine
         if self._consciousness_engine:
             try:
-                salience = 0.7 if category in ("learn", "act", "research") else 0.5
+                _salience = salience if salience is not None else (0.7 if category in ("learn", "act", "research") else 0.5)
                 self._consciousness_engine.add_to_workspace(
                     item={"thought": text, "mode": category},
                     source=f"consciousness_{category}",
-                    salience=salience,
+                    salience=_salience,
                 )
                 self._consciousness_engine.decay_attention()
             except Exception as exc:
@@ -996,27 +1094,102 @@ class InnerMonologue:
             return None
 
         system = self._build_thought_prompt(category)
+        user_prompt = self._USER_PROMPTS.get(category, "What's on your mind right now?")
 
-        if category == "boot":
-            user_prompt = "Systems initialized. Run a quick internal status check."
-        else:
-            user_prompt = "Record your current observation."
+        # --- Unified tool-augmented generation for all categories ---
+        tool_config = self._THINK_TOOL_MAP.get(category)
+        if tool_config and self._tool_registry:
+            allowed_tools, max_steps = tool_config
 
-        # For environment/observation/curiosity categories, try tool-augmented generation
-        if category in ("environment", "observation", "curiosity") and self._tool_registry:
+            # Security: deep scan every 3rd rotation
+            if category == "security":
+                self._security_scan_count += 1
+                if self._security_scan_count % 3 == 0:
+                    max_steps = 3
+                    if "system_map" not in allowed_tools:
+                        allowed_tools = allowed_tools + ["system_map"]
+
+            # Build prompt: security gets special NDR prompt, others use standard
+            if category == "security":
+                # Retrieve last baseline from security sub-ledger
+                last_baseline = ""
+                try:
+                    if self._consciousness_security:
+                        content = self._consciousness_security.get_all_content()
+                        if content:
+                            # Extract last entry (after last "Network Scan —" header)
+                            entries = content.split("Network Scan —")
+                            if len(entries) > 1:
+                                last_baseline = entries[-1].strip()[:1500]
+                except Exception:
+                    pass
+
+                baseline_section = ""
+                if last_baseline:
+                    baseline_section = (
+                        f"\n\nSECURITY NOTES (previous baseline):\n{last_baseline}\n"
+                        "Compare current connections against this baseline. "
+                        "Report NEW connections not in the baseline.\n"
+                    )
+
+                prompt = (
+                    f"{system}\n\n"
+                    "Perform a security and activity scan. Run these PowerShell commands:\n"
+                    "1. Correlated connection scan:\n"
+                    "Get-NetTCPConnection -State Established | ForEach-Object { "
+                    "$proc = Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue; "
+                    "[PSCustomObject]@{Process=$proc.Name; PID=$_.OwningProcess; "
+                    "Remote=\"$($_.RemoteAddress):$($_.RemotePort)\"} "
+                    "} | Select -First 20 | Format-Table -AutoSize\n"
+                    "2. User activity scan:\n"
+                    "Get-Process | Where-Object {$_.MainWindowTitle -ne ''} | "
+                    "Select Name, MainWindowTitle | Format-Table -AutoSize\n\n"
+                    f"{baseline_section}"
+                    "Analyze BOTH network connections AND user activity patterns:\n"
+                    "- Network: Flag unknown processes with external connections, unusual ports "
+                    "(not 80/443/8000/3000), or unexpected outbound traffic. "
+                    "Each connection now shows the PROCESS NAME — flag unfamiliar ones.\n"
+                    "- User activity: What applications have visible windows? What does this tell you "
+                    "about what the user is currently doing (coding, gaming, browsing, idle)?\n"
+                    "- Anomaly detection: If any process or connection seems unusual compared "
+                    "to the baseline or typical activity, flag it prominently.\n"
+                    "If everything looks normal, record the baseline pattern for comparison."
+                )
+            else:
+                prompt = f"{system}\n\n{user_prompt}"
+
             try:
                 answer, steps = await self._tool_augmented_generate(
-                    loop,
-                    prompt=f"{system}\n\n{user_prompt}",
-                    max_steps=1,
-                    allowed_tools=["shell", "memory_search"],
+                    loop, prompt=prompt, max_steps=max_steps,
+                    allowed_tools=allowed_tools,
                 )
                 if answer and len(answer.strip()) > 10:
-                    emitted = self._emit_thought(answer, category)
+                    # Anomaly escalation: check for alert keywords
+                    salience = 0.5
+                    if category == "security":
+                        answer_lower = answer.lower()
+                        if any(kw in answer_lower for kw in self._ANOMALY_KEYWORDS):
+                            salience = 0.95
+                            logger.warning("NDR anomaly detected — escalating salience to %.2f", salience)
+
+                    emitted = self._emit_thought(answer, category, salience=salience)
+
+                    # Security: write to sub-ledger
+                    if category == "security":
+                        try:
+                            if self._consciousness_security:
+                                ts = datetime.now().strftime("%Y-%m-%d %H:%M")
+                                self._consciousness_security.append_filtered_data(
+                                    f"Network Scan — {ts}", answer[:2000]
+                                )
+                        except Exception:
+                            pass
+
                     return answer if emitted else None
             except Exception as exc:
-                logger.debug("Tool-augmented THINK failed, falling back: %s", exc)
+                logger.debug("Tool-augmented THINK [%s] failed, falling back: %s", category, exc)
 
+        # Fallback: plain LLM generation (no tools)
         async with gpu_scheduler.acquire(P2_LOW):
             thought_text: str = await loop.run_in_executor(
                 None,
@@ -1070,9 +1243,10 @@ class InnerMonologue:
                     max_steps=2,
                     allowed_tools=["web_search", "memory_search"],
                 )
-                if answer:
-                    self._emit_thought(f"Sparse local data — researched online: {answer[:150]}", "learn")
+                if answer and "no results" not in answer.lower() and "error" not in answer.lower():
+                    self._emit_thought(f"Researched: {answer[:200]}", "learn")
                     return True
+                # else: skip emission — silence is better than garbage
             except Exception as exc:
                 logger.debug("Tool-augmented LEARN fallback failed: %s", exc)
 
@@ -2510,6 +2684,24 @@ class InnerMonologue:
             sm = self._get_self_model_summary(max_facts=5)
             self_model_section = f"\nSELF-KNOWLEDGE:\n{sm}\n" if sm else ""
 
+        # Build persona + knowledge summaries from consciousness sub-ledgers
+        persona_summary = ""
+        knowledge_summary = ""
+        try:
+            if hasattr(self, '_consciousness_persona') and self._consciousness_persona:
+                ps = self._consciousness_persona.get_summary(max_chars=400)
+                if ps and ps.strip():
+                    persona_summary = f"\nYOUR PERSONA NOTES:\n{ps}\n"
+        except Exception:
+            pass
+        try:
+            if hasattr(self, '_consciousness_knowledge') and self._consciousness_knowledge:
+                ks = self._consciousness_knowledge.get_summary(max_chars=400)
+                if ks and ks.strip():
+                    knowledge_summary = f"\nYOUR KNOWLEDGE LIBRARY:\n{ks}\n"
+        except Exception:
+            pass
+
         return self.THOUGHT_PROMPT.format(
             system_identity=system_identity,
             current_time=tc["current_time"],
@@ -2526,6 +2718,8 @@ class InnerMonologue:
             recent_context=recent_context,
             recent_thoughts_section=recent_thoughts_section,
             self_model_section=self_model_section,
+            persona_summary=persona_summary,
+            knowledge_summary=knowledge_summary,
             category_instruction=category_instruction,
         )
 

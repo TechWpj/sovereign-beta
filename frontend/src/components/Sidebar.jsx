@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Plus, Trash2, MessageSquare, Key, Zap } from 'lucide-react';
+import { Plus, Trash2, MessageSquare, Key, Zap, Brain } from 'lucide-react';
 import { getApiKey, saveApiKey } from '../lib/storage';
 import ConsciousnessPanel from './ConsciousnessPanel';
 import BackgroundTaskPanel from './BackgroundTaskPanel';
@@ -65,6 +65,17 @@ export default function Sidebar({
             <Zap size={12} />
             Automations
           </button>
+          <button
+            onClick={() => onTabChange('consciousness')}
+            className={`flex-1 flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium transition-colors ${
+              activeTab === 'consciousness'
+                ? 'text-titan-accent border-b-2 border-titan-accent'
+                : 'text-titan-text-muted hover:text-titan-text'
+            }`}
+          >
+            <Brain size={12} />
+            Mind
+          </button>
         </div>
       )}
 
@@ -118,7 +129,7 @@ export default function Sidebar({
       </div>
 
       {/* Consciousness panel */}
-      <ConsciousnessPanel thoughts={thoughts} />
+      <ConsciousnessPanel thoughts={thoughts} onTabChange={onTabChange} />
 
       {/* Background tasks panel */}
       <BackgroundTaskPanel tasks={tasks} onSubmit={onSubmitTask} onCancel={onCancelTask} />

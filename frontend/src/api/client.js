@@ -98,6 +98,27 @@ export async function getThoughts(n = 10) {
   }
 }
 
+export async function getConsciousnessLedgers() {
+  try {
+    const res = await fetch('/v1/consciousness/ledgers', { headers: headers() });
+    if (!res.ok) return {};
+    const json = await res.json();
+    return json.ledgers || {};
+  } catch {
+    return {};
+  }
+}
+
+export async function getConsciousnessModes() {
+  try {
+    const res = await fetch('/v1/consciousness/modes', { headers: headers() });
+    if (!res.ok) return { mode_weights: {}, mode_history: [] };
+    return res.json();
+  } catch {
+    return { mode_weights: {}, mode_history: [] };
+  }
+}
+
 export async function fetchVoiceStatus() {
   try {
     const res = await fetch('/v1/voice/status', { headers: headers() });

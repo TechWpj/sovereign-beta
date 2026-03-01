@@ -1680,6 +1680,23 @@ class TitanAPIServer:
                 "mode_history": self.inner_monologue.get_mode_history(),
             }
 
+        @app.get("/v1/consciousness/ledgers")
+        async def consciousness_ledgers():
+            """Get consciousness sub-ledger contents."""
+            if not self.inner_monologue:
+                return {"ledgers": {"persona": "", "knowledge": "", "security": "", "goals": ""}}
+            ledgers = {}
+            im = self.inner_monologue
+            for name, attr in [
+                ("persona", "_consciousness_persona"),
+                ("knowledge", "_consciousness_knowledge"),
+                ("security", "_consciousness_security"),
+                ("goals", "_consciousness_goals"),
+            ]:
+                ledger = getattr(im, attr, None)
+                ledgers[name] = ledger.get_all_content() if ledger else ""
+            return {"ledgers": ledgers}
+
         @app.get("/v1/knowledge/stats")
         async def knowledge_stats():
             """Get knowledge graph statistics."""

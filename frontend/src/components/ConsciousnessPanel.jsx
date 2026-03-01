@@ -10,7 +10,7 @@ function timeAgo(timestamp) {
   return `${hrs}h ago`;
 }
 
-export default function ConsciousnessPanel({ thoughts }) {
+export default function ConsciousnessPanel({ thoughts, onTabChange }) {
   const [collapsed, setCollapsed] = useState(false);
 
   if (!thoughts || thoughts.length === 0) return null;
@@ -19,16 +19,24 @@ export default function ConsciousnessPanel({ thoughts }) {
 
   return (
     <div className="border-t border-titan-border">
-      <button
-        onClick={() => setCollapsed(!collapsed)}
-        className="flex w-full items-center gap-2 px-3 py-2 text-xs font-medium text-titan-text-muted hover:text-titan-text transition-colors"
-      >
-        <Brain size={13} className="text-purple-400" />
-        <span>Inner Thoughts</span>
-        <span className="ml-auto">
-          {collapsed ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
-        </span>
-      </button>
+      <div className="flex items-center">
+        <button
+          onClick={() => setCollapsed(!collapsed)}
+          className="flex flex-1 items-center gap-2 px-3 py-2 text-xs font-medium text-titan-text-muted hover:text-titan-text transition-colors"
+        >
+          <Brain size={13} className="text-purple-400" />
+          <span
+            onClick={(e) => { if (onTabChange) { e.stopPropagation(); onTabChange('consciousness'); } }}
+            className={onTabChange ? 'cursor-pointer hover:text-purple-300' : ''}
+            title={onTabChange ? 'Open full consciousness view' : undefined}
+          >
+            Inner Thoughts
+          </span>
+          <span className="ml-auto">
+            {collapsed ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
+          </span>
+        </button>
+      </div>
 
       {!collapsed && (
         <div className="max-h-48 overflow-y-auto px-3 pb-2 space-y-1.5">

@@ -1,4 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 import { User, Bot, Brain, Wrench, CheckCircle, XCircle, ChevronDown, ChevronRight, Layers, Sparkles, Volume2, VolumeX } from 'lucide-react';
 
 function PhaseActivity({ phases, isStreaming }) {
@@ -223,7 +225,13 @@ export default function MessageBubble({ message, isStreaming, onSpeak, isSpeakin
         {!isUser && message.toolCalls && message.toolCalls.length > 0 && (
           <ToolActivity toolCalls={message.toolCalls} isStreaming={isStreaming} />
         )}
-        <span className="whitespace-pre-wrap break-words">{message.content}</span>
+        {isUser ? (
+          <span className="whitespace-pre-wrap break-words">{message.content}</span>
+        ) : (
+          <div className="prose prose-invert max-w-none break-words">
+            <ReactMarkdown remarkPlugins={[remarkGfm]}>{message.content}</ReactMarkdown>
+          </div>
+        )}
         {isStreaming && !isUser && (
           <span className="ml-0.5 inline-block h-4 w-1.5 animate-pulse bg-titan-text-muted align-middle" />
         )}

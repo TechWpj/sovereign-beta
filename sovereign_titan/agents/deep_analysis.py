@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import uuid
 from typing import TYPE_CHECKING, Any, Dict, Generator, List, Optional, Tuple
@@ -1052,7 +1053,40 @@ class DeepAnalysisPipeline:
             except Exception:
                 pass
 
-        yield {"type": "answer", "content": result}
+        # --- Auto-generate Word document (.docx) ---
+        doc_path = None
+        try:
+            doc_tool = self.tools.get("document_create") if self.tools else None
+            if doc_tool:
+                import re as _re
+                # Build a safe filename from the task
+                safe_title = _re.sub(r'[<>:"/\\|?*]', '', task[:60]).strip() or "Deep_Analysis"
+                safe_title = safe_title.replace(' ', '_')
+                filename = f"{safe_title}.docx"
+
+                # Prefer Desktop, fallback to Documents
+                desktop = os.path.join(os.path.expanduser("~"), "Desktop")
+                if not os.path.isdir(desktop):
+                    desktop = os.path.join(os.path.expanduser("~"), "Documents")
+                out_path = os.path.join(desktop, filename)
+
+                doc_result = doc_tool.execute(
+                    action="word", path=out_path, title=task[:120], content=result
+                )
+                if doc_result and doc_result.success:
+                    doc_path = out_path
+                    self.logger.info("Document saved: %s", doc_path)
+                else:
+                    self.logger.warning("Document generation failed: %s",
+                                        getattr(doc_result, 'error', 'unknown'))
+        except Exception as exc:
+            self.logger.warning("Auto-doc generation failed: %s", exc)
+
+        final_content = result
+        if doc_path:
+            final_content += f"\n\n---\n**Document saved:** {doc_path}"
+
+        yield {"type": "answer", "content": final_content}
 
     # ------------------------------------------------------------------
     # Research Data Gathering
