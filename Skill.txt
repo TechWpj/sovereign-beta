@@ -744,6 +744,58 @@ Use a consistent color palette across all documents:
 
 ---
 
+## Professional Formatting Standards
+
+These rules define the visual quality bar for all generated documents. Apply them in every new docx creation — they complement the code patterns above with explicit typographic and layout constraints.
+
+### Typography and Font Hierarchy
+
+Use a maximum of two font families: a sans-serif for headings (Arial, Helvetica, Roboto) and a readable serif or sans-serif for body text (Times New Roman, Garamond, Calibri, Open Sans).
+
+| Element | Size | Styling | Spacing |
+|---------|------|---------|---------|
+| Document Title (H1) | 24pt | Bold, Sans-Serif | 12pt after. 1-2 lines max |
+| Major Heading (H2) | 16-18pt | Bold, Sans-Serif | 12pt before, 6pt after |
+| Sub-Heading (H3) | 12-14pt | Bold, Sans-Serif | 12pt before, 4pt after |
+| Body Text | 11-12pt | Regular, Serif/Sans | 1.15x-1.5x line spacing. 0pt before, 8pt after |
+| Captions/Footnotes | 9pt | Italic, Body Font | Single spaced |
+
+### Page Layout Architecture
+
+- **Margins**: 1-inch (2.54 cm / 1440 DXA) on all sides. Ensures correct printing and sufficient whitespace.
+- **Alignment**: Left-align body text. Fully justified text creates irregular word spacing when generated programmatically.
+- **Orphan and Widow Control**: Always enable. Prevents single lines stranded at page top/bottom.
+- **Keep with Next**: Apply to all headings so they never sit alone at the bottom of a page.
+
+### Section Breaks and Separators
+
+- **Page Breaks**: Use hard page breaks before major chapters, appendices, or TOC. Never simulate with empty paragraphs.
+- **Section Breaks**: Only use continuous section breaks when changing column layouts or page orientation.
+- **Visual Separators**: Thin horizontal rules (0.5-1pt, light gray `D9D9D9`) between related thoughts within a section. Use sparingly — quiet visual pause, not a hard stop.
+
+### Header and Footer Standards
+
+- **First Page**: Distinct header/footer (usually blank or just a logo).
+- **Header Content**: Minimal, 9-10pt font. Document title left-aligned, date/version right-aligned.
+- **Footer Content**: Always include automated page numbering. Standard: "Page X of Y" centered.
+
+### Bullet and List Formatting
+
+- **Indentation**: 0.25-inch (360 DXA) hanging indent for all bullets.
+- **Depth Limit**: Never go deeper than two bullet levels. If a third level is needed, rewrite as paragraphs.
+- **Symbols**: Solid black circle for primary bullets, open circle or en-dash for secondary. No decorative checkmarks or arrows in formal reports.
+
+### Content Readability Metrics
+
+Apply these constraints when generating document content:
+
+- **Sentence Length**: Average 15-20 words. Break any sentence exceeding 30 words.
+- **Paragraph Length**: 3-5 sentences (75-100 words max). Avoid walls of text.
+- **Voice**: Active voice ("The team analyzed the data") over passive ("The data was analyzed by the team").
+- **Transitions**: Start new paragraphs with transitional phrases for logical flow.
+
+---
+
 ## Dependencies
 
 - **pandoc**: Text extraction
