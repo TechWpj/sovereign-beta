@@ -71,7 +71,7 @@ TITAN_CONTEXT_LENGTH: int = int(os.environ.get("TITAN_CONTEXT_LENGTH", "32768"))
 # ---------------------------------------------------------------------------
 # Fleet: Multi-Model Specialist Architecture
 # ---------------------------------------------------------------------------
-TITAN_FLEET_ENABLED: bool = _bool(os.environ.get("TITAN_FLEET_ENABLED", "false"))
+TITAN_FLEET_ENABLED: bool = _bool(os.environ.get("TITAN_FLEET_ENABLED", "true"))
 """Enable multi-model specialist fleet (Qwen tool + Phi reasoning + DeepSeek coding)."""
 
 # Tool Calling Specialist (Qwen2.5-3B-Instruct)
@@ -143,7 +143,7 @@ TITAN_DAG_MAX_PARALLEL: int = int(os.environ.get("TITAN_DAG_MAX_PARALLEL", "3"))
 TITAN_UI_AUTOMATION: bool = _bool(os.environ.get("TITAN_UI_AUTOMATION", "true"))
 """Enable pywinauto-based UI automation tools."""
 
-TITAN_VLM_ENABLED: bool = _bool(os.environ.get("TITAN_VLM_ENABLED", "false"))
+TITAN_VLM_ENABLED: bool = _bool(os.environ.get("TITAN_VLM_ENABLED", "true"))
 """Enable Vision Language Model for screen verification."""
 
 TITAN_VLM_NAME: str = os.environ.get("TITAN_VLM_NAME", "vikhyatk/moondream2")
