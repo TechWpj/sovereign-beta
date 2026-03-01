@@ -52,13 +52,13 @@ TITAN_MODEL_PATH: Optional[str] = os.environ.get("TITAN_MODEL_PATH")
 
 TITAN_MODEL_NAME: str = os.environ.get(
     "TITAN_MODEL_NAME",
-    "bartowski/microsoft_Phi-4-mini-instruct-GGUF",
+    "bartowski/Qwen2.5-14B-Instruct-GGUF",
 )
 """HuggingFace repo id for auto-download (llama-cpp backend)."""
 
 TITAN_MODEL_FILE: str = os.environ.get(
     "TITAN_MODEL_FILE",
-    "microsoft_Phi-4-mini-instruct-Q4_K_M.gguf",
+    "Qwen2.5-14B-Instruct-Q4_K_M.gguf",
 )
 """Specific GGUF filename within the repo."""
 
@@ -71,7 +71,7 @@ TITAN_CONTEXT_LENGTH: int = int(os.environ.get("TITAN_CONTEXT_LENGTH", "32768"))
 # ---------------------------------------------------------------------------
 # Fleet: Multi-Model Specialist Architecture
 # ---------------------------------------------------------------------------
-TITAN_FLEET_ENABLED: bool = _bool(os.environ.get("TITAN_FLEET_ENABLED", "true"))
+TITAN_FLEET_ENABLED: bool = _bool(os.environ.get("TITAN_FLEET_ENABLED", "false"))
 """Enable multi-model specialist fleet (Qwen tool + Phi reasoning + DeepSeek coding)."""
 
 # Tool Calling Specialist (Qwen2.5-3B-Instruct)

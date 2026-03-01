@@ -143,6 +143,7 @@ def create_enhanced_titan(config: Optional[Dict] = None):
             model, titan.tool_registry, max_iterations=15,
             tool_memory=titan.tool_memory,
         )
+        titan.react_agent.coding_model = model
         titan.deep_analysis = DeepAnalysisPipeline(
             model, titan.tool_registry, titan.vector_store,
             tool_memory=titan.tool_memory,
