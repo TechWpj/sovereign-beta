@@ -669,6 +669,15 @@ class TitanAPIServer:
                             last_user_msg, _re.IGNORECASE,
                         ))
 
+                    # Product info queries MUST go through agent for identity
+                    # skill injection (otherwise model responds as Phi/Microsoft)
+                    if not _needs_agent:
+                        _needs_agent = bool(ReActAgent._PRODUCT_INFO_RE.search(last_user_msg))
+
+                    # Document creation queries need agent for execution paths
+                    if not _needs_agent:
+                        _needs_agent = task_type in ("document_creation", "product_info")
+
                     if _needs_agent:
                         use_agent = True
                     elif task_type == "tool_use":
@@ -716,6 +725,17 @@ class TitanAPIServer:
                         fleet_system = (fleet_system + "\n" + cognitive_ctx).strip()
                     if conv_ctx:
                         fleet_system = (fleet_system + "\n" + conv_ctx).strip()
+                    # Inject skill content for fleet-routed queries
+                    _skill_reg = getattr(
+                        getattr(self, 'react_agent', None), '_skill_registry', None
+                    )
+                    if _skill_reg:
+                        try:
+                            _skill = _skill_reg.get_matched_content(last_user_msg)
+                            if _skill:
+                                fleet_system = (fleet_system + "\n\n" + _skill[:3000]).strip()
+                        except Exception:
+                            pass
                     async with gpu_scheduler.acquire(P0_CRITICAL):
                         response_text = await loop.run_in_executor(
                             None,
@@ -793,6 +813,17 @@ class TitanAPIServer:
                             effective_system = (effective_system + "\n" + cognitive_ctx).strip()
                         if conv_ctx:
                             effective_system = (effective_system + "\n" + conv_ctx).strip()
+                        # Inject skill content for model_nexus-routed queries
+                        _skill_reg = getattr(
+                            getattr(self, 'react_agent', None), '_skill_registry', None
+                        )
+                        if _skill_reg:
+                            try:
+                                _skill = _skill_reg.get_matched_content(last_user_msg)
+                                if _skill:
+                                    effective_system = (effective_system + "\n\n" + _skill[:3000]).strip()
+                            except Exception:
+                                pass
                         async with gpu_scheduler.acquire(P0_CRITICAL):
                             response_text = await loop.run_in_executor(
                                 None,

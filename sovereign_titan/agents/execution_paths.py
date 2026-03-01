@@ -894,6 +894,7 @@ class ExecutionPathRouter:
         self.outcomes: Dict[str, PathOutcome] = {}
         self._semantic_model = None  # Set via set_semantic_model()
         self._intent_cache: Dict[str, Any] = {}  # path_name -> list of embeddings
+        self._skill_registry = None  # Set via entry.py wiring
         self._load_outcomes()
         self._register_default_paths()
 
@@ -1785,14 +1786,27 @@ class ExecutionPathRouter:
 
         try:
             max_tokens = min(word_count * 2, 4096)
+            # Build system prompt — inject skill content if available
+            doc_system = (
+                "You are Sovereign Titan, a professional document writer. "
+                "Write well-structured, factual content using Markdown formatting. "
+                "Use # headings, ## subheadings, **bold**, *italic*, - bullets, "
+                "and --- page breaks. Output ONLY the document content, no commentary."
+            )
+            if self._skill_registry:
+                try:
+                    skill_content = self._skill_registry.get_matched_content(task)
+                    if skill_content:
+                        # Inject skill guidance (truncated to avoid overwhelming the context)
+                        doc_system += (
+                            "\n\nFollow these additional guidelines:\n"
+                            + skill_content[:3000]
+                        )
+                except Exception:
+                    pass
             content = self.model.generate(
                 prompt=prompt,
-                system=(
-                    "You are a professional document writer. Write well-structured, "
-                    "factual content using Markdown formatting. Use # headings, "
-                    "## subheadings, **bold**, *italic*, - bullets, and --- page "
-                    "breaks. Output ONLY the document content, no commentary."
-                ),
+                system=doc_system,
                 temperature=0.5,
                 max_tokens=max_tokens,
             )

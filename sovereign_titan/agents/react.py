@@ -1509,6 +1509,80 @@ COMMUNICATION RULES:
             return "background"
         return "inline"
 
+    # Product identity queries — must be answered from skill content,
+    # NEVER from the base model (which would respond as "Phi/Microsoft").
+    _PRODUCT_INFO_RE = re.compile(
+        r'\b(?:what are you|who (?:are|made|created|built|developed) you'
+        r'|what can you do|what is (?:sovereign\s*titan|titan|this (?:system|ai|tool))'
+        r'|tell me about (?:yourself|titan|sovereign)'
+        r'|who is (?:meredosia|your (?:creator|developer|maker))'
+        r'|what (?:tools|features|capabilities|models) do you (?:have|use|support)'
+        r'|how (?:do(?:es)? (?:titan|this|you|sovereign) work)'
+        r'|what company|hardware requirements|supported platforms'
+        r'|how.+get started'
+        r'|sovereign titan|meredosia sovereign)\b',
+        re.IGNORECASE,
+    )
+
+    def _try_product_info(self, task: str) -> Optional[Dict[str, Any]]:
+        """Fast-path for product identity queries.
+
+        Catches "what are you?", "who made you?", "what can you do?" etc.
+        and answers from the product-self-knowledge skill file instead of
+        letting the base model respond with its factory identity.
+        """
+        if not self._PRODUCT_INFO_RE.search(task):
+            return None
+
+        # Get skill content from SkillRegistry
+        skill_registry = getattr(self, '_skill_registry', None)
+        if not skill_registry:
+            return None
+
+        skill_content = skill_registry.get_content("product-self-knowledge")
+        if not skill_content:
+            return None
+
+        # Use the model to generate a natural answer FROM the skill content
+        if not self.model:
+            return None
+
+        prompt = (
+            f"User question: {task}\n\n"
+            f"Answer using ONLY the following product information. "
+            f"Be conversational and helpful. Do NOT introduce yourself as "
+            f"any other AI. You ARE Sovereign Titan.\n\n"
+            f"{skill_content[:4000]}\n\n"
+            f"Answer:"
+        )
+        try:
+            answer = self.model.generate(
+                prompt=prompt,
+                system=(
+                    "You are Sovereign Titan, an autonomous AI operating system "
+                    "created by Meredosia Sovereign. Answer product questions "
+                    "using the provided facts. NEVER say you are Phi, GPT, "
+                    "Claude, Gemini, or any other AI. You are Sovereign Titan."
+                ),
+                temperature=0.3,
+                max_tokens=500,
+            )
+            if answer:
+                answer = self._sanitize_answer(answer).strip()
+                if answer:
+                    self.logger.info("Product info fast-path for: %s", task[:60])
+                    return {
+                        "answer": answer,
+                        "reasoning_trace": [],
+                        "tools_used": [],
+                        "iterations": 0,
+                        "route": "product_info",
+                    }
+        except Exception as exc:
+            self.logger.debug("Product info generation failed: %s", exc)
+
+        return None
+
     def _try_fast_launch(self, task: str) -> Optional[Dict[str, Any]]:
         """Fast-path for 'open/launch X' when X is an installed app.
 
@@ -2100,6 +2174,13 @@ COMMUNICATION RULES:
         Returns:
             Dictionary with 'answer', 'reasoning_trace', and 'tools_used'
         """
+        # Fast path: product identity queries ("what are you?", "who made you?")
+        # Must run FIRST to prevent the base model from identifying as Phi/Microsoft.
+        product_info = self._try_product_info(task)
+        if product_info:
+            self._record_session_turn(task, product_info.get("answer", ""))
+            return product_info
+
         # Fast path: direct app launch (bypasses model completely)
         fast_launch = self._try_fast_launch(task)
         if fast_launch:
@@ -2689,6 +2770,12 @@ COMMUNICATION RULES:
             {"type": "tool_result", "tool": "...", "output": "...", "success": bool}
             {"type": "answer", "content": "..."}
         """
+        # Fast path: product identity queries ("what are you?")
+        product_info = self._try_product_info(task)
+        if product_info:
+            yield {"type": "answer", "content": product_info["answer"]}
+            return
+
         # Fast path: direct app launch (bypasses model completely)
         fast_launch = self._try_fast_launch(task)
         if fast_launch:

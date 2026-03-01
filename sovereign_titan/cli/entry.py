@@ -559,6 +559,14 @@ def create_enhanced_titan(config: Optional[Dict] = None):
             titan.react_agent.execution_path_router = path_router
         titan.execution_path_router = path_router
 
+        # Wire SkillRegistry into the execution path router so document
+        # generation can use skill content for professional formatting.
+        _skill_reg = getattr(
+            getattr(titan, 'react_agent', None), '_skill_registry', None
+        )
+        if _skill_reg:
+            path_router._skill_registry = _skill_reg
+
         # Wire the semantic embedding model into the path router so it
         # can match semantic_intents on execution paths.  The matcher is
         # initialised earlier (Semantic Routing section) but the path

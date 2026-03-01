@@ -78,9 +78,9 @@
   },
   "speak_text": {
     "path_name": "speak_text",
-    "success_count": 10,
+    "success_count": 11,
     "fail_count": 2,
-    "last_used": 1772252280.0735524,
+    "last_used": 1772367285.7183726,
     "last_error": "Step 1 (audio_control) failed: No text provided to speak"
   },
   "focus_window": {
@@ -107,15 +107,22 @@
   "bad": {
     "path_name": "bad",
     "success_count": 0,
-    "fail_count": 48,
-    "last_used": 1772366800.0096467,
+    "fail_count": 49,
+    "last_used": 1772368084.2079093,
     "last_error": "Step 's1' needs variable(s) {'found_url'} but no step provides them"
   },
   "create_document": {
     "path_name": "create_document",
-    "success_count": 11,
+    "success_count": 12,
     "fail_count": 0,
-    "last_used": 1772359300.8556461,
+    "last_used": 1772367252.9494197,
+    "last_error": ""
+  },
+  "research_and_report": {
+    "path_name": "research_and_report",
+    "success_count": 1,
+    "fail_count": 0,
+    "last_used": 1772367223.751007,
     "last_error": ""
   }
 }
