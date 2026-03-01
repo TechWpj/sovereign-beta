@@ -332,6 +332,7 @@ class DeepAnalysisPipeline:
 
     def _parse_prompt_plan(self, response: str, task: str) -> Dict[str, Any]:
         """Parse the 3-tier prompt plan from LLM response."""
+        self.logger.info("Raw plan response (%d chars): %s", len(response), response[:500])
         cleaned = re.sub(r"```(?:json)?\s*", "", response)
         cleaned = cleaned.strip().rstrip("`")
         cleaned = self._sanitize_json(cleaned)
@@ -403,6 +404,16 @@ class DeepAnalysisPipeline:
         # Fallback: try to parse as a plain array (old format)
         old_phases = self._parse_plan_array(response, task)
         if old_phases:
+            # Enforce minimum 5 phases on old-format plans too
+            if len(old_phases) < 5:
+                defaults = self._default_research_phases(task)
+                existing_names = {p["phase_name"].lower() for p in old_phases}
+                for dflt in defaults:
+                    if dflt["phase_name"].lower() not in existing_names:
+                        old_phases.append(dflt)
+                    if len(old_phases) >= 6:
+                        break
+                self.logger.info("Padded old-format plan to %d phases", len(old_phases))
             return {
                 "research_phases": old_phases,
                 "synthesis_steps": self._default_synthesis_steps(),
@@ -807,7 +818,7 @@ class DeepAnalysisPipeline:
             if tool:
                 research_registry.tools[tool_name] = tool
 
-        self.logger.debug(
+        self.logger.info(
             "Research tool registry: %d tools (%s)",
             len(research_registry.tools),
             list(research_registry.tools.keys()),
