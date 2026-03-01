@@ -109,6 +109,71 @@ class TestPydanticSchemas:
         result = validate_tool_params("nonexistent_tool", params)
         assert result == params
 
+    # --- PARAM_ALIASES coercion tests ---
+
+    def test_alias_ledger_write_param1_param2(self):
+        """Model sends param1/param2 instead of heading/content."""
+        from sovereign_titan.tools.schemas import validate_tool_params
+        result = validate_tool_params("ledger_write", {
+            "param1": "My Heading", "param2": "Some content",
+        })
+        assert result["heading"] == "My Heading"
+        assert result["content"] == "Some content"
+
+    def test_alias_ledger_write_title(self):
+        """Model sends title instead of heading."""
+        from sovereign_titan.tools.schemas import validate_tool_params
+        result = validate_tool_params("ledger_write", {
+            "title": "Research Notes", "content": "stuff",
+        })
+        assert result["heading"] == "Research Notes"
+
+    def test_alias_ledger_read_param1(self):
+        """Model sends param1 instead of heading for ledger_read."""
+        from sovereign_titan.tools.schemas import validate_tool_params
+        result = validate_tool_params("ledger_read", {"param1": "My Section"})
+        assert result["heading"] == "My Section"
+
+    def test_alias_web_fetch_query_to_url(self):
+        """Model sends query instead of url for web_fetch."""
+        from sovereign_titan.tools.schemas import validate_tool_params
+        result = validate_tool_params("web_fetch", {
+            "query": "https://example.com/page",
+        })
+        assert result["url"] == "https://example.com/page"
+
+    def test_alias_document_create_format_to_action(self):
+        """Model sends format instead of action for document_create."""
+        from sovereign_titan.tools.schemas import validate_tool_params
+        result = validate_tool_params("document_create", {
+            "format": "word", "content": "Hello world",
+        })
+        assert result["action"] == "word"
+
+    def test_alias_audio_control_text_to_value(self):
+        """Model sends text instead of value for audio_control."""
+        from sovereign_titan.tools.schemas import validate_tool_params
+        result = validate_tool_params("audio_control", {
+            "action": "speak", "text": "hello",
+        })
+        assert result["value"] == "hello"
+
+    def test_alias_no_overwrite_existing_canonical(self):
+        """Alias should NOT overwrite when canonical key already present."""
+        from sovereign_titan.tools.schemas import validate_tool_params
+        result = validate_tool_params("ledger_write", {
+            "heading": "Real Heading", "title": "Alias Heading",
+            "content": "data",
+        })
+        # heading was already present — title alias should be ignored
+        assert result["heading"] == "Real Heading"
+
+    def test_alias_no_effect_on_unaliased_tool(self):
+        """Tools without aliases should pass through unchanged."""
+        from sovereign_titan.tools.schemas import validate_tool_params
+        result = validate_tool_params("web_search", {"query": "test"})
+        assert result["query"] == "test"
+
     def test_web_fetch_invalid_url(self):
         from sovereign_titan.tools.schemas import WebFetchParams
         from pydantic import ValidationError

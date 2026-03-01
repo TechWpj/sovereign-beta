@@ -380,6 +380,45 @@ TOOL_SCHEMAS: Dict[str, type] = {
 }
 
 
+# ---------------------------------------------------------------------------
+# Parameter name aliases — coerce common model mistakes before validation
+# ---------------------------------------------------------------------------
+
+PARAM_ALIASES: Dict[str, Dict[str, str]] = {
+    "ledger_write": {
+        "param1": "heading",
+        "param2": "content",
+        "title": "heading",
+        "text": "content",
+        "body": "content",
+        "data": "content",
+    },
+    "ledger_read": {
+        "param1": "heading",
+        "title": "heading",
+        "section": "heading",
+        "name": "heading",
+    },
+    "web_fetch": {
+        "query": "url",
+        "search_query": "url",
+        "link": "url",
+        "href": "url",
+        "source": "url",
+    },
+    "document_create": {
+        "format": "action",
+        "type": "action",
+        "document_type": "action",
+        "doc_type": "action",
+    },
+    "audio_control": {
+        "text": "value",
+        "message": "value",
+    },
+}
+
+
 def validate_tool_params(tool_name: str, params: Dict[str, Any]) -> Dict[str, Any]:
     """Validate tool parameters against its Pydantic schema.
 
@@ -387,15 +426,37 @@ def validate_tool_params(tool_name: str, params: Dict[str, Any]) -> Dict[str, An
     Raises ``ValidationError`` if validation fails.
     Returns params unchanged if no schema exists for the tool.
 
-    Extra parameters not defined in the schema are silently stripped
-    before validation so that small-model hallucinations (e.g. ``_id``,
-    ``_type``) don't cause hard failures.
+    Parameter name aliases are applied first (e.g. ``param1`` → ``heading``
+    for ledger_write) so that common model mistakes are auto-corrected.
+    Extra parameters not defined in the schema are then silently stripped
+    so that small-model hallucinations don't cause hard failures.
     """
     schema_cls = TOOL_SCHEMAS.get(tool_name)
     if schema_cls is None:
         return params
 
-    # Strip unknown keys before validation — the model frequently
+    # Phase 1: Apply parameter name aliases for this tool
+    aliases = PARAM_ALIASES.get(tool_name)
+    if aliases:
+        coerced: Dict[str, Any] = {}
+        for k, v in params.items():
+            canonical = aliases.get(k)
+            if canonical and canonical not in params and canonical not in coerced:
+                # Alias hit — rename to the canonical field name
+                coerced[canonical] = v
+            else:
+                coerced[k] = v
+        if coerced != params:
+            import logging
+            logging.getLogger("ToolSchemas").debug(
+                "Coerced param names for %s: %s → %s",
+                tool_name,
+                set(params.keys()),
+                set(coerced.keys()),
+            )
+        params = coerced
+
+    # Phase 2: Strip unknown keys before validation — the model frequently
     # hallucinates extra params like "_id", "_type", "id", etc.
     known_fields = set(schema_cls.model_fields.keys())
     cleaned = {k: v for k, v in params.items() if k in known_fields}
