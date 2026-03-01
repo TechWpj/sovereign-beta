@@ -130,6 +130,7 @@ class PromptCompiler:
         tools_description: str = "",
         cognitive_context: str = "",
         task_guidance: str = "",
+        skill_content: str = "",
         hud_header: str = "",
         app_summary: str = "",
         verbosity_rules: str = "",
@@ -176,6 +177,11 @@ class PromptCompiler:
         if task_guidance:
             sections.append(PromptSection(
                 name="task_guidance", content=task_guidance, tier=3,
+            ))
+
+        if skill_content:
+            sections.append(PromptSection(
+                name="skill_content", content=skill_content, tier=3,
             ))
 
         if conversation_history:

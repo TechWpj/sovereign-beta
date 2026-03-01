@@ -24,6 +24,10 @@ SEMANTIC_INTENTS: Dict[str, List[str]] = {
         "search the web for current information",
         "install or uninstall software",
         "control system power shutdown restart sleep",
+        "click on a button or element on screen",
+        "automate browser actions like filling forms",
+        "inspect UI elements and accessibility tree",
+        "create a Word document or Excel spreadsheet or PDF",
     ],
     "research": [
         "verify a claim with credible sources",
@@ -33,6 +37,9 @@ SEMANTIC_INTENTS: Dict[str, List[str]] = {
         "research a topic and generate a document or report",
         "carry out research to produce a detailed report",
         "investigate and write a comprehensive document",
+        "look into this topic and save findings",
+        "deep dive into a subject and document it",
+        "gather information and expand knowledge",
     ],
     "analysis": [
         "compare the pros and cons of these options",
@@ -55,6 +62,9 @@ SEMANTIC_INTENTS: Dict[str, List[str]] = {
         "write a story or poem",
         "create a fictional narrative",
         "imagine a creative scenario",
+        "create generative art or algorithmic art",
+        "design a poster or visual artwork",
+        "build a website or landing page",
     ],
     "simple": [
         "define this word or concept",
@@ -74,6 +84,20 @@ SEMANTIC_INTENTS: Dict[str, List[str]] = {
         "help me with that thing",
         "fix it",
         "make it better",
+    ],
+    "product_info": [
+        "what are you and what can you do",
+        "who made you or who created this system",
+        "tell me about Sovereign Titan or Meredosia Sovereign",
+        "what models or tools does this system use",
+        "how does this AI system work",
+    ],
+    "document_creation": [
+        "create a Word document or docx file",
+        "generate a professional document with formatting",
+        "make a spreadsheet or Excel file",
+        "create a PDF report or presentation",
+        "write a Microsoft Word document about a topic",
     ],
 }
 
@@ -146,6 +170,21 @@ class TaskClassifier:
         "research": [
             (r'\b(verify|credible|citation|fact[- ]check|peer[- ]reviewed|evidence)\b', 1),
             (r'\b(source|reference)\b.+\b(reliable|credible|check)\b', 2),
+            (r'\b(research|investigate)\b.+\b(document|report|paper|write[\s-]*up)\b', 3),
+            (r'\b(deep|comprehensive|thorough)\s+research\b', 3),
+            (r'\b(look\s+into|find\s+out\s+about|deep\s+dive)\b', 2),
+        ],
+        "product_info": [
+            (r'\b(?:what are you|who (?:made|created|built) you|what can you do)\b', 5),
+            (r'\b(?:tell me about|what is)\b.+\b(?:titan|sovereign)\b', 5),
+            (r'\b(?:sovereign titan|meredosia)\b', 4),
+            (r'\bhow does (?:titan|this system|sovereign) work\b', 4),
+        ],
+        "document_creation": [
+            (r'\b(?:create|write|generate|make|build)\b.+\b(?:word\s*doc|docx|microsoft\s*word)\b', 4),
+            (r'\b(?:create|write|generate|make)\b.+\b(?:spreadsheet|excel|xlsx)\b', 4),
+            (r'\b(?:create|generate)\b.+\b(?:pdf|powerpoint|pptx|presentation|slides)\b', 4),
+            (r'\b(?:word|excel|pdf|docx|xlsx|pptx)\s+(?:document|file|report)\b', 3),
         ],
         "memory_recall": [
             (r'\b(?:what|do you)\b.+\b(?:we|were|was)\b.+\b(?:talking|discussing|said)\b', 3),

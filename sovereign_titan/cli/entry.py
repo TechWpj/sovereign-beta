@@ -285,6 +285,15 @@ def create_enhanced_titan(config: Optional[Dict] = None):
         import logging
         logging.getLogger("entry").debug("PromptRegistry init failed: %s", exc)
 
+    # Wire SkillRegistry into react_agent (loads *skill*.txt files for task-specific guidance)
+    try:
+        from sovereign_titan.prompts.skill_registry import SkillRegistry
+        if hasattr(titan, 'react_agent') and titan.react_agent:
+            titan.react_agent._skill_registry = SkillRegistry()
+    except Exception as exc:
+        import logging
+        logging.getLogger("entry").debug("SkillRegistry init failed: %s", exc)
+
     # Wire ObservationDistiller into react_agent (Phase 3: use reasoning model for better comprehension)
     try:
         from sovereign_titan.agents.distiller import ObservationDistiller

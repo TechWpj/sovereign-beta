@@ -239,6 +239,7 @@ COMMUNICATION RULES:
         self._bg_manager = None  # Wired in entry.py
         self._verbosity_override: Optional[str] = None
         self._prompt_registry = None  # Wired in entry.py
+        self._skill_registry = None  # Wired in entry.py
         self.distiller = None  # Wired in entry.py
         self._session = None  # ConversationSession — wired in entry.py
         self._prompt_compiler = None  # PromptCompiler — wired in entry.py
@@ -572,6 +573,16 @@ COMMUNICATION RULES:
             except Exception as exc:
                 self.logger.debug("Self-improvement guidance failed: %s", exc)
 
+        # Inject skill-specific guidance (matched from *skill*.txt files)
+        skill_guidance = ""
+        if hasattr(self, '_skill_registry') and self._skill_registry and query:
+            try:
+                skill_content = self._skill_registry.get_matched_content(query)
+                if skill_content:
+                    skill_guidance = skill_content
+            except Exception as exc:
+                self.logger.debug("Skill registry lookup failed: %s", exc)
+
         # If PromptCompiler is available, use it for token budgeting
         if self._prompt_compiler:
             try:
@@ -585,6 +596,7 @@ COMMUNICATION RULES:
                 sections = self._prompt_compiler.build_sections(
                     identity_and_format=base,
                     task_guidance=combined_guidance,
+                    skill_content=skill_guidance,
                     verbosity_rules=verbosity,
                 )
                 compiled = self._prompt_compiler.compile(sections)
@@ -601,6 +613,8 @@ COMMUNICATION RULES:
             base += f"\n\n{task_guidance}"
         if si_guidance:
             base += f"\n\n{si_guidance}"
+        if skill_guidance:
+            base += f"\n\n{skill_guidance}"
 
         if override:
             return override + "\n\n" + base
