@@ -39,8 +39,13 @@ class ContextLedger:
     Status footer.  Sections are ordered by insertion time.
     """
 
-    def __init__(self, filepath: str = "workspace/active_ledger.md") -> None:
+    def __init__(
+        self,
+        filepath: str = "workspace/active_ledger.md",
+        max_section_size: int = 0,
+    ) -> None:
         self.filepath = filepath
+        self.max_section_size = max_section_size or 50_000
         self.sections: OrderedDict[str, str] = OrderedDict()
         self._status: str = ""
         self._lock = threading.Lock()
@@ -52,6 +57,8 @@ class ContextLedger:
 
     def append_filtered_data(self, heading: str, content: str) -> None:
         """Append or replace distilled data under a heading and rebuild the file."""
+        if self.max_section_size and len(content) > self.max_section_size:
+            content = content[: self.max_section_size]
         with self._lock:
             self.sections[heading] = content
             self._write_to_disk()
@@ -103,6 +110,49 @@ class ContextLedger:
             if self._status:
                 lines.append(f"  Status: {self._status}")
             return "\n".join(lines)
+
+    def get_all_content(self) -> str:
+        """Return all sections concatenated (for consolidation)."""
+        with self._lock:
+            if not self.sections:
+                return ""
+            parts = []
+            for heading, content in self.sections.items():
+                parts.append(f"## {heading}\n{content}")
+            return "\n\n".join(parts)
+
+    def get_size_bytes(self) -> int:
+        """Return file size on disk (0 if file doesn't exist)."""
+        try:
+            return os.path.getsize(self.filepath)
+        except OSError:
+            return 0
+
+    def merge_from(self, other: "ContextLedger", headings: Optional[List[str]] = None) -> int:
+        """Copy sections from *other* into this ledger.
+
+        Args:
+            other: Source ledger to copy from.
+            headings: If given, only copy these headings. Otherwise copy all.
+
+        Returns:
+            Number of sections copied.
+        """
+        with other._lock:
+            source_sections = dict(other.sections)
+
+        copied = 0
+        with self._lock:
+            for heading, content in source_sections.items():
+                if headings and heading not in headings:
+                    continue
+                if self.max_section_size and len(content) > self.max_section_size:
+                    content = content[: self.max_section_size]
+                self.sections[heading] = content
+                copied += 1
+            if copied:
+                self._write_to_disk()
+        return copied
 
     # ------------------------------------------------------------------
     # Persistence

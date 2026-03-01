@@ -105,10 +105,18 @@ class LedgerWriteTool(BaseTool):
         if not self._ledger:
             return ToolResult(False, None, "Context ledger not initialized")
         if not heading:
-            return ToolResult(False, None, "No heading specified")
-        if not content:
-            return ToolResult(False, None, "No content specified")
-        self._ledger.append_filtered_data(heading, content[:4000])
+            return ToolResult(
+                False, None,
+                "No heading specified. Provide a descriptive heading like 'Key Statistics' or 'Historical Timeline'.",
+            )
+        if not content or not content.strip():
+            return ToolResult(
+                False, None,
+                "No content specified. You must include the actual text to save — "
+                "extract the key facts, statistics, or data points from the tool "
+                "result and pass them as the 'content' parameter.",
+            )
+        self._ledger.append_filtered_data(heading, content[:8000])
         return ToolResult(
             True,
             f"Saved {len(content)} chars under '{heading}'. "

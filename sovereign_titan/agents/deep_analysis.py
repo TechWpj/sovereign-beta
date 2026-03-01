@@ -1,4 +1,14 @@
-"""Deep Analysis Pipeline for multi-step, multi-prompt reasoning."""
+"""Deep Analysis Pipeline for multi-step, multi-prompt reasoning.
+
+Three-tier prompt plan architecture:
+  1. PROMPT PLAN   — overall task decomposition into research + synthesis
+  2. RESEARCH PLAN — per-phase research objectives with tool strategies
+  3. SYNTHESIS PLAN — multi-step synthesis with strict build order
+
+Each research phase runs in a fresh ReActAgent with ledger access.
+Synthesis reads the research ledger to build a professional document
+across multiple passes (outline → sections → polish).
+"""
 from __future__ import annotations
 
 import json
@@ -18,8 +28,9 @@ class DeepAnalysisPipeline:
     Multi-step reasoning pipeline that breaks complex tasks into phases.
 
     Each phase runs in a fresh context window with its own ReActAgent,
-    stores findings in vector memory, and a final synthesis step
-    combines all findings into a comprehensive result.
+    stores findings in vector memory and the context ledger, and a
+    multi-step synthesis pipeline combines all findings into a
+    comprehensive, professional document.
 
     For factual research tasks, delegates to MapReduceResearchDAG
     (parallel search + distill + synthesize) instead of sequential phases.
@@ -27,9 +38,9 @@ class DeepAnalysisPipeline:
 
     def __init__(
         self,
-        model_nexus: ModelNexus,
-        tool_registry: ToolRegistry,
-        vector_store: VectorMemoryStore,
+        model_nexus: "ModelNexus",
+        tool_registry: "ToolRegistry",
+        vector_store: "VectorMemoryStore",
         tool_memory=None,
         inner_monologue=None,
         distiller=None,
@@ -68,12 +79,11 @@ class DeepAnalysisPipeline:
         re.IGNORECASE,
     )
 
-    def _should_use_deep_analysis(self, task: str) -> Tuple[bool, Optional[str]]:
-        """Check if the task is appropriate for deep analysis.
+    # ------------------------------------------------------------------
+    # Pre-screening
+    # ------------------------------------------------------------------
 
-        Returns (True, None) if appropriate, or (False, None) if not.
-        Opinion and creative tasks should bypass deep analysis entirely.
-        """
+    def _should_use_deep_analysis(self, task: str) -> Tuple[bool, Optional[str]]:
         if self._OPINION_RE.search(task):
             return False, None
         if self._CREATIVE_RE.search(task):
@@ -81,7 +91,6 @@ class DeepAnalysisPipeline:
         return True, None
 
     def _is_factual_research(self, task: str) -> bool:
-        """Check if the task is factual research suitable for Map-Reduce DAG."""
         if self._OPINION_RE.search(task):
             return False
         if self._CREATIVE_RE.search(task):
@@ -89,7 +98,6 @@ class DeepAnalysisPipeline:
         return bool(self._FACTUAL_RESEARCH_RE.search(task))
 
     def _try_quick_answer(self, task: str) -> Optional[str]:
-        """Quick web search for factual queries before launching full pipeline."""
         if self._STOCK_RE.search(task):
             try:
                 result = self.tools.execute("web_search", query=task)
@@ -98,6 +106,10 @@ class DeepAnalysisPipeline:
             except Exception:
                 pass
         return None
+
+    # ------------------------------------------------------------------
+    # Main entry point
+    # ------------------------------------------------------------------
 
     def run_streaming(
         self,
@@ -114,6 +126,7 @@ class DeepAnalysisPipeline:
             {"type": "tool_result", "tool": "...", "output": "...", "success": bool, "phase": N}
             {"type": "phase_complete", "phase": N, "findings": "..."}
             {"type": "synthesis_start"}
+            {"type": "synthesis_step", "step": N, "name": "..."}
             {"type": "answer", "content": "..."}
         """
         # Pre-screening: reject tasks not suited for deep analysis
@@ -163,26 +176,60 @@ class DeepAnalysisPipeline:
             ledger.append_filtered_data("Task", task)
             ledger.set_status(f"Starting deep analysis ({task_id})")
 
-        try:
-            # Plan phases
-            phases = self._plan_phases(task)
-            self.logger.info("Planned %d phases for task: %s", len(phases), task[:80])
+        # Get synthesis ledger from workspace (if available)
+        workspace = getattr(self, '_workspace', None)
+        synthesis_ledger = None
+        if workspace:
+            try:
+                synthesis_ledger = workspace.get_task_env(f"synthesis_{task_id}")
+            except Exception:
+                pass
 
-            # Execute each phase
-            for i, phase_info in enumerate(phases):
+        try:
+            # ============================================================
+            # TIER 1: PROMPT PLAN — overall task decomposition
+            # ============================================================
+            prompt_plan = self._build_prompt_plan(task)
+            self.logger.info(
+                "Prompt plan: %d research phases, %d synthesis steps for: %s",
+                len(prompt_plan["research_phases"]),
+                len(prompt_plan["synthesis_steps"]),
+                task[:80],
+            )
+
+            if ledger:
+                ledger.append_filtered_data(
+                    "Prompt Plan",
+                    json.dumps(prompt_plan, indent=2)[:4000],
+                )
+
+            # ============================================================
+            # TIER 2: RESEARCH PLAN — execute each research phase
+            # ============================================================
+            research_phases = prompt_plan["research_phases"]
+            for i, phase_info in enumerate(research_phases):
                 if ledger:
                     ledger.set_status(
-                        f"Phase {i + 1} of {len(phases)}: {phase_info['phase_name']}"
+                        f"Research Phase {i + 1} of {len(research_phases)}: "
+                        f"{phase_info.get('phase_name', 'Research')}"
                     )
                 yield from self._run_phase(
                     i + 1, phase_info, task_id, collection, task,
                     system_prompt_override,
+                    total_phases=len(research_phases),
                 )
 
-            # Synthesis
+            # ============================================================
+            # TIER 3: SYNTHESIS PLAN — multi-step document building
+            # ============================================================
             if ledger:
                 ledger.set_status("Synthesizing final document...")
-            yield from self._synthesize(task, collection, len(phases))
+
+            synthesis_steps = prompt_plan.get("synthesis_steps", [])
+            yield from self._synthesize_multi_step(
+                task, collection, len(research_phases),
+                synthesis_steps, synthesis_ledger,
+            )
 
         except Exception as exc:
             self.logger.error("Deep analysis error: %s", exc)
@@ -203,75 +250,228 @@ class DeepAnalysisPipeline:
                 except Exception:
                     pass
 
-    def _plan_phases(self, task: str) -> List[Dict[str, str]]:
-        """Use the LLM to break the task into research phases."""
-        tool_names = ", ".join(self.tools.list_tools()[:10])
+    # ------------------------------------------------------------------
+    # TIER 1: Prompt Plan — task decomposition
+    # ------------------------------------------------------------------
+
+    def _build_prompt_plan(self, task: str) -> Dict[str, Any]:
+        """Build a 3-tier prompt plan: overall → research → synthesis.
+
+        Returns a dict with:
+          - research_phases: List of phase dicts (5-8 phases)
+          - synthesis_steps: List of synthesis step dicts
+          - document_style: str describing expected output format
+        """
+        tool_names = ", ".join(self.tools.list_tools()[:12])
+
+        # Detect if skill docs should shape the output
+        skill_guidance = self._get_skill_guidance(task)
 
         plan_prompt = (
-            f"Break this research task into 3-5 phases.\n\n"
-            f"Task: {task}\n\n"
-            f"Tools available: {tool_names}\n\n"
-            f'Return a JSON array. Example:\n'
-            f'[{{"phase_name": "Background Research", "description": "Search for background information on the topic", "tools_to_use": "web_search, web_fetch"}},\n'
-            f' {{"phase_name": "Data Collection", "description": "Gather specific statistics and data points", "tools_to_use": "web_search, web_fetch"}},\n'
-            f' {{"phase_name": "Analysis", "description": "Analyze and verify the collected data", "tools_to_use": "calculator, code_execute"}}]\n\n'
-            f"Return ONLY the JSON array."
+            f"You are a research planner designing a comprehensive investigation.\n\n"
+            f"TASK: {task}\n\n"
+            f"AVAILABLE TOOLS: {tool_names}\n\n"
+        )
+        if skill_guidance:
+            plan_prompt += (
+                f"DOCUMENT FORMAT GUIDANCE:\n{skill_guidance[:1500]}\n\n"
+            )
+        plan_prompt += (
+            "Design a 3-tier plan:\n\n"
+            "1. RESEARCH PHASES (5-8 phases): Each phase has a specific research objective.\n"
+            "   Early phases gather broad context, middle phases collect specific data,\n"
+            "   later phases cross-verify and fill gaps.\n\n"
+            "2. SYNTHESIS STEPS (3-4 steps): How to build the final document.\n"
+            "   Step 1: Create detailed outline with section headings\n"
+            "   Step 2: Write body sections using research data\n"
+            "   Step 3: Write introduction and conclusion\n"
+            "   Step 4: Final polish and fact-check\n\n"
+            "3. DOCUMENT STYLE: Brief description of the expected output format.\n\n"
+            "Return a JSON object with this structure:\n"
+            '{\n'
+            '  "research_phases": [\n'
+            '    {"phase_name": "...", "description": "...", "tools_to_use": "web_search, web_fetch",\n'
+            '     "data_targets": "specific facts/stats to find"}\n'
+            '  ],\n'
+            '  "synthesis_steps": [\n'
+            '    {"step_name": "...", "description": "...", "depends_on": "all research"}\n'
+            '  ],\n'
+            '  "document_style": "professional research report with citations"\n'
+            '}\n\n'
+            "Return ONLY the JSON object."
         )
 
         response = self.model.generate(
             prompt=plan_prompt,
-            system="You are a research planner. Return only a valid JSON array.",
+            system="You are a research planner. Return only a valid JSON object.",
             temperature=0.3,
-            max_tokens=512,
+            max_tokens=1024,
         )
 
-        return self._parse_plan(response, task)
+        return self._parse_prompt_plan(response, task)
 
-    @staticmethod
-    def _sanitize_json(text: str) -> str:
-        """Clean common LLM JSON mistakes before parsing."""
-        # Strip <think>...</think> blocks
-        text = re.sub(r'<think>.*?</think>\s*', '', text, flags=re.DOTALL)
-        # Remove control characters except \n \r \t
-        text = re.sub(r'[\x00-\x08\x0b\x0c\x0e-\x1f]', '', text)
-        # Remove trailing commas before } or ]
-        text = re.sub(r',\s*([}\]])', r'\1', text)
-        return text
-
-    def _parse_plan(self, response: str, task: str = "") -> List[Dict[str, str]]:
-        """Parse the LLM's phase plan from JSON."""
-        # Strip markdown code fences if present
+    def _parse_prompt_plan(self, response: str, task: str) -> Dict[str, Any]:
+        """Parse the 3-tier prompt plan from LLM response."""
         cleaned = re.sub(r"```(?:json)?\s*", "", response)
         cleaned = cleaned.strip().rstrip("`")
         cleaned = self._sanitize_json(cleaned)
 
-        # Find the array bounds
-        start = cleaned.find("[")
-        end = cleaned.rfind("]")
-
-        phases = None
+        parsed = None
+        # Try parsing as a JSON object
+        start = cleaned.find("{")
+        end = cleaned.rfind("}")
         if start >= 0 and end > start:
-            json_str = cleaned[start : end + 1]
-            for attempt_str in (json_str,):
-                try:
-                    phases = json.loads(attempt_str)
-                    break
-                except json.JSONDecodeError:
-                    pass
-
-            if phases is None:
-                # Fix single quotes, unquoted keys, and newlines inside strings
+            json_str = cleaned[start:end + 1]
+            try:
+                parsed = json.loads(json_str)
+            except json.JSONDecodeError:
+                # Fix common issues
                 fixed = json_str.replace("'", '"')
                 fixed = re.sub(r'(?<=[{\[,])\s*(\w+)\s*:', r' "\1":', fixed)
-                # Collapse stray newlines inside string values
-                fixed = re.sub(r'(?<=": ")([^"]*)\n([^"]*")', r'\1 \2', fixed)
                 try:
-                    phases = json.loads(fixed)
+                    parsed = json.loads(fixed)
                 except json.JSONDecodeError:
                     pass
 
-        # Third attempt: extract individual JSON objects if array parse failed
-        if not isinstance(phases, list) or len(phases) == 0:
+        # Extract and validate
+        if isinstance(parsed, dict):
+            research = parsed.get("research_phases", [])
+            synthesis = parsed.get("synthesis_steps", [])
+            doc_style = parsed.get("document_style", "")
+
+            # Validate research phases
+            valid_research = []
+            for p in research:
+                if isinstance(p, dict) and "phase_name" in p and "description" in p:
+                    valid_research.append({
+                        "phase_name": str(p["phase_name"]),
+                        "description": str(p["description"]),
+                        "tools_to_use": str(p.get("tools_to_use", "web_search, web_fetch")),
+                        "data_targets": str(p.get("data_targets", "")),
+                    })
+
+            # Validate synthesis steps
+            valid_synthesis = []
+            for s in synthesis:
+                if isinstance(s, dict) and "step_name" in s:
+                    valid_synthesis.append({
+                        "step_name": str(s["step_name"]),
+                        "description": str(s.get("description", "")),
+                    })
+
+            if valid_research:
+                return {
+                    "research_phases": valid_research,
+                    "synthesis_steps": valid_synthesis or self._default_synthesis_steps(),
+                    "document_style": str(doc_style) if doc_style else "comprehensive research document",
+                }
+
+        # Fallback: try to parse as a plain array (old format)
+        old_phases = self._parse_plan_array(response, task)
+        if old_phases:
+            return {
+                "research_phases": old_phases,
+                "synthesis_steps": self._default_synthesis_steps(),
+                "document_style": "comprehensive research document",
+            }
+
+        # Last resort: default 6-phase plan
+        self.logger.warning("Could not parse prompt plan, using default 6-phase plan")
+        return {
+            "research_phases": self._default_research_phases(task),
+            "synthesis_steps": self._default_synthesis_steps(),
+            "document_style": "comprehensive research document",
+        }
+
+    def _default_research_phases(self, task: str) -> List[Dict[str, str]]:
+        """Task-aware 6-phase default research plan."""
+        return [
+            {
+                "phase_name": "Background & Context",
+                "description": f"Search for foundational background information about: {task}",
+                "tools_to_use": "web_search, web_fetch",
+                "data_targets": "definitions, history, key concepts",
+            },
+            {
+                "phase_name": "Key Data Collection",
+                "description": f"Gather specific statistics, numbers, and factual data about: {task}",
+                "tools_to_use": "web_search, web_fetch",
+                "data_targets": "statistics, percentages, financial data, dates",
+            },
+            {
+                "phase_name": "Expert Perspectives",
+                "description": f"Find expert opinions, analysis, and authoritative sources about: {task}",
+                "tools_to_use": "web_search, web_fetch",
+                "data_targets": "expert quotes, institutional reports, academic findings",
+            },
+            {
+                "phase_name": "Comparative Analysis",
+                "description": f"Gather comparison data, alternatives, and competing viewpoints about: {task}",
+                "tools_to_use": "web_search, web_fetch",
+                "data_targets": "comparisons, pros/cons, trade-offs",
+            },
+            {
+                "phase_name": "Recent Developments",
+                "description": f"Find the most recent news, updates, and emerging trends about: {task}",
+                "tools_to_use": "web_search, web_fetch",
+                "data_targets": "2024-2025 developments, breaking news, upcoming changes",
+            },
+            {
+                "phase_name": "Gap Analysis & Verification",
+                "description": f"Verify key claims from earlier phases and fill information gaps about: {task}",
+                "tools_to_use": "web_search, web_fetch, calculator",
+                "data_targets": "fact-check earlier findings, missing data points",
+            },
+        ]
+
+    @staticmethod
+    def _default_synthesis_steps() -> List[Dict[str, str]]:
+        """Default 4-step synthesis plan."""
+        return [
+            {
+                "step_name": "Outline & Structure",
+                "description": "Create a detailed document outline with section headings based on all research data",
+            },
+            {
+                "step_name": "Body Sections",
+                "description": "Write each body section using specific facts, statistics, and quotes from the research",
+            },
+            {
+                "step_name": "Introduction & Conclusion",
+                "description": "Write a compelling introduction and data-supported conclusion",
+            },
+            {
+                "step_name": "Polish & Fact-Check",
+                "description": "Final review for accuracy, flow, and professional formatting",
+            },
+        ]
+
+    def _parse_plan_array(self, response: str, task: str) -> Optional[List[Dict[str, str]]]:
+        """Try to parse response as a JSON array of phases (legacy format)."""
+        cleaned = re.sub(r"```(?:json)?\s*", "", response)
+        cleaned = cleaned.strip().rstrip("`")
+        cleaned = self._sanitize_json(cleaned)
+
+        start = cleaned.find("[")
+        end = cleaned.rfind("]")
+        if start < 0 or end <= start:
+            return None
+
+        json_str = cleaned[start:end + 1]
+        phases = None
+        try:
+            phases = json.loads(json_str)
+        except json.JSONDecodeError:
+            fixed = json_str.replace("'", '"')
+            fixed = re.sub(r'(?<=[{\[,])\s*(\w+)\s*:', r' "\1":', fixed)
+            fixed = re.sub(r'(?<=": ")([^"]*)\n([^"]*")', r'\1 \2', fixed)
+            try:
+                phases = json.loads(fixed)
+            except json.JSONDecodeError:
+                pass
+
+        if not isinstance(phases, list) or not phases:
+            # Try regex extraction
             obj_pattern = re.compile(
                 r'\{\s*"phase_name"\s*:\s*"([^"]+)"\s*,\s*'
                 r'"description"\s*:\s*"([^"]+)"'
@@ -285,38 +485,22 @@ class DeepAnalysisPipeline:
                     for m in matches
                 ]
 
-        if isinstance(phases, list) and len(phases) > 0:
-            # Validate each phase has required fields
+        if isinstance(phases, list) and phases:
             valid = []
             for p in phases:
                 if isinstance(p, dict) and "phase_name" in p and "description" in p:
                     valid.append({
                         "phase_name": str(p["phase_name"]),
                         "description": str(p["description"]),
-                        "tools_to_use": str(p.get("tools_to_use", "")),
+                        "tools_to_use": str(p.get("tools_to_use", "web_search, web_fetch")),
+                        "data_targets": str(p.get("data_targets", "")),
                     })
-            if valid:
-                return valid
+            return valid if valid else None
+        return None
 
-        # Fallback: create a task-aware 3-phase plan
-        self.logger.warning("Could not parse phase plan, using default 3-phase plan")
-        return [
-            {
-                "phase_name": "Initial Research",
-                "description": f"Search for key facts and current information about: {task}",
-                "tools_to_use": "web_search, web_fetch",
-            },
-            {
-                "phase_name": "Deep Investigation",
-                "description": f"Fetch detailed articles and gather specific data about: {task}",
-                "tools_to_use": "web_search, web_fetch",
-            },
-            {
-                "phase_name": "Analysis & Verification",
-                "description": f"Cross-check findings, verify data accuracy, and identify key conclusions about: {task}",
-                "tools_to_use": "web_search, web_fetch, calculator",
-            },
-        ]
+    # ------------------------------------------------------------------
+    # TIER 2: Research Phase Execution
+    # ------------------------------------------------------------------
 
     def _run_phase(
         self,
@@ -326,12 +510,14 @@ class DeepAnalysisPipeline:
         collection: str,
         original_task: str,
         system_prompt_override: Optional[str] = None,
+        total_phases: int = 6,
     ) -> Generator[Dict[str, Any], None, None]:
         """Run a single research phase with a fresh ReActAgent."""
         from sovereign_titan.agents.react import ReActAgent
 
         phase_name = phase_info["phase_name"]
         description = phase_info["description"]
+        data_targets = phase_info.get("data_targets", "")
 
         yield {
             "type": "phase_start",
@@ -358,46 +544,58 @@ class DeepAnalysisPipeline:
 
         # Build focused prompt for this phase
         phase_prompt = (
-            f"You are conducting Phase {phase_num} of a deep analysis.\n"
+            f"You are conducting Research Phase {phase_num} of {total_phases} "
+            f"in a deep analysis.\n"
             f"Original task: {original_task}\n\n"
             f"Phase: {phase_name}\n"
             f"Objective: {description}\n"
         )
+        if data_targets:
+            phase_prompt += f"DATA TARGETS: Find specifically: {data_targets}\n"
         if memory_context:
             phase_prompt += (
                 f"\nPrior findings from earlier phases:\n{memory_context}\n"
             )
         phase_prompt += (
             f"\nUse the available tools to thoroughly investigate this phase. "
-            f"Gather concrete facts, data, and evidence. "
-            f"CRITICAL: After each successful web_search or web_fetch, use the "
-            f"ledger_write tool to save the key facts, statistics, names, dates, "
-            f"and data points you found. Use descriptive headings like "
-            f"'Nuclear Plants in Illinois' or 'Economic Impact Data'. "
-            f"This saved data will be used to write the final document."
+            f"Gather concrete facts, data, and evidence.\n\n"
+            f"CRITICAL INSTRUCTIONS:\n"
+            f"1. After EVERY successful web_search or web_fetch, IMMEDIATELY use "
+            f"ledger_write to save the key facts you found.\n"
+            f"2. Use descriptive headings like '{phase_name} — Key Statistics' or "
+            f"'{phase_name} — Source Data'.\n"
+            f"3. The content parameter MUST contain the actual data — copy the "
+            f"relevant facts, numbers, quotes, and URLs from the search results.\n"
+            f"4. Do NOT call ledger_write with empty content.\n"
+            f"5. This saved data will be used to write the final professional document."
         )
 
-        # Create a fresh agent for this phase, wiring in skill registry
-        # and prompt infrastructure so skill content injects into phases.
+        # Inject skill guidance if the task involves document creation
+        skill_guidance = self._get_skill_guidance(original_task)
+        if skill_guidance:
+            phase_prompt += (
+                f"\n\nDOCUMENT FORMAT CONTEXT: The final output should follow "
+                f"professional formatting standards. Keep this in mind when "
+                f"collecting data — gather enough detail for a thorough document."
+            )
+
+        # Create a fresh agent for this phase — increased iterations for depth
         agent = ReActAgent(
-            self.model, self.tools, max_iterations=10,
+            self.model, self.tools, max_iterations=15,
             tool_memory=self.tool_memory,
             inner_monologue=self.inner_monologue,
         )
         # Wire subsystems from the parent agent (if available via entry.py)
-        if hasattr(self, '_skill_registry') and self._skill_registry:
-            agent._skill_registry = self._skill_registry
-        if hasattr(self, '_prompt_compiler') and self._prompt_compiler:
-            agent._prompt_compiler = self._prompt_compiler
-        if hasattr(self, '_prompt_registry') and self._prompt_registry:
-            agent._prompt_registry = self._prompt_registry
-        # Wire context ledger so phase agents can read accumulated research
-        if hasattr(self, '_context_ledger') and self._context_ledger:
-            agent._context_ledger = self._context_ledger
+        for attr in (
+            '_skill_registry', '_prompt_compiler', '_prompt_registry',
+            '_context_ledger', '_workspace',
+        ):
+            val = getattr(self, attr, None)
+            if val:
+                setattr(agent, attr, val)
 
         # Run the agent and yield its events with phase annotation.
-        # CRITICAL: Accumulate raw tool results (web_search, web_fetch)
-        # as a reference document so synthesis has actual data to work with.
+        # Accumulate raw tool results as reference data.
         findings = ""
         raw_research_parts: List[str] = []
         _RESEARCH_TOOLS = {"web_search", "web_fetch"}
@@ -408,20 +606,16 @@ class DeepAnalysisPipeline:
             if event["type"] == "answer":
                 findings = event["content"]
             elif event["type"] == "tool_result":
-                # Capture successful research tool outputs as raw reference data
                 if event.get("success") and event.get("tool") in _RESEARCH_TOOLS:
                     output = event.get("output", "")
                     if output and len(output) > 20:
                         label = event["tool"].upper()
-                        # Truncate individual results to keep memory manageable
                         raw_research_parts.append(
                             f"[{label}]:\n{output[:3000]}"
                         )
-                # Pass through inner events with phase number
                 event["phase"] = phase_num
                 yield event
             else:
-                # Pass through inner events with phase number
                 event["phase"] = phase_num
                 yield event
 
@@ -440,7 +634,6 @@ class DeepAnalysisPipeline:
                 task=original_task,
             )
             if distilled is None:
-                # Null-state: distiller found no relevant data — drop this chunk
                 self.logger.info(
                     "Phase %d findings dropped by distiller (no relevant data)",
                     phase_num,
@@ -453,19 +646,16 @@ class DeepAnalysisPipeline:
                 )
                 findings = distilled
 
-        # Combine agent answer with raw research data.
-        # The raw research ensures actual facts survive even if the
-        # agent's answer was vague.
+        # Combine agent answer with raw research data
         combined = ""
         if findings:
             combined += f"Agent summary:\n{findings}\n\n"
         if raw_research:
             combined += f"Raw research data:\n{raw_research}"
-        # Truncate to avoid overwhelming vector memory (keep first 8000 chars)
-        if len(combined) > 8000:
-            combined = combined[:8000] + "\n[...truncated]"
+        if len(combined) > 10000:
+            combined = combined[:10000] + "\n[...truncated]"
 
-        # Store combined findings + raw research in vector memory
+        # Store in vector memory
         if combined.strip():
             try:
                 doc_id = self.vector_store.add(
@@ -480,14 +670,13 @@ class DeepAnalysisPipeline:
             except Exception as exc:
                 self.logger.warning("Failed to store phase findings: %s", exc)
 
-            # Also write to Context Ledger so subsequent phase agents can
-            # read accumulated research via ledger_read_toc / ledger_read
+            # Write to Context Ledger for subsequent phase agents
             ledger = getattr(self, '_context_ledger', None)
             if ledger:
                 try:
                     ledger.append_filtered_data(
                         f"Phase {phase_num}: {phase_name}",
-                        combined[:4000],
+                        combined[:6000],
                     )
                 except Exception as exc:
                     self.logger.debug("Ledger write failed for phase %d: %s", phase_num, exc)
@@ -500,25 +689,250 @@ class DeepAnalysisPipeline:
             "findings": combined.strip() or "(No findings produced)",
         }
 
-    def _synthesize(
+    # ------------------------------------------------------------------
+    # TIER 3: Multi-Step Synthesis
+    # ------------------------------------------------------------------
+
+    def _synthesize_multi_step(
         self,
         task: str,
         collection: str,
         phase_count: int,
+        synthesis_steps: List[Dict[str, str]],
+        synthesis_ledger=None,
     ) -> Generator[Dict[str, Any], None, None]:
-        """Retrieve all findings and produce a comprehensive synthesis."""
+        """Multi-step synthesis: outline → body → intro/conclusion → polish.
+
+        Uses a dedicated synthesis ledger to build the document incrementally
+        across multiple LLM passes, each with a strict purpose.
+        """
         yield {"type": "synthesis_start"}
 
-        # PRIMARY: Read from Context Ledger — this has structured data
-        # that agents wrote during research phases via ledger_write tool,
-        # plus the raw research data we stored after each phase.
+        # Gather all research data
+        all_findings = self._gather_all_findings(task, collection)
+        if not all_findings:
+            yield {
+                "type": "answer",
+                "content": "Unable to synthesize — no findings were produced during research phases.",
+            }
+            return
+
+        # Get skill guidance for professional formatting
+        skill_guidance = self._get_skill_guidance(task)
+
+        if not synthesis_steps:
+            synthesis_steps = self._default_synthesis_steps()
+
+        # Cap research data to leave room for synthesis output
+        if len(all_findings) > 16000:
+            all_findings = all_findings[:16000] + "\n[...additional data truncated]"
+
+        self.logger.info(
+            "Synthesis starting: %d chars of research data, %d steps",
+            len(all_findings), len(synthesis_steps),
+        )
+
+        # ---- Step 1: Outline & Structure ----
+        step_name = synthesis_steps[0].get("step_name", "Outline") if synthesis_steps else "Outline"
+        yield {"type": "synthesis_step", "step": 1, "name": step_name}
+
+        outline_prompt = (
+            f"Create a detailed OUTLINE for a professional research document.\n\n"
+            f"Topic: {task}\n\n"
+            f"Research data available:\n{all_findings[:8000]}\n\n"
+        )
+        if skill_guidance:
+            outline_prompt += f"FORMAT GUIDANCE:\n{skill_guidance[:1500]}\n\n"
+        outline_prompt += (
+            "Create a hierarchical outline with:\n"
+            "- Document title\n"
+            "- Section headings (## level) with brief descriptions of what each covers\n"
+            "- Sub-sections where appropriate\n"
+            "- Notes on which research data maps to which section\n\n"
+            "Output the outline in markdown format."
+        )
+
+        outline = self.model.generate(
+            prompt=outline_prompt,
+            system=(
+                "You are a document architect. Create detailed, well-structured "
+                "outlines that map research data to document sections."
+            ),
+            temperature=0.3,
+            max_tokens=1500,
+        )
+
+        if synthesis_ledger:
+            try:
+                synthesis_ledger.append_filtered_data("Document Outline", outline)
+            except Exception:
+                pass
+
+        # ---- Step 2: Body Sections ----
+        step_name = synthesis_steps[1].get("step_name", "Body") if len(synthesis_steps) > 1 else "Body"
+        yield {"type": "synthesis_step", "step": 2, "name": step_name}
+
+        body_prompt = (
+            f"Write the BODY SECTIONS of a professional research document.\n\n"
+            f"Topic: {task}\n\n"
+            f"DOCUMENT OUTLINE:\n{outline}\n\n"
+            f"RESEARCH DATA:\n{all_findings}\n\n"
+        )
+        if skill_guidance:
+            body_prompt += f"FORMAT GUIDANCE:\n{skill_guidance[:1500]}\n\n"
+        body_prompt += (
+            "INSTRUCTIONS:\n"
+            "1. Follow the outline structure exactly\n"
+            "2. Use SPECIFIC facts, statistics, numbers, and quotes from the research data\n"
+            "3. NEVER fabricate data — only use information from the research above\n"
+            "4. Use markdown headings (## Section Name)\n"
+            "5. Include specific data points: numbers, percentages, dates, names\n"
+            "6. Write at least 1000 words of body content\n"
+            "7. Do NOT write the introduction or conclusion yet\n\n"
+            "Write the body sections now."
+        )
+
+        body = self.model.generate(
+            prompt=body_prompt,
+            system=(
+                "You are an expert research writer. Write detailed, fact-rich body "
+                "sections using only the provided research data. Never fabricate information."
+            ),
+            temperature=0.4,
+            max_tokens=4096,
+        )
+
+        if synthesis_ledger:
+            try:
+                synthesis_ledger.append_filtered_data("Body Sections", body)
+            except Exception:
+                pass
+
+        # ---- Step 3: Introduction & Conclusion ----
+        step_name = synthesis_steps[2].get("step_name", "Intro & Conclusion") if len(synthesis_steps) > 2 else "Intro & Conclusion"
+        yield {"type": "synthesis_step", "step": 3, "name": step_name}
+
+        intro_conclusion_prompt = (
+            f"Write the INTRODUCTION and CONCLUSION for this research document.\n\n"
+            f"Topic: {task}\n\n"
+            f"DOCUMENT BODY (already written):\n{body[:6000]}\n\n"
+            f"KEY RESEARCH FINDINGS:\n{all_findings[:4000]}\n\n"
+            "INSTRUCTIONS:\n"
+            "1. Write a compelling introduction (2-3 paragraphs) that:\n"
+            "   - Opens with a hook or key statistic\n"
+            "   - Provides context for why this topic matters\n"
+            "   - Previews the document structure\n"
+            "2. Write a thorough conclusion (2-3 paragraphs) that:\n"
+            "   - Summarizes key findings with specific data points\n"
+            "   - Draws meaningful conclusions from the research\n"
+            "   - Provides forward-looking implications or recommendations\n\n"
+            "Format as:\n"
+            "## Introduction\n[text]\n\n## Conclusion\n[text]"
+        )
+
+        intro_conclusion = self.model.generate(
+            prompt=intro_conclusion_prompt,
+            system=(
+                "You are an expert research writer. Write compelling introductions "
+                "and data-supported conclusions."
+            ),
+            temperature=0.4,
+            max_tokens=2048,
+        )
+
+        if synthesis_ledger:
+            try:
+                synthesis_ledger.append_filtered_data("Introduction & Conclusion", intro_conclusion)
+            except Exception:
+                pass
+
+        # ---- Step 4: Final Assembly & Polish ----
+        step_name = synthesis_steps[3].get("step_name", "Polish") if len(synthesis_steps) > 3 else "Polish"
+        yield {"type": "synthesis_step", "step": 4, "name": step_name}
+
+        # Parse intro and conclusion from the combined output
+        intro_text = ""
+        conclusion_text = ""
+        intro_match = re.search(
+            r'##\s*Introduction\s*\n(.*?)(?=##\s*Conclusion|\Z)',
+            intro_conclusion, re.DOTALL | re.IGNORECASE,
+        )
+        conclusion_match = re.search(
+            r'##\s*Conclusion\s*\n(.*)',
+            intro_conclusion, re.DOTALL | re.IGNORECASE,
+        )
+        if intro_match:
+            intro_text = intro_match.group(1).strip()
+        if conclusion_match:
+            conclusion_text = conclusion_match.group(1).strip()
+
+        # If we couldn't parse sections, use the whole thing as intro
+        if not intro_text and not conclusion_text:
+            intro_text = intro_conclusion
+
+        # Assemble final document
+        title_match = re.search(r'^#\s+(.+)', outline)
+        title = title_match.group(1).strip() if title_match else task
+
+        final_doc = f"# {title}\n\n"
+        if intro_text:
+            final_doc += f"## Introduction\n\n{intro_text}\n\n"
+        final_doc += body
+        if conclusion_text:
+            final_doc += f"\n\n## Conclusion\n\n{conclusion_text}\n"
+
+        # Final polish pass — clean up formatting issues
+        polish_prompt = (
+            f"Review and polish this research document. Fix any:\n"
+            f"- Formatting inconsistencies\n"
+            f"- Duplicate headings\n"
+            f"- Incomplete sentences\n"
+            f"- Missing transitions between sections\n\n"
+            f"DOCUMENT:\n{final_doc[:12000]}\n\n"
+            f"Return the polished document. Preserve ALL factual content — "
+            f"do not remove data or shorten sections. Only improve flow, "
+            f"fix formatting, and add transitions where needed."
+        )
+
+        polished = self.model.generate(
+            prompt=polish_prompt,
+            system=(
+                "You are a document editor. Polish the formatting and flow without "
+                "removing any factual content. Return the complete document."
+            ),
+            temperature=0.3,
+            max_tokens=4096,
+        )
+
+        # Use polished if it's substantial, otherwise use assembled
+        if polished and len(polished) > len(final_doc) * 0.5:
+            result = polished
+        else:
+            result = final_doc
+
+        if synthesis_ledger:
+            try:
+                synthesis_ledger.append_filtered_data("Final Document", result[:8000])
+            except Exception:
+                pass
+
+        yield {"type": "answer", "content": result}
+
+    # ------------------------------------------------------------------
+    # Research Data Gathering
+    # ------------------------------------------------------------------
+
+    def _gather_all_findings(self, task: str, collection: str) -> str:
+        """Gather all research findings from ledger and vector memory."""
         all_findings = ""
         ledger = getattr(self, '_context_ledger', None)
         ledger_sections = 0
+
+        # PRIMARY: Read from Context Ledger
         if ledger:
             try:
                 for heading in list(ledger.sections.keys()):
-                    if heading == "Task":
+                    if heading in ("Task", "Prompt Plan"):
                         continue
                     section_text = ledger.read_section(heading)
                     if section_text:
@@ -527,8 +941,7 @@ class DeepAnalysisPipeline:
             except Exception as exc:
                 self.logger.warning("Ledger read failed during synthesis: %s", exc)
 
-        # FALLBACK: If ledger is empty, read directly from vector memory
-        # (bypasses similarity floor and token budget)
+        # FALLBACK: Vector memory if ledger is empty
         results = None
         if not all_findings:
             try:
@@ -540,11 +953,13 @@ class DeepAnalysisPipeline:
                             meta = doc.get("metadata", {})
                             phase = meta.get("phase", "?")
                             pname = meta.get("phase_name", "Unknown")
-                            parts.append(f"## Phase {phase}: {pname}\n{doc.get('text', 'No findings')}")
+                            parts.append(
+                                f"## Phase {phase}: {pname}\n"
+                                f"{doc.get('text', 'No findings')}"
+                            )
                         all_findings = "\n\n".join(parts)
                         results = docs
 
-                # Secondary fallback: semantic search (ChromaDB)
                 if not all_findings:
                     results = self.vector_store.search(
                         task, n_results=20, collection=collection,
@@ -555,50 +970,44 @@ class DeepAnalysisPipeline:
                             meta = r.get("metadata", {})
                             phase = meta.get("phase", "?")
                             pname = meta.get("phase_name", "Unknown")
-                            parts.append(f"## Phase {phase}: {pname}\n{r.get('text', 'No findings')}")
+                            parts.append(
+                                f"## Phase {phase}: {pname}\n"
+                                f"{r.get('text', 'No findings')}"
+                            )
                         all_findings = "\n\n".join(parts)
             except Exception as exc:
-                self.logger.warning("Failed to retrieve findings for synthesis: %s", exc)
+                self.logger.warning("Failed to retrieve findings: %s", exc)
 
         self.logger.info(
-            "Synthesis: %d chars from %d ledger sections + %d vector results",
+            "Gathered %d chars from %d ledger sections + %d vector results",
             len(all_findings), ledger_sections,
             len(results) if results else 0,
         )
+        return all_findings
 
-        if not all_findings:
-            yield {
-                "type": "answer",
-                "content": "Unable to synthesize — no findings were produced during research phases.",
-            }
-            return
+    # ------------------------------------------------------------------
+    # Skill / Document Guidance Integration
+    # ------------------------------------------------------------------
 
-        # Cap findings to ~12000 chars (~3000 tokens) to leave room for
-        # the synthesis output (4096 tokens) within the model's context
-        if len(all_findings) > 12000:
-            all_findings = all_findings[:12000] + "\n[...additional data truncated]"
+    def _get_skill_guidance(self, task: str) -> str:
+        """Get matched skill content for professional document formatting."""
+        skill_reg = getattr(self, '_skill_registry', None)
+        if not skill_reg:
+            return ""
+        try:
+            content = skill_reg.get_matched_content(task)
+            return content or ""
+        except Exception:
+            return ""
 
-        synthesis_prompt = (
-            f"Write a detailed research document based on the following data.\n\n"
-            f"Topic: {task}\n\n"
-            f"Research data:\n{all_findings}\n\n"
-            f"INSTRUCTIONS: Write a well-structured document with:\n"
-            f"1. An introduction section\n"
-            f"2. Multiple body sections with specific facts and data from the research above\n"
-            f"3. A conclusion section\n"
-            f"Use ONLY facts from the research data. Do not invent information.\n"
-            f"Write at least 800 words. Use markdown headings (## Section Name)."
-        )
+    # ------------------------------------------------------------------
+    # Helpers
+    # ------------------------------------------------------------------
 
-        response = self.model.generate(
-            prompt=synthesis_prompt,
-            system=(
-                "You are an expert research writer. Your job is to synthesize raw research data "
-                "into a comprehensive, well-structured document. Use specific facts and data points "
-                "from the provided research. Never fabricate information — only use what was found."
-            ),
-            temperature=0.4,
-            max_tokens=4096,
-        )
-
-        yield {"type": "answer", "content": response}
+    @staticmethod
+    def _sanitize_json(text: str) -> str:
+        """Clean common LLM JSON mistakes before parsing."""
+        text = re.sub(r'<think>.*?</think>\s*', '', text, flags=re.DOTALL)
+        text = re.sub(r'[\x00-\x08\x0b\x0c\x0e-\x1f]', '', text)
+        text = re.sub(r',\s*([}\]])', r'\1', text)
+        return text

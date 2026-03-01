@@ -37,6 +37,7 @@ from sovereign_titan.cognitive.gpu_scheduler import gpu_scheduler, P2_LOW
 if TYPE_CHECKING:
     from sovereign_titan.models.nexus import ModelNexus
     from sovereign_titan.memory.vector_store import VectorMemoryStore
+    from sovereign_titan.memory.ledger import ContextLedger
     from sovereign_titan.tools.registry import ToolRegistry
     from sovereign_titan.knowledge.graph import KnowledgeGraph
     from sovereign_titan.self_improvement.engine import SelfImprovementEngine
@@ -243,6 +244,7 @@ class InnerMonologue:
         self._bg_manager: Optional[BackgroundTaskManager] = None
         self._autonomy: Optional[AutonomyEngine] = None
         self._consciousness_engine: Optional[ConsciousnessEngine] = None
+        self._consciousness_ledger: Optional[ContextLedger] = None
 
         # --- Mode scheduling ---
         self._mode_weights: Dict[ConsciousnessMode, float] = {
@@ -298,6 +300,7 @@ class InnerMonologue:
         bg_manager: Optional[BackgroundTaskManager] = None,
         autonomy: Optional[AutonomyEngine] = None,
         consciousness_engine: Optional[ConsciousnessEngine] = None,
+        consciousness_ledger: Optional[ContextLedger] = None,
     ) -> None:
         """Wire subsystem references so consciousness can drive them."""
         self._knowledge_graph = knowledge_graph
@@ -305,6 +308,7 @@ class InnerMonologue:
         self._bg_manager = bg_manager
         self._autonomy = autonomy
         self._consciousness_engine = consciousness_engine
+        self._consciousness_ledger = consciousness_ledger
         wired = [
             name for name, ref in [
                 ("KnowledgeGraph", knowledge_graph),
@@ -312,6 +316,7 @@ class InnerMonologue:
                 ("BackgroundTasks", bg_manager),
                 ("Autonomy", autonomy),
                 ("Consciousness", consciousness_engine),
+                ("ConsciousnessLedger", consciousness_ledger),
             ] if ref is not None
         ]
         logger.info("Subsystems wired: %s", ", ".join(wired) if wired else "none")
@@ -821,7 +826,18 @@ class InnerMonologue:
     # ------------------------------------------------------------------
 
     def _build_cross_mode_context(self) -> str:
-        """Summarize recent mode activity for cross-mode awareness."""
+        """Summarize recent mode activity for cross-mode awareness.
+
+        Prefers the consciousness ledger (which now contains actual outputs
+        from all modes) over reconstructing from the mode_history deque.
+        """
+        # If consciousness ledger is available, use its summary (richer data)
+        if self._consciousness_ledger:
+            summary = self._consciousness_ledger.get_summary()
+            if summary:
+                return f"CROSS-MODE CONTEXT (from ledger):\n{summary}"
+
+        # Fallback: reconstruct from in-memory mode history
         now = time.time()
         mode_counts: Dict[str, int] = {}
         mode_success: Dict[str, int] = {}
@@ -893,6 +909,16 @@ class InnerMonologue:
                 )
             except Exception as exc:
                 logger.debug("Failed to store thought in vector memory: %s", exc)
+
+        # Persist to consciousness ledger (disk-backed context)
+        if self._consciousness_ledger:
+            try:
+                self._consciousness_ledger.append_filtered_data(
+                    f"[{category.upper()}] {datetime.now().strftime('%H:%M')}",
+                    text[:2000],
+                )
+            except Exception as exc:
+                logger.debug("Ledger write failed: %s", exc)
 
         # Add to global workspace via ConsciousnessEngine
         if self._consciousness_engine:
@@ -1133,6 +1159,20 @@ class InnerMonologue:
                     self._knowledge_graph._save()
                 except Exception:
                     pass
+                # Write structured summary to consciousness ledger
+                if self._consciousness_ledger:
+                    try:
+                        triple_strs = [
+                            f"{ins.get('subject','')}→{ins.get('relation','')}→{ins.get('object','')}"
+                            for ins in insights[:3]
+                            if ins.get("subject") and ins.get("object")
+                        ]
+                        self._consciousness_ledger.append_filtered_data(
+                            "LEARN — Knowledge Extracted",
+                            f"Extracted {count} triples: {', '.join(triple_strs)}",
+                        )
+                    except Exception:
+                        pass
                 self._emit_thought(
                     f"I just learned {count} new fact(s) from recent conversations and stored them in my knowledge graph.",
                     "learn",
@@ -1569,6 +1609,15 @@ class InnerMonologue:
                     rating=0.4,
                     feedback_text="auto-generated self-reflection",
                 )
+                # Write to consciousness ledger
+                if self._consciousness_ledger:
+                    try:
+                        self._consciousness_ledger.append_filtered_data(
+                            "REFLECT — Self-Improvement",
+                            reflection[:2000],
+                        )
+                    except Exception:
+                        pass
                 self._emit_thought(reflection, "reflect")
                 self._try_extract_self_fact(reflection)
                 return True
@@ -1732,6 +1781,15 @@ class InnerMonologue:
                 # Background task submission
                 self._bg_manager.submit(task_desc)
                 self._recent_act_descriptions.append(task_desc)
+                # Write to consciousness ledger
+                if self._consciousness_ledger:
+                    try:
+                        self._consciousness_ledger.append_filtered_data(
+                            "ACT — Task Decision",
+                            f"Submitted: {task_desc}",
+                        )
+                    except Exception:
+                        pass
                 self._emit_thought(f"I submitted a proactive task ({chosen['id']}): {task_desc}", "act")
 
                 # Record goal progress
@@ -1834,6 +1892,13 @@ class InnerMonologue:
                 gid = str(decision["complete_goal_id"])
                 success = self._autonomy.complete_goal(gid)
                 if success:
+                    if self._consciousness_ledger:
+                        try:
+                            self._consciousness_ledger.append_filtered_data(
+                                "PLAN — Goal Review", f"Completed goal {gid}",
+                            )
+                        except Exception:
+                            pass
                     self._emit_thought(f"I completed goal {gid}.", "plan")
                     return True
                 else:
@@ -1843,6 +1908,14 @@ class InnerMonologue:
             elif decision.get("keep_current"):
                 current = self._autonomy.get_current_goal()
                 desc = current.get("goal", "?")[:100] if current else "none"
+                if self._consciousness_ledger:
+                    try:
+                        self._consciousness_ledger.append_filtered_data(
+                            "PLAN — Goal Review",
+                            f"Reviewed {len(all_goals)} goals, keeping focus: {desc}",
+                        )
+                    except Exception:
+                        pass
                 self._emit_thought(f"I reviewed my goals ({len(all_goals)} active) and decided to keep my current focus: {desc}", "plan")
                 return True
 
@@ -1854,6 +1927,14 @@ class InnerMonologue:
                 if result is None:
                     logger.info("PLAN: goal rejected (duplicate or cap): %s", goal_text[:100])
                     return False
+                if self._consciousness_ledger:
+                    try:
+                        self._consciousness_ledger.append_filtered_data(
+                            "PLAN — Goal Review",
+                            f"New goal (priority {priority:.1f}): {goal_text}",
+                        )
+                    except Exception:
+                        pass
                 self._emit_thought(f"I set a new goal (priority {priority:.1f}): {goal_text}", "plan")
                 return True
             else:
@@ -1945,6 +2026,19 @@ class InnerMonologue:
                     stored += 1
 
             if stored > 0:
+                # Write to consciousness ledger
+                if self._consciousness_ledger:
+                    try:
+                        summary_text = "; ".join(
+                            s.strip()[:200] for s in summaries[:3]
+                            if isinstance(s, str) and s.strip()
+                        )
+                        self._consciousness_ledger.append_filtered_data(
+                            "CONSOLIDATE — Memory Summary",
+                            summary_text,
+                        )
+                    except Exception:
+                        pass
                 self._emit_thought(
                     f"I consolidated {len(entries)} memory entries into {stored} summary(ies).",
                     "consolidate",
@@ -2012,6 +2106,16 @@ class InnerMonologue:
                             text=f"Research: {answer[:500]}",
                             metadata={"type": "research", "topic": topic[:100], "timestamp": time.time()},
                             collection="consciousness",
+                        )
+                    except Exception:
+                        pass
+
+                # Write to consciousness ledger
+                if self._consciousness_ledger:
+                    try:
+                        self._consciousness_ledger.append_filtered_data(
+                            f"RESEARCH — {topic[:80]}",
+                            answer[:2000],
                         )
                     except Exception:
                         pass

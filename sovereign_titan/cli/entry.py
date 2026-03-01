@@ -413,15 +413,26 @@ def create_enhanced_titan(config: Optional[Dict] = None):
             logging.getLogger("entry").debug("UI automation tools init failed: %s", exc)
 
     # ---------------------------------------------------------------
-    # Context Ledger — physical Markdown scratchpad for long tasks
+    # Context Ledger + Hierarchical Workspace
     # ---------------------------------------------------------------
     try:
         from sovereign_titan.memory.ledger import ContextLedger
+        from sovereign_titan.memory.ledger_workspace import LedgerWorkspace
         from sovereign_titan.tools.ledger_tool import LedgerReadTocTool, LedgerReadSectionTool, LedgerWriteTool
 
-        _persist = os.path.dirname(settings.TITAN_KNOWLEDGE_PERSIST_PATH or ".")
-        ledger_dir = os.path.join(_persist or ".", "workspace")
-        ledger = ContextLedger(filepath=os.path.join(ledger_dir, "active_ledger.md"))
+        # Create hierarchical workspace manager
+        workspace = LedgerWorkspace(
+            root_dir=settings.TITAN_WORKSPACE_ROOT,
+            disk_budget_gb=settings.TITAN_WORKSPACE_DISK_BUDGET_GB,
+            max_section_size=settings.TITAN_WORKSPACE_MAX_SECTION_SIZE,
+        )
+        titan.workspace = workspace
+
+        # Active ledger lives at workspace root (backwards-compatible)
+        ledger = ContextLedger(
+            filepath=os.path.join(settings.TITAN_WORKSPACE_ROOT, "active_ledger.md"),
+            max_section_size=settings.TITAN_WORKSPACE_MAX_SECTION_SIZE,
+        )
         titan.context_ledger = ledger
 
         toc_tool = LedgerReadTocTool(ledger)
@@ -432,15 +443,18 @@ def create_enhanced_titan(config: Optional[Dict] = None):
         titan.tool_registry.register(write_tool)
         import logging as _log
         _log.getLogger("entry").info(
-            "Context ledger initialized: %s (tools: ledger_read_toc, ledger_read, ledger_write)",
-            os.path.join(ledger_dir, "active_ledger.md"),
+            "Context ledger + workspace initialized: %s (budget: %.0fGB)",
+            settings.TITAN_WORKSPACE_ROOT,
+            settings.TITAN_WORKSPACE_DISK_BUDGET_GB,
         )
 
         # Wire into react agent, deep analysis, and DAG executor
         if hasattr(titan, 'react_agent') and titan.react_agent:
             titan.react_agent._context_ledger = ledger
+            titan.react_agent._workspace = workspace
         if hasattr(titan, 'deep_analysis') and titan.deep_analysis:
             titan.deep_analysis._context_ledger = ledger
+            titan.deep_analysis._workspace = workspace
         dag_ref = getattr(titan, '_dag_executor_ref', None)
         if dag_ref:
             dag_ref.set_ledger(ledger)
@@ -448,10 +462,16 @@ def create_enhanced_titan(config: Optional[Dict] = None):
             distiller = getattr(titan.react_agent, 'distiller', None) if hasattr(titan, 'react_agent') else None
             if distiller:
                 dag_ref.set_distiller(distiller)
+
+        # Consciousness ledger for InnerMonologue (wired later in wire_subsystems)
+        titan._consciousness_ledger = workspace.get_consciousness_env()
+
     except Exception as exc:
         import logging
         logging.getLogger("entry").warning("Context ledger init failed: %s", exc)
         titan.context_ledger = None
+        titan.workspace = None
+        titan._consciousness_ledger = None
 
     # User Profile Manager — encrypted credential store
     titan.user_profile = None
@@ -638,6 +658,7 @@ def create_enhanced_titan(config: Optional[Dict] = None):
             bg_manager=getattr(titan, 'bg_manager', None),
             autonomy=getattr(titan, 'autonomy', None),
             consciousness_engine=getattr(titan, 'consciousness_engine', None),
+            consciousness_ledger=getattr(titan, '_consciousness_ledger', None),
         )
 
     return titan

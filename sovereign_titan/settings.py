@@ -223,6 +223,18 @@ TITAN_CONSCIOUSNESS_RESEARCH_COOLDOWN: int = int(os.environ.get("TITAN_CONSCIOUS
 """Minimum seconds between RESEARCH consciousness cycles (default 10 min)."""
 
 # ---------------------------------------------------------------------------
+# Ledger Workspace (Disk-Backed Context)
+# ---------------------------------------------------------------------------
+TITAN_WORKSPACE_ROOT: str = os.environ.get("TITAN_WORKSPACE_ROOT", "./workspace")
+"""Root directory for all ledger workspace environments."""
+
+TITAN_WORKSPACE_DISK_BUDGET_GB: float = float(os.environ.get("TITAN_WORKSPACE_DISK_BUDGET_GB", "30"))
+"""Maximum disk space in GB for all workspace environments combined."""
+
+TITAN_WORKSPACE_MAX_SECTION_SIZE: int = int(os.environ.get("TITAN_WORKSPACE_MAX_SECTION_SIZE", "50000"))
+"""Maximum characters per ledger section (default 50K)."""
+
+# ---------------------------------------------------------------------------
 # Goal Management
 # ---------------------------------------------------------------------------
 TITAN_MAX_ACTIVE_GOALS: int = int(os.environ.get("TITAN_MAX_ACTIVE_GOALS", "5"))

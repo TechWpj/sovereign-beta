@@ -313,9 +313,14 @@ class ClaudeCodeParams(BaseModel):
 
 
 class LedgerWriteParams(BaseModel):
-    """Parameters for ledger_write tool."""
+    """Parameters for ledger_write tool.
+
+    ``content`` allows empty strings at the schema level — the tool itself
+    returns a helpful error so the model can retry rather than hitting a
+    cryptic Pydantic validation crash.
+    """
     heading: str = Field(..., min_length=1, max_length=200)
-    content: str = Field(..., min_length=1, max_length=5000)
+    content: str = Field(default="", max_length=10000)
 
     class Config:
         extra = "forbid"

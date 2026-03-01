@@ -543,12 +543,31 @@ COMMUNICATION RULES:
         if semantic_hints:
             base += semantic_hints
 
-        # Context Ledger TOC — let the model know what data is on the scratchpad
+        # Context Ledger — inject TOC + recent sections so model sees working memory
         ledger = getattr(self, '_context_ledger', None)
-        if ledger:
-            ledger_summary = ledger.get_summary()
-            if ledger_summary:
-                base += f"\n{ledger_summary}\n"
+        if ledger and ledger.sections:
+            base += f"\n[Ledger TOC]:\n{ledger.read_toc()}\n"
+            # Include last 2-3 sections' full content (within budget)
+            budget = 2000
+            used = 0
+            for heading in reversed(list(ledger.sections.keys())):
+                content = ledger.sections[heading]
+                if used + len(content) > budget:
+                    break
+                base += f"\n[Ledger: {heading}]:\n{content}\n"
+                used += len(content)
+
+        # Inject consciousness context (if workspace available)
+        workspace = getattr(self, '_workspace', None)
+        if workspace:
+            try:
+                consciousness_ledger = workspace.get_consciousness_env()
+                if consciousness_ledger and consciousness_ledger.sections:
+                    cs_summary = consciousness_ledger.get_summary()
+                    if cs_summary:
+                        base += f"\n[Consciousness]:\n{cs_summary}\n"
+            except Exception:
+                pass
 
         # Gather optional sections
         verbosity = self._build_verbosity_rules()
@@ -2605,6 +2624,17 @@ COMMUNICATION RULES:
                     )
                     messages.append(f"OBSERVATION: {enhanced_obs}")
 
+                    # Auto-save significant tool results to context ledger
+                    _ledger = getattr(self, '_context_ledger', None)
+                    if _ledger and enhanced_obs and len(str(enhanced_obs)) > 50:
+                        try:
+                            _ledger.append_filtered_data(
+                                f"Step {iteration} — {tool_name}",
+                                str(enhanced_obs)[:4000],
+                            )
+                        except Exception:
+                            pass
+
                     # Plan progress tracking
                     progress = self._build_plan_progress(
                         plan, iteration, tool_name, True,
@@ -3206,6 +3236,17 @@ COMMUNICATION RULES:
                         enhanced_obs, tool_name=tool_name, task=task,
                     )
                     messages.append(f"OBSERVATION: {enhanced_obs}")
+
+                    # Auto-save significant tool results to context ledger
+                    _ledger = getattr(self, '_context_ledger', None)
+                    if _ledger and enhanced_obs and len(str(enhanced_obs)) > 50:
+                        try:
+                            _ledger.append_filtered_data(
+                                f"Step {iteration} — {tool_name}",
+                                str(enhanced_obs)[:4000],
+                            )
+                        except Exception:
+                            pass
 
                     # Plan progress tracking
                     progress = self._build_plan_progress(
