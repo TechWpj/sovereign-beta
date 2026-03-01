@@ -42,6 +42,14 @@ class WebSearchTool(BaseTool):
     }
 
     def execute(self, query: str, max_results: int = 5) -> ToolResult:
+        # Sanitize: cap query length to avoid sending prompts as search queries
+        if len(query) > 300:
+            import logging
+            logging.getLogger("WebSearchTool").warning(
+                "Search query truncated from %d to 300 chars", len(query),
+            )
+            query = query[:300]
+
         if not DDGS_AVAILABLE:
             # Fallback to httpx + simple scraping
             if HTTPX_AVAILABLE:
@@ -133,6 +141,10 @@ class WebFetchTool(BaseTool):
         # Reject non-HTTP schemes (file://, javascript:, data:, ftp:// etc.)
         if not any(url.lower().startswith(s) for s in self._ALLOWED_SCHEMES):
             return ToolResult(False, None, f"Only HTTP/HTTPS URLs are allowed. Got: {url[:60]}")
+
+        # Reject prompt-like strings passed as URLs (e.g. deep analysis phase prompts)
+        if ' ' in url.strip() and len(url) > 200:
+            return ToolResult(False, None, f"URL looks like a prompt, not a valid URL: {url[:80]}...")
 
         try:
             headers = {"User-Agent": "Mozilla/5.0 (compatible; SovereignTitan/1.0)"}

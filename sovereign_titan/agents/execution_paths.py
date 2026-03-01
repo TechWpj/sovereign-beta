@@ -53,6 +53,12 @@ _MATH_RE = re.compile(
 
 # Queries that look like "what is X" but should NOT go to search_only
 # because they need a specific tool (clipboard, volume, calculator, etc.)
+# create_document should NOT fire when the task is primarily about research
+_CREATE_DOC_EXCLUSION_RE = re.compile(
+    r'\b(?:research|investigate|analyze|study|explore|find\s+out|look\s+into)\b',
+    re.IGNORECASE,
+)
+
 _SEARCH_ONLY_EXCLUSION_RE = re.compile(
     r'\b(?:clipboard|copy|paste|volume|mute|unmute|screenshot|screen\s*capture)\b|'
     r'\b(?:calculator|calculate|compute|solve|factorial|square\s+root)\b|'
@@ -1369,6 +1375,10 @@ class ExecutionPathRouter:
                 # search_only is a broad catch-all — skip if the query
                 # contains keywords that belong to a specific tool.
                 if path.name == "search_only" and _SEARCH_ONLY_EXCLUSION_RE.search(task):
+                    continue
+
+                # create_document should not fire for research-oriented tasks
+                if path.name == "create_document" and _CREATE_DOC_EXCLUSION_RE.search(task):
                     continue
 
                 params = {}

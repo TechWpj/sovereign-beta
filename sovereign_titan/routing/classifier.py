@@ -30,6 +30,9 @@ SEMANTIC_INTENTS: Dict[str, List[str]] = {
         "fact check this statement",
         "find peer-reviewed evidence or citations",
         "look up reliable references for this topic",
+        "research a topic and generate a document or report",
+        "carry out research to produce a detailed report",
+        "investigate and write a comprehensive document",
     ],
     "analysis": [
         "compare the pros and cons of these options",

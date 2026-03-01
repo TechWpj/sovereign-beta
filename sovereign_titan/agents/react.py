@@ -1737,6 +1737,23 @@ COMMUNICATION RULES:
             return None
 
         path, params = match
+
+        # Semantic veto: if the classifier says "research" or "analysis" and
+        # the matched path is NOT a research-oriented path, skip it so the
+        # request falls through to DAG / ReAct where web_search can run.
+        _RESEARCH_PATHS = frozenset({"research_and_report", "search_only"})
+        if path.name not in _RESEARCH_PATHS and self._semantic_classifier:
+            try:
+                sem_type = self._semantic_classifier.classify(task)
+                if sem_type in ("research", "analysis"):
+                    self.logger.info(
+                        "Semantic veto: '%s' classified as %s — skipping path '%s'",
+                        task[:60], sem_type, path.name,
+                    )
+                    return None
+            except Exception:
+                pass  # classifier unavailable — proceed normally
+
         self.logger.info(
             "Execution path '%s' matched for: %s", path.name, task[:80],
         )
@@ -3878,9 +3895,32 @@ COMMUNICATION RULES:
                 return {"command": f"Start-Process {target_name}"}
 
         if tool_name == "web_search":
-            return {"query": task}
+            return {"query": ReActAgent._extract_search_query(task)}
 
         return None
+
+    @staticmethod
+    def _extract_search_query(task: str) -> str:
+        """Extract a clean, short search query from a task string.
+
+        Handles deep-analysis phase prompts that wrap the real task in
+        multi-line boilerplate — pulls out the 'Original task:' line
+        and caps length to keep search engines happy.
+        """
+        # If this looks like a deep analysis phase prompt, extract the original task
+        m = re.search(r'Original task:\s*(.+)', task)
+        if m:
+            return m.group(1).strip()[:200]
+
+        # Strip common boilerplate prefixes
+        cleaned = re.sub(
+            r'^You are conducting Phase \d+ of.*?\.\s*', '', task,
+            flags=re.DOTALL,
+        )
+
+        # Use first line only, capped at 200 chars
+        first_line = cleaned.split('\n')[0].strip()
+        return first_line[:200]
 
     # ------------------------------------------------------------------
     # Async
