@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from typing import Dict, Any
 
 from sovereign_titan.tools.base import BaseTool, ToolResult
@@ -41,9 +42,70 @@ class WebSearchTool(BaseTool):
         "max_results": {"type": "integer", "description": "Maximum number of results (default 5)", "required": False}
     }
 
+    # Patterns that indicate a prompt/instruction was sent instead of a search query
+    _PROMPT_PREFIX_RE = re.compile(
+        r'^(?:You are (?:conducting|a)|Phase \d|Original task:|'
+        r'Search for|Gather |Investigate |Find |Research )',
+        re.IGNORECASE,
+    )
+
+    @staticmethod
+    def _extract_search_query(raw: str) -> str:
+        """Extract a focused search query from a prompt-like string.
+
+        When the model sends the entire phase prompt as a search query,
+        try to extract just the topic/task from it.
+        """
+        import re as _re
+
+        # Look for "Original task: ..." pattern
+        m = _re.search(r'Original task:\s*(.+?)(?:\n|Phase:|Objective:)', raw, _re.IGNORECASE)
+        if m:
+            task = m.group(1).strip()
+            # Strip "generate/write/create a ... document on" prefixes
+            task = _re.sub(
+                r'^(?:generate|write|create|draft)\s+a\s+\d+\s+\w+\s+'
+                r'(?:research\s+)?(?:document|report|paper|essay)\s+(?:on|about)\s+',
+                '', task, flags=_re.IGNORECASE,
+            )
+            if task and len(task) > 10:
+                return task[:200]
+
+        # Look for "about: ..." or "Objective: ... of: ..." pattern
+        m = _re.search(r'(?:about|on|for|of|Objective):\s*(.+?)(?:\n|$)', raw, _re.IGNORECASE)
+        if m:
+            topic = m.group(1).strip()
+            topic = _re.sub(
+                r'^(?:generate|write|create|draft)\s+a\s+\d+\s+\w+\s+'
+                r'(?:research\s+)?(?:document|report|paper|essay)\s+(?:on|about)\s+',
+                '', topic, flags=_re.IGNORECASE,
+            )
+            if topic and len(topic) > 10:
+                return topic[:200]
+
+        # Fallback: take first sentence-like chunk, skip instruction words
+        lines = raw.split('\n')
+        for line in lines:
+            line = line.strip()
+            if line and not _re.match(
+                r'^(?:You are|Phase |Objective:|Use the|Gather |When done)',
+                line, _re.IGNORECASE,
+            ):
+                return line[:200]
+
+        return raw[:150]
+
     def execute(self, query: str, max_results: int = 5) -> ToolResult:
-        # Sanitize: cap query length to avoid sending prompts as search queries
-        if len(query) > 300:
+        # Sanitize: detect prompt-like queries and extract focused search terms
+        if len(query) > 150 and self._PROMPT_PREFIX_RE.match(query):
+            import logging
+            original_len = len(query)
+            query = self._extract_search_query(query)
+            logging.getLogger("WebSearchTool").info(
+                "Extracted search query from %d-char prompt: '%s'",
+                original_len, query[:80],
+            )
+        elif len(query) > 300:
             import logging
             logging.getLogger("WebSearchTool").warning(
                 "Search query truncated from %d to 300 chars", len(query),
