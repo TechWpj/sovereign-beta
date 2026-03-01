@@ -434,9 +434,11 @@ def create_enhanced_titan(config: Optional[Dict] = None):
             os.path.join(ledger_dir, "active_ledger.md"),
         )
 
-        # Wire into react agent and DAG executor
+        # Wire into react agent, deep analysis, and DAG executor
         if hasattr(titan, 'react_agent') and titan.react_agent:
             titan.react_agent._context_ledger = ledger
+        if hasattr(titan, 'deep_analysis') and titan.deep_analysis:
+            titan.deep_analysis._context_ledger = ledger
         dag_ref = getattr(titan, '_dag_executor_ref', None)
         if dag_ref:
             dag_ref.set_ledger(ledger)

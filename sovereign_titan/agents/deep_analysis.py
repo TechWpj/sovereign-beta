@@ -156,6 +156,13 @@ class DeepAnalysisPipeline:
         task_id = uuid.uuid4().hex[:8]
         collection = f"deep_task_{task_id}"
 
+        # Clear and initialize the context ledger for this analysis
+        ledger = getattr(self, '_context_ledger', None)
+        if ledger:
+            ledger.clear()
+            ledger.append_filtered_data("Task", task)
+            ledger.set_status(f"Starting deep analysis ({task_id})")
+
         try:
             # Plan phases
             phases = self._plan_phases(task)
@@ -163,12 +170,18 @@ class DeepAnalysisPipeline:
 
             # Execute each phase
             for i, phase_info in enumerate(phases):
+                if ledger:
+                    ledger.set_status(
+                        f"Phase {i + 1} of {len(phases)}: {phase_info['phase_name']}"
+                    )
                 yield from self._run_phase(
                     i + 1, phase_info, task_id, collection, task,
                     system_prompt_override,
                 )
 
             # Synthesis
+            if ledger:
+                ledger.set_status("Synthesizing final document...")
             yield from self._synthesize(task, collection, len(phases))
 
         except Exception as exc:
@@ -183,6 +196,12 @@ class DeepAnalysisPipeline:
                 self.vector_store.clear_collection(collection)
             except Exception:
                 pass
+            # Clear ledger after analysis completes
+            if ledger:
+                try:
+                    ledger.clear()
+                except Exception:
+                    pass
 
     def _plan_phases(self, task: str) -> List[Dict[str, str]]:
         """Use the LLM to break the task into research phases."""
@@ -351,7 +370,9 @@ class DeepAnalysisPipeline:
         phase_prompt += (
             f"\nUse the available tools to thoroughly investigate this phase. "
             f"Gather concrete facts, data, and evidence. "
-            f"When done, provide a detailed summary of your findings."
+            f"IMPORTANT: In your final answer, include ALL specific facts, statistics, "
+            f"names, dates, and data points you found. Do NOT summarize vaguely — "
+            f"copy the key details verbatim from tool results."
         )
 
         # Create a fresh agent for this phase, wiring in skill registry
@@ -368,18 +389,47 @@ class DeepAnalysisPipeline:
             agent._prompt_compiler = self._prompt_compiler
         if hasattr(self, '_prompt_registry') and self._prompt_registry:
             agent._prompt_registry = self._prompt_registry
+        # Wire context ledger so phase agents can read accumulated research
+        if hasattr(self, '_context_ledger') and self._context_ledger:
+            agent._context_ledger = self._context_ledger
 
-        # Run the agent and yield its events with phase annotation
+        # Run the agent and yield its events with phase annotation.
+        # CRITICAL: Accumulate raw tool results (web_search, web_fetch)
+        # as a reference document so synthesis has actual data to work with.
         findings = ""
+        raw_research_parts: List[str] = []
+        _RESEARCH_TOOLS = {"web_search", "web_fetch"}
+
         for event in agent.run_streaming(
             phase_prompt, system_prompt_override=system_prompt_override,
         ):
             if event["type"] == "answer":
                 findings = event["content"]
+            elif event["type"] == "tool_result":
+                # Capture successful research tool outputs as raw reference data
+                if event.get("success") and event.get("tool") in _RESEARCH_TOOLS:
+                    output = event.get("output", "")
+                    if output and len(output) > 20:
+                        label = event["tool"].upper()
+                        # Truncate individual results to keep memory manageable
+                        raw_research_parts.append(
+                            f"[{label}]:\n{output[:3000]}"
+                        )
+                # Pass through inner events with phase number
+                event["phase"] = phase_num
+                yield event
             else:
                 # Pass through inner events with phase number
                 event["phase"] = phase_num
                 yield event
+
+        # Build raw research document from tool outputs
+        raw_research = "\n\n".join(raw_research_parts)
+        if raw_research:
+            self.logger.info(
+                "Phase %d accumulated %d chars of raw research from %d tool results",
+                phase_num, len(raw_research), len(raw_research_parts),
+            )
 
         # Compress findings through distiller if available and large
         if findings and self.distiller and len(findings) > 3000:
@@ -401,21 +451,47 @@ class DeepAnalysisPipeline:
                 )
                 findings = distilled
 
-        # Store findings in vector memory
+        # Combine agent answer with raw research data.
+        # The raw research ensures actual facts survive even if the
+        # agent's answer was vague.
+        combined = ""
         if findings:
+            combined += f"Agent summary:\n{findings}\n\n"
+        if raw_research:
+            combined += f"Raw research data:\n{raw_research}"
+        # Truncate to avoid overwhelming vector memory (keep first 8000 chars)
+        if len(combined) > 8000:
+            combined = combined[:8000] + "\n[...truncated]"
+
+        # Store combined findings + raw research in vector memory
+        if combined.strip():
             try:
                 self.vector_store.add(
-                    findings,
+                    combined,
                     metadata={"phase": phase_num, "phase_name": phase_name},
                     collection=collection,
                 )
             except Exception as exc:
                 self.logger.warning("Failed to store phase findings: %s", exc)
 
+            # Also write to Context Ledger so subsequent phase agents can
+            # read accumulated research via ledger_read_toc / ledger_read
+            ledger = getattr(self, '_context_ledger', None)
+            if ledger:
+                try:
+                    ledger.append_filtered_data(
+                        f"Phase {phase_num}: {phase_name}",
+                        combined[:4000],
+                    )
+                except Exception as exc:
+                    self.logger.debug("Ledger write failed for phase %d: %s", phase_num, exc)
+        else:
+            self.logger.warning("Phase %d produced no findings or research data", phase_num)
+
         yield {
             "type": "phase_complete",
             "phase": phase_num,
-            "findings": findings or "(No findings produced)",
+            "findings": combined.strip() or "(No findings produced)",
         }
 
     def _synthesize(
@@ -444,6 +520,24 @@ class DeepAnalysisPipeline:
         except Exception as exc:
             self.logger.warning("Failed to retrieve findings for synthesis: %s", exc)
 
+        # Supplement with context ledger data (may have data not in vector store)
+        ledger = getattr(self, '_context_ledger', None)
+        if ledger:
+            try:
+                for heading in list(ledger.sections.keys()):
+                    if heading == "Task":
+                        continue
+                    section_text = ledger.read_section(heading)
+                    if section_text and section_text not in all_findings:
+                        all_findings += f"\n\n## {heading} (from ledger)\n{section_text}"
+            except Exception as exc:
+                self.logger.debug("Ledger read failed during synthesis: %s", exc)
+
+        self.logger.info(
+            "Synthesis: retrieved %d chars of findings from %d vector results + ledger",
+            len(all_findings), len(results) if results else 0,
+        )
+
         if not all_findings:
             yield {
                 "type": "answer",
@@ -454,21 +548,27 @@ class DeepAnalysisPipeline:
         synthesis_prompt = (
             f"You conducted {phase_count} research phases to investigate the following task:\n\n"
             f"Task: {task}\n\n"
-            f"Here are all the findings from your research:\n\n"
+            f"Here are all the findings and raw research data from your research:\n\n"
             f"{all_findings}\n\n"
-            f"Now write a comprehensive, detailed analysis that synthesizes all findings. "
-            f"Structure your response with clear sections. Include specific data, evidence, "
-            f"and conclusions. This should be thorough and insightful."
+            f"Using the research data above, write a comprehensive, detailed document. "
+            f"IMPORTANT INSTRUCTIONS:\n"
+            f"- Use SPECIFIC facts, statistics, names, dates, and numbers from the research data above\n"
+            f"- Do NOT make up information — only use what appears in the research data\n"
+            f"- Structure with clear headings and sections\n"
+            f"- Include direct quotes or data points where available\n"
+            f"- Write at least 800 words\n"
+            f"- Be thorough, specific, and well-organized"
         )
 
         response = self.model.generate(
             prompt=synthesis_prompt,
             system=(
-                "You are an expert analyst. Synthesize the research findings into "
-                "a comprehensive, well-structured analysis. Be thorough and specific."
+                "You are an expert research writer. Your job is to synthesize raw research data "
+                "into a comprehensive, well-structured document. Use specific facts and data points "
+                "from the provided research. Never fabricate information — only use what was found."
             ),
             temperature=0.4,
-            max_tokens=2048,
+            max_tokens=4096,
         )
 
         yield {"type": "answer", "content": response}
