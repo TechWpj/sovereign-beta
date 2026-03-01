@@ -242,5 +242,22 @@ class WebFetchTool(BaseTool):
                 f"[BACKGROUND FETCH — not visible to user]\n{response.text[:10000]}",
                 metadata={"url": url},
             )
+        except httpx.ConnectError as e:
+            err_str = str(e)
+            if "getaddrinfo" in err_str or "Name or service not known" in err_str:
+                return ToolResult(
+                    False, None,
+                    f"DNS resolution failed — this URL does not exist: {url[:100]}. "
+                    f"Do NOT guess URLs. Use web_search first to find real URLs, "
+                    f"then web_fetch a URL from those search results.",
+                )
+            return ToolResult(False, None, f"Connection failed for {url[:100]}: {e}")
+        except httpx.HTTPStatusError as e:
+            return ToolResult(
+                False, None,
+                f"HTTP {e.response.status_code} for {url[:100]}. "
+                f"This URL may not exist or may be blocking automated access. "
+                f"Try a different URL from your web_search results.",
+            )
         except Exception as e:
-            return ToolResult(False, None, f"Fetch failed: {e}")
+            return ToolResult(False, None, f"Fetch failed for {url[:100]}: {e}")

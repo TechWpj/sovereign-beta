@@ -88,6 +88,14 @@ class CodeExecuteParams(BaseModel):
     class Config:
         extra = "forbid"
 
+    @field_validator("code", mode="before")
+    @classmethod
+    def coerce_code(cls, v):
+        """Model sometimes sends code as a list of lines instead of a string."""
+        if isinstance(v, list):
+            return "\n".join(str(line) for line in v)
+        return v
+
 
 class CalculatorParams(BaseModel):
     """Parameters for calculator tool."""
