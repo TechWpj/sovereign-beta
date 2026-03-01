@@ -268,37 +268,57 @@ class DeepAnalysisPipeline:
         skill_guidance = self._get_skill_guidance(task)
 
         plan_prompt = (
-            f"You are a research planner designing a comprehensive investigation.\n\n"
+            f"You are a research planner. Design a comprehensive investigation plan.\n\n"
             f"TASK: {task}\n\n"
-            f"AVAILABLE TOOLS: {tool_names}\n\n"
+            f"AVAILABLE RESEARCH TOOLS: web_search, web_fetch, calculator, "
+            f"ledger_write, ledger_read, code_execute\n\n"
         )
         if skill_guidance:
             plan_prompt += (
                 f"DOCUMENT FORMAT GUIDANCE:\n{skill_guidance[:1500]}\n\n"
             )
         plan_prompt += (
-            "Design a 3-tier plan:\n\n"
-            "1. RESEARCH PHASES (5-8 phases): Each phase has a specific research objective.\n"
-            "   Early phases gather broad context, middle phases collect specific data,\n"
-            "   later phases cross-verify and fill gaps.\n\n"
-            "2. SYNTHESIS STEPS (3-4 steps): How to build the final document.\n"
-            "   Step 1: Create detailed outline with section headings\n"
-            "   Step 2: Write body sections using research data\n"
-            "   Step 3: Write introduction and conclusion\n"
-            "   Step 4: Final polish and fact-check\n\n"
-            "3. DOCUMENT STYLE: Brief description of the expected output format.\n\n"
-            "Return a JSON object with this structure:\n"
+            "REQUIREMENTS — you MUST follow these exactly:\n\n"
+            "1. RESEARCH PHASES: Create EXACTLY 6 phases (minimum 5, maximum 8).\n"
+            "   - Phase 1: Background & Context (broad overview)\n"
+            "   - Phase 2: Key Data Collection (specific statistics & numbers)\n"
+            "   - Phase 3: Expert Perspectives (authoritative sources)\n"
+            "   - Phase 4: Comparative Analysis (alternatives, trade-offs)\n"
+            "   - Phase 5: Recent Developments (latest news, 2024-2026)\n"
+            "   - Phase 6: Gap Analysis & Verification (fact-check earlier findings)\n"
+            "   Add 1-2 more phases if the topic needs deeper coverage.\n\n"
+            "2. SYNTHESIS STEPS: Always include exactly these 4 steps:\n"
+            "   - Outline & Structure\n"
+            "   - Body Sections\n"
+            "   - Introduction & Conclusion\n"
+            "   - Polish & Fact-Check\n\n"
+            "3. DOCUMENT STYLE: Brief description of expected format.\n\n"
+            "Return a JSON object with this EXACT structure (6+ research_phases):\n"
             '{\n'
             '  "research_phases": [\n'
-            '    {"phase_name": "...", "description": "...", "tools_to_use": "web_search, web_fetch",\n'
-            '     "data_targets": "specific facts/stats to find"}\n'
+            '    {"phase_name": "Background & Context", "description": "Search for foundational info about...",\n'
+            '     "tools_to_use": "web_search, web_fetch", "data_targets": "definitions, history, key concepts"},\n'
+            '    {"phase_name": "Key Data Collection", "description": "Gather specific statistics...",\n'
+            '     "tools_to_use": "web_search, web_fetch", "data_targets": "statistics, percentages, dates"},\n'
+            '    {"phase_name": "Expert Perspectives", "description": "Find authoritative analysis...",\n'
+            '     "tools_to_use": "web_search, web_fetch", "data_targets": "expert quotes, reports"},\n'
+            '    {"phase_name": "Comparative Analysis", "description": "Gather comparison data...",\n'
+            '     "tools_to_use": "web_search, web_fetch", "data_targets": "comparisons, pros/cons"},\n'
+            '    {"phase_name": "Recent Developments", "description": "Find latest news and trends...",\n'
+            '     "tools_to_use": "web_search, web_fetch", "data_targets": "2024-2026 developments"},\n'
+            '    {"phase_name": "Gap Analysis & Verification", "description": "Verify key claims...",\n'
+            '     "tools_to_use": "web_search, web_fetch, calculator", "data_targets": "fact-check findings"}\n'
             '  ],\n'
             '  "synthesis_steps": [\n'
-            '    {"step_name": "...", "description": "...", "depends_on": "all research"}\n'
+            '    {"step_name": "Outline & Structure", "description": "Create document outline"},\n'
+            '    {"step_name": "Body Sections", "description": "Write detailed body using research data"},\n'
+            '    {"step_name": "Introduction & Conclusion", "description": "Write intro and conclusion"},\n'
+            '    {"step_name": "Polish & Fact-Check", "description": "Final review and formatting"}\n'
             '  ],\n'
             '  "document_style": "professional research report with citations"\n'
             '}\n\n'
-            "Return ONLY the JSON object."
+            "Customize the phase descriptions and data_targets for the specific task. "
+            "Return ONLY the JSON object, no other text."
         )
 
         response = self.model.generate(
@@ -360,6 +380,20 @@ class DeepAnalysisPipeline:
                     })
 
             if valid_research:
+                # Enforce minimum 5 phases — pad with defaults if model returned fewer
+                if len(valid_research) < 5:
+                    defaults = self._default_research_phases(task)
+                    existing_names = {p["phase_name"].lower() for p in valid_research}
+                    for dflt in defaults:
+                        if dflt["phase_name"].lower() not in existing_names:
+                            valid_research.append(dflt)
+                        if len(valid_research) >= 6:
+                            break
+                    self.logger.info(
+                        "Padded plan from %d to %d phases",
+                        len(valid_research) - (len(valid_research) - len(valid_research)),
+                        len(valid_research),
+                    )
                 return {
                     "research_phases": valid_research,
                     "synthesis_steps": valid_synthesis or self._default_synthesis_steps(),
@@ -499,6 +533,19 @@ class DeepAnalysisPipeline:
         return None
 
     # ------------------------------------------------------------------
+    # Research-phase tool whitelist.  Only these tools are available to
+    # per-phase agents — this prevents the model from hallucinating UI
+    # actions (system_control click, screen_interact, etc.) during a
+    # research phase.
+    # ------------------------------------------------------------------
+    _RESEARCH_TOOL_WHITELIST = frozenset({
+        "web_search", "web_fetch", "calculator", "code_execute",
+        "ledger_write", "ledger_read", "ledger_read_toc",
+        "memory_search", "rag_query", "file_read", "file_write",
+        "clock", "external_ai",
+    })
+
+    # ------------------------------------------------------------------
     # TIER 2: Research Phase Execution
     # ------------------------------------------------------------------
 
@@ -543,45 +590,18 @@ class DeepAnalysisPipeline:
                 self.logger.warning("Failed to retrieve prior findings: %s", exc)
 
         # Build focused prompt for this phase
-        phase_prompt = (
-            f"You are conducting Research Phase {phase_num} of {total_phases} "
-            f"in a deep analysis.\n"
-            f"Original task: {original_task}\n\n"
-            f"Phase: {phase_name}\n"
-            f"Objective: {description}\n"
-        )
-        if data_targets:
-            phase_prompt += f"DATA TARGETS: Find specifically: {data_targets}\n"
-        if memory_context:
-            phase_prompt += (
-                f"\nPrior findings from earlier phases:\n{memory_context}\n"
-            )
-        phase_prompt += (
-            f"\nUse the available tools to thoroughly investigate this phase. "
-            f"Gather concrete facts, data, and evidence.\n\n"
-            f"CRITICAL INSTRUCTIONS:\n"
-            f"1. After EVERY successful web_search or web_fetch, IMMEDIATELY use "
-            f"ledger_write to save the key facts you found.\n"
-            f"2. Use descriptive headings like '{phase_name} — Key Statistics' or "
-            f"'{phase_name} — Source Data'.\n"
-            f"3. The content parameter MUST contain the actual data — copy the "
-            f"relevant facts, numbers, quotes, and URLs from the search results.\n"
-            f"4. Do NOT call ledger_write with empty content.\n"
-            f"5. This saved data will be used to write the final professional document."
+        phase_prompt = self._build_phase_prompt(
+            phase_num, total_phases, phase_name, description,
+            data_targets, memory_context, original_task,
         )
 
-        # Inject skill guidance if the task involves document creation
-        skill_guidance = self._get_skill_guidance(original_task)
-        if skill_guidance:
-            phase_prompt += (
-                f"\n\nDOCUMENT FORMAT CONTEXT: The final output should follow "
-                f"professional formatting standards. Keep this in mind when "
-                f"collecting data — gather enough detail for a thorough document."
-            )
+        # Build a research-only tool registry so the agent can't hallucinate
+        # UI actions like system_control(click) or screen_interact(look).
+        research_tools = self._build_research_tool_registry()
 
         # Create a fresh agent for this phase — increased iterations for depth
         agent = ReActAgent(
-            self.model, self.tools, max_iterations=15,
+            self.model, research_tools, max_iterations=15,
             tool_memory=self.tool_memory,
             inner_monologue=self.inner_monologue,
         )
@@ -680,6 +700,15 @@ class DeepAnalysisPipeline:
                     )
                 except Exception as exc:
                     self.logger.debug("Ledger write failed for phase %d: %s", phase_num, exc)
+
+            # Extract entities/relations to KnowledgeGraph
+            kg = getattr(self, '_knowledge_graph', None)
+            if kg and findings:
+                try:
+                    kg.extract_from_text(findings[:3000], self.model)
+                    self.logger.debug("KG entities extracted from phase %d", phase_num)
+                except Exception as exc:
+                    self.logger.debug("KG extraction failed for phase %d: %s", phase_num, exc)
         else:
             self.logger.warning("Phase %d produced no findings or research data", phase_num)
 
@@ -688,6 +717,102 @@ class DeepAnalysisPipeline:
             "phase": phase_num,
             "findings": combined.strip() or "(No findings produced)",
         }
+
+    # ------------------------------------------------------------------
+    # Phase Prompt Builder + Tool Registry
+    # ------------------------------------------------------------------
+
+    def _build_phase_prompt(
+        self,
+        phase_num: int,
+        total_phases: int,
+        phase_name: str,
+        description: str,
+        data_targets: str,
+        memory_context: str,
+        original_task: str,
+    ) -> str:
+        """Build a comprehensive research phase prompt with anti-hallucination guidance."""
+        prompt = (
+            f"You are conducting Research Phase {phase_num} of {total_phases} "
+            f"in a deep analysis.\n"
+            f"Original task: {original_task}\n\n"
+            f"Phase: {phase_name}\n"
+            f"Objective: {description}\n"
+        )
+        if data_targets:
+            prompt += f"DATA TARGETS: Find specifically: {data_targets}\n"
+        if memory_context:
+            prompt += (
+                f"\nPrior findings from earlier phases:\n"
+                f"{memory_context[:4000]}\n"
+            )
+
+        # Core research instructions
+        prompt += (
+            f"\n--- RESEARCH INSTRUCTIONS ---\n"
+            f"Use the available tools to thoroughly investigate this phase. "
+            f"Gather concrete facts, data, and evidence.\n\n"
+            f"WORKFLOW (repeat for each search):\n"
+            f"  1. web_search — find relevant sources\n"
+            f"  2. web_fetch — read the best URL from search results\n"
+            f"  3. ledger_write — save extracted facts immediately\n\n"
+            f"TOOL RULES:\n"
+            f"- web_search: Use clear, specific search queries. "
+            f"The 'query' field must be a search string, NOT a URL.\n"
+            f"- web_fetch: The 'url' field MUST be an actual URL starting with "
+            f"https:// — copy it exactly from web_search results. "
+            f"NEVER pass article titles, descriptions, or made-up URLs. "
+            f"If you don't have a real URL, use web_search first.\n"
+            f"- ledger_write: BOTH 'heading' and 'content' fields are required. "
+            f"The content MUST contain the actual data — copy facts, numbers, "
+            f"quotes, and source URLs from the tool results. "
+            f"Example: {{\"heading\": \"{phase_name} — Key Stats\", "
+            f"\"content\": \"GDP growth: 3.2% (source: BLS.gov)...\"}}\n"
+            f"- ledger_read: Requires a 'heading' parameter. Use ledger_read_toc "
+            f"first to see available headings.\n\n"
+            f"FORBIDDEN ACTIONS:\n"
+            f"- Do NOT use system_control, screen_interact, window_control, "
+            f"or any UI/desktop tools — this is a background research task.\n"
+            f"- Do NOT fabricate URLs or pass article titles to web_fetch.\n"
+            f"- Do NOT call ledger_write with empty content.\n"
+            f"- Do NOT call web_search with a URL as the query.\n\n"
+            f"After gathering enough data (aim for 3-5 searches with web_fetch), "
+            f"provide a brief summary of what you found."
+        )
+
+        # Inject deep-pipeline skill guidance if available
+        pipeline_guidance = self._get_pipeline_guidance()
+        if pipeline_guidance:
+            # Extract just the tool rules and hallucination avoidance sections
+            # to keep the prompt focused (not the full skill doc)
+            prompt += f"\n\n--- ADDITIONAL GUIDANCE ---\n{pipeline_guidance[:3000]}"
+
+        return prompt
+
+    def _build_research_tool_registry(self):
+        """Create a filtered ToolRegistry with only research-safe tools.
+
+        This prevents the model from hallucinating UI actions (system_control click,
+        screen_interact look, etc.) during research phases.
+        """
+        from sovereign_titan.tools.registry import ToolRegistry
+
+        research_registry = ToolRegistry()
+        # Clear default tools and only add whitelisted ones
+        research_registry.tools.clear()
+
+        for tool_name in self._RESEARCH_TOOL_WHITELIST:
+            tool = self.tools.get(tool_name)
+            if tool:
+                research_registry.tools[tool_name] = tool
+
+        self.logger.debug(
+            "Research tool registry: %d tools (%s)",
+            len(research_registry.tools),
+            list(research_registry.tools.keys()),
+        )
+        return research_registry
 
     # ------------------------------------------------------------------
     # TIER 3: Multi-Step Synthesis
@@ -997,6 +1122,20 @@ class DeepAnalysisPipeline:
         try:
             content = skill_reg.get_matched_content(task)
             return content or ""
+        except Exception:
+            return ""
+
+    def _get_pipeline_guidance(self) -> str:
+        """Get the deep-pipeline skill content for research phase agents.
+
+        Always loads the deep-pipeline skill, regardless of task text matching.
+        This ensures every research phase agent gets anti-hallucination guidance.
+        """
+        skill_reg = getattr(self, '_skill_registry', None)
+        if not skill_reg:
+            return ""
+        try:
+            return skill_reg.get_content("deep-pipeline")
         except Exception:
             return ""
 

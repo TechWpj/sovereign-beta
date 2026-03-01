@@ -2089,6 +2089,21 @@ class TitanAPIServer:
 
         pipeline = DeepAnalysisPipeline(model_nexus, self.tool_registry, self.vector_store)
 
+        # Wire subsystems from the main titan instance so the pipeline
+        # has access to ledger, workspace, skills, distiller, etc.
+        titan = self.titan
+        parent_deep = getattr(titan, 'deep_analysis', None)
+        if parent_deep:
+            for attr in (
+                '_context_ledger', '_workspace', '_skill_registry',
+                '_prompt_compiler', '_prompt_registry',
+                'tool_memory', 'inner_monologue', 'distiller',
+                '_knowledge_graph',
+            ):
+                val = getattr(parent_deep, attr, None)
+                if val:
+                    setattr(pipeline, attr, val)
+
         loop = asyncio.get_event_loop()
         gen = pipeline.run_streaming(task, system_prompt_override=system_prompt)
 

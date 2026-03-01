@@ -204,9 +204,22 @@ class WebFetchTool(BaseTool):
         if not any(url.lower().startswith(s) for s in self._ALLOWED_SCHEMES):
             return ToolResult(False, None, f"Only HTTP/HTTPS URLs are allowed. Got: {url[:60]}")
 
-        # Reject prompt-like strings passed as URLs (e.g. deep analysis phase prompts)
-        if ' ' in url.strip() and len(url) > 200:
-            return ToolResult(False, None, f"URL looks like a prompt, not a valid URL: {url[:80]}...")
+        # Reject prompt-like strings or article titles passed as URLs
+        stripped = url.strip()
+        if ' ' in stripped:
+            return ToolResult(
+                False, None,
+                f"'{url[:80]}' is not a valid URL (contains spaces). "
+                "Use web_search first to find real URLs, then pass the exact URL "
+                "(starting with https://, no spaces) to web_fetch.",
+            )
+        # Reject strings that don't look like URLs (no domain/path structure)
+        if '.' not in stripped.split('//')[1] if '//' in stripped else '.' not in stripped:
+            return ToolResult(
+                False, None,
+                f"'{url[:80]}' does not appear to be a valid URL. "
+                "URLs must have a domain (e.g. https://example.com/page).",
+            )
 
         try:
             headers = {"User-Agent": "Mozilla/5.0 (compatible; SovereignTitan/1.0)"}

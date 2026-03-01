@@ -60,6 +60,10 @@ class MapReduceResearchDAG:
         self.model = model_nexus
         self.tools = tool_registry
         self.distiller = distiller
+        # Optional subsystems wired via entry.py
+        self._context_ledger = None
+        self._workspace = None
+        self._knowledge_graph = None
 
     # ------------------------------------------------------------------
     # Public API
@@ -124,6 +128,10 @@ class MapReduceResearchDAG:
         yield {"type": "synthesis_start"}
 
         answer = self._reduce(task, facts)
+
+        # Persist research findings to ledger and knowledge graph
+        self._persist_findings(task, facts, answer)
+
         yield {"type": "answer", "content": answer}
 
     # ------------------------------------------------------------------
@@ -301,3 +309,46 @@ class MapReduceResearchDAG:
             temperature=0.4,
             max_tokens=2048,
         )
+
+    # ------------------------------------------------------------------
+    # Persistence — write findings to Ledger + KnowledgeGraph
+    # ------------------------------------------------------------------
+
+    def _persist_findings(
+        self, task: str, facts: List[str], answer: str,
+    ) -> None:
+        """Save research findings to context ledger and knowledge graph.
+
+        This bridges the gap between the ephemeral MapReduceResearchDAG
+        output and the persistent memory subsystems.
+        """
+        # Write distilled facts to context ledger
+        ledger = self._context_ledger
+        if ledger:
+            try:
+                # Save a summary of each distilled source
+                for i, fact in enumerate(facts[:5]):
+                    ledger.append_filtered_data(
+                        f"ResearchDAG — Source {i + 1}",
+                        fact[:3000],
+                    )
+                # Save the synthesized answer
+                ledger.append_filtered_data(
+                    "ResearchDAG — Synthesis",
+                    answer[:6000],
+                )
+                logger.info(
+                    "Persisted %d facts + synthesis to context ledger",
+                    min(len(facts), 5),
+                )
+            except Exception as exc:
+                logger.debug("Ledger persistence failed: %s", exc)
+
+        # Extract entities/relations to knowledge graph
+        kg = self._knowledge_graph
+        if kg and answer:
+            try:
+                kg.extract_from_text(answer[:4000], self.model)
+                logger.info("Extracted KG entities from research answer")
+            except Exception as exc:
+                logger.debug("KG extraction failed: %s", exc)

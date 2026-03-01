@@ -2635,6 +2635,15 @@ COMMUNICATION RULES:
                         except Exception:
                             pass
 
+                    # Extract entities to KnowledgeGraph from research results
+                    if tool_name in ("web_search", "web_fetch") and enhanced_obs and len(str(enhanced_obs)) > 200:
+                        _kg = getattr(self, '_knowledge_graph', None)
+                        if _kg:
+                            try:
+                                _kg.extract_from_text(str(enhanced_obs)[:2000], self.model)
+                            except Exception:
+                                pass
+
                     # Plan progress tracking
                     progress = self._build_plan_progress(
                         plan, iteration, tool_name, True,
@@ -3247,6 +3256,15 @@ COMMUNICATION RULES:
                             )
                         except Exception:
                             pass
+
+                    # Extract entities to KnowledgeGraph from research results
+                    if tool_name in ("web_search", "web_fetch") and enhanced_obs and len(str(enhanced_obs)) > 200:
+                        _kg = getattr(self, '_knowledge_graph', None)
+                        if _kg:
+                            try:
+                                _kg.extract_from_text(str(enhanced_obs)[:2000], self.model)
+                            except Exception:
+                                pass
 
                     # Plan progress tracking
                     progress = self._build_plan_progress(

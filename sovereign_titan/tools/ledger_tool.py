@@ -66,8 +66,25 @@ class LedgerReadSectionTool(BaseTool):
         if not self._ledger:
             return ToolResult(False, None, "Context ledger not initialized")
         if not heading:
-            return ToolResult(False, None, "No heading specified")
+            available = list(self._ledger.sections.keys()) if self._ledger.sections else []
+            if available:
+                return ToolResult(
+                    False, None,
+                    f"No heading specified. Available headings: {available}. "
+                    f"Pass one of these as the 'heading' parameter.",
+                )
+            return ToolResult(
+                False, None,
+                "No heading specified and ledger is empty. "
+                "Use ledger_write first to save data, then ledger_read to retrieve it.",
+            )
         content = self._ledger.read_section(heading)
+        if content is None or content == "":
+            available = list(self._ledger.sections.keys()) if self._ledger.sections else []
+            return ToolResult(
+                False, None,
+                f"Heading '{heading}' not found. Available headings: {available}",
+            )
         return ToolResult(True, content)
 
 

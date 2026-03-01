@@ -114,6 +114,12 @@ _SKILL_PATTERNS: Dict[str, List[Tuple[str, float]]] = {
         (r"^research\s+(?:the|a|an|how|what|why|about)?\s*\w", 6),
         (r"\b(?:look\s+into|find\s+out\s+about|deep\s+dive)\b", 6),
     ],
+    "deep-pipeline": [
+        # Matches deep analysis phase prompts — the phase_prompt text
+        (r"\bresearch phase \d+ of \d+\b", 10),
+        (r"\bdeep analysis\b", 8),
+        (r"\b(?:data targets|research objectives)\b.+\b(?:find|gather|collect)\b", 7),
+    ],
     "skill-creator": [
         (r"\b(?:create|write|build|make)\b.+\bskill\b", 8),
         (r"\bskill\s*(?:file|template|creator)\b", 8),

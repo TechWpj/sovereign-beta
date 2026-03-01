@@ -895,6 +895,7 @@ class ExecutionPathRouter:
         self._semantic_model = None  # Set via set_semantic_model()
         self._intent_cache: Dict[str, Any] = {}  # path_name -> list of embeddings
         self._skill_registry = None  # Set via entry.py wiring
+        self._tool_memory = None  # Set via entry.py wiring (ToolOutcomeMemory)
         self._load_outcomes()
         self._register_default_paths()
 
@@ -1586,6 +1587,15 @@ class ExecutionPathRouter:
                 except Exception as exc:
                     logger.error("Step %d tool execution failed: %s", step_num, exc)
                     reasoning_trace[-1]["observation"] = f"Error: {exc}"
+                    # Record failure in tool memory
+                    if self._tool_memory:
+                        try:
+                            self._tool_memory.record(
+                                f"exec_path:{path.name}", step.tool,
+                                tool_params, False, str(exc)[:200],
+                            )
+                        except Exception:
+                            pass
                     if attempt < max_attempts - 1:
                         logger.info("Retrying step %d (%d/%d)", step_num, attempt + 2, max_attempts)
                         continue
@@ -1596,6 +1606,17 @@ class ExecutionPathRouter:
                 last_result = result
                 result_str = str(result.output if result.success else result.error)
                 reasoning_trace[-1]["observation"] = result_str[:500]
+
+                # Record outcome in tool memory
+                if self._tool_memory:
+                    try:
+                        self._tool_memory.record(
+                            f"exec_path:{path.name}", step.tool,
+                            tool_params, result.success,
+                            str(result.error)[:200] if not result.success else "",
+                        )
+                    except Exception:
+                        pass
 
                 if result.success:
                     break  # Success — exit retry loop
@@ -1939,6 +1960,15 @@ class ExecutionPathRouter:
                         "output": str(exc),
                         "success": False,
                     }
+                    # Record failure in tool memory
+                    if self._tool_memory:
+                        try:
+                            self._tool_memory.record(
+                                f"exec_path:{path.name}", step.tool,
+                                tool_params, False, str(exc)[:200],
+                            )
+                        except Exception:
+                            pass
                     if attempt < max_attempts - 1:
                         continue
                     step_failed = True
@@ -1955,6 +1985,17 @@ class ExecutionPathRouter:
                     "output": result_str[:1000],
                     "success": result.success,
                 }
+
+                # Record outcome in tool memory
+                if self._tool_memory:
+                    try:
+                        self._tool_memory.record(
+                            f"exec_path:{path.name}", step.tool,
+                            tool_params, result.success,
+                            str(result.error)[:200] if not result.success else "",
+                        )
+                    except Exception:
+                        pass
 
                 if result.success:
                     break  # Success — exit retry loop

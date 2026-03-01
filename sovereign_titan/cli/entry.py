@@ -590,6 +590,9 @@ def create_enhanced_titan(config: Optional[Dict] = None):
         if hasattr(titan, 'react_agent') and titan.react_agent:
             titan.react_agent.execution_path_router = path_router
         titan.execution_path_router = path_router
+        # Wire tool_memory into execution path router for per-tool outcome tracking
+        if hasattr(titan, 'tool_memory') and titan.tool_memory:
+            path_router._tool_memory = titan.tool_memory
 
         # Wire SkillRegistry into the execution path router so document
         # generation can use skill content for professional formatting.
@@ -649,6 +652,23 @@ def create_enhanced_titan(config: Optional[Dict] = None):
     except Exception as exc:
         import logging
         logging.getLogger("entry").debug("Workflow registration error: %s", exc)
+
+    # Wire KnowledgeGraph into agents for entity extraction
+    kg = getattr(titan, 'knowledge_graph', None)
+    if kg:
+        if hasattr(titan, 'react_agent') and titan.react_agent:
+            titan.react_agent._knowledge_graph = kg
+        if hasattr(titan, 'deep_analysis') and titan.deep_analysis:
+            titan.deep_analysis._knowledge_graph = kg
+        if hasattr(titan, 'research_dag') and titan.research_dag:
+            titan.research_dag._knowledge_graph = kg
+            # Also wire ledger/workspace into research DAG
+            ledger = getattr(titan, 'context_ledger', None)
+            if ledger:
+                titan.research_dag._context_ledger = ledger
+            ws = getattr(titan, 'workspace', None)
+            if ws:
+                titan.research_dag._workspace = ws
 
     # Wire subsystems into consciousness
     if titan.inner_monologue:

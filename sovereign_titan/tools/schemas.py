@@ -75,7 +75,18 @@ class WebFetchParams(BaseModel):
     @classmethod
     def validate_url(cls, v: str) -> str:
         if not v.startswith(("http://", "https://")):
-            raise ValueError("URL must start with http:// or https://")
+            raise ValueError(
+                f"URL must start with http:// or https://. Got: '{v[:80]}'. "
+                "Do NOT pass article titles, search result text, or descriptions as URLs. "
+                "Use web_search first to find real URLs, then pass the actual URL "
+                "(starting with https://) to web_fetch."
+            )
+        # Reject URLs that contain spaces (likely article titles with http prepended)
+        if " " in v.strip():
+            raise ValueError(
+                f"URL contains spaces — this is not a valid URL: '{v[:80]}'. "
+                "Copy the exact URL from web_search results (no spaces allowed)."
+            )
         return v
 
 
@@ -312,6 +323,14 @@ class ClaudeCodeParams(BaseModel):
         extra = "forbid"
 
 
+class LedgerReadParams(BaseModel):
+    """Parameters for ledger_read tool."""
+    heading: str = Field(default="", max_length=200)
+
+    class Config:
+        extra = "forbid"
+
+
 class LedgerWriteParams(BaseModel):
     """Parameters for ledger_write tool.
 
@@ -356,6 +375,7 @@ TOOL_SCHEMAS: Dict[str, type] = {
     "document_create": DocumentCreateParams,
     "user_credentials": UserCredentialsParams,
     "claude_code": ClaudeCodeParams,
+    "ledger_read": LedgerReadParams,
     "ledger_write": LedgerWriteParams,
 }
 
