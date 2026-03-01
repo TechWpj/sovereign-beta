@@ -214,21 +214,45 @@ def _add_formatted_runs(paragraph, segments: List[Dict[str, Any]]) -> None:
             run.font.strike = True
 
 
-def _build_word(blocks: List[Dict[str, Any]], path: str, title: str = "") -> str:
-    """Build a Word (.docx) document from parsed blocks with professional styling."""
+def _build_word_docxjs(blocks: List[Dict[str, Any]], path: str, title: str = "",
+                       subtitle: str = "") -> str:
+    """Build a Word .docx via Node.js docx-js for professional formatting."""
+    import json
+    import subprocess
+
+    script = os.path.join(os.path.dirname(__file__), "docx_builder.js")
+    project_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    payload = json.dumps({"title": title, "subtitle": subtitle, "blocks": blocks, "path": path})
+
+    result = subprocess.run(
+        ["node", script],
+        input=payload, capture_output=True, text=True, timeout=30,
+        cwd=project_root,  # so require('docx') finds node_modules/
+    )
+
+    if result.returncode != 0:
+        raise RuntimeError(f"docx-js builder failed: {result.stderr[:500]}")
+
+    output = json.loads(result.stdout)
+    if not output.get("success"):
+        raise RuntimeError(f"docx-js builder error: {output.get('error', 'unknown')}")
+
+    return path
+
+
+def _build_word_legacy(blocks: List[Dict[str, Any]], path: str, title: str = "",
+                       subtitle: str = "") -> str:
+    """Build a Word (.docx) document from parsed blocks (python-docx fallback)."""
     from docx import Document
     from docx.shared import Pt, RGBColor
-    from docx.enum.text import WD_ALIGN_PARAGRAPH
 
     doc = Document()
 
-    # Set default font to Calibri 11pt
     style = doc.styles["Normal"]
     font = style.font
     font.name = "Calibri"
     font.size = Pt(11)
 
-    # Style headings with navy blue
     navy = RGBColor(0x1F, 0x49, 0x7D)
     for i in range(1, 4):
         heading_style_name = f"Heading {i}"
@@ -279,13 +303,11 @@ def _build_word(blocks: List[Dict[str, Any]], path: str, title: str = "") -> str
             cols = max(len(headers), max((len(r) for r in rows), default=0)) if rows else len(headers)
             table = doc.add_table(rows=1 + len(rows), cols=cols)
             table.style = "Table Grid"
-            # Header row — bold
             for ci, header in enumerate(headers[:cols]):
                 cell = table.rows[0].cells[ci]
                 cell.text = ""
                 run = cell.paragraphs[0].add_run(header)
                 run.bold = True
-            # Data rows
             for ri, row in enumerate(rows):
                 for ci, cell_text in enumerate(row[:cols]):
                     table.rows[ri + 1].cells[ci].text = cell_text
@@ -301,7 +323,18 @@ def _build_word(blocks: List[Dict[str, Any]], path: str, title: str = "") -> str
     return path
 
 
-def _build_excel(blocks: List[Dict[str, Any]], path: str, title: str = "") -> str:
+def _build_word(blocks: List[Dict[str, Any]], path: str, title: str = "",
+                subtitle: str = "") -> str:
+    """Build a Word .docx — uses docx-js for professional output, falls back to python-docx."""
+    try:
+        return _build_word_docxjs(blocks, path, title, subtitle=subtitle)
+    except Exception as exc:
+        logger.warning("docx-js builder unavailable (%s), falling back to python-docx", exc)
+        return _build_word_legacy(blocks, path, title, subtitle=subtitle)
+
+
+def _build_excel(blocks: List[Dict[str, Any]], path: str, title: str = "",
+                  subtitle: str = "") -> str:
     """Build an Excel (.xlsx) workbook from parsed blocks."""
     from openpyxl import Workbook
     from openpyxl.styles import Font
@@ -366,7 +399,8 @@ def _segments_to_html(segments: List[Dict[str, Any]]) -> str:
     return "".join(parts)
 
 
-def _build_pdf(blocks: List[Dict[str, Any]], path: str, title: str = "") -> str:
+def _build_pdf(blocks: List[Dict[str, Any]], path: str, title: str = "",
+                subtitle: str = "") -> str:
     """Build a PDF document from parsed blocks with professional styling."""
     from reportlab.lib.pagesizes import letter
     from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
@@ -469,6 +503,16 @@ class DocumentTool(BaseTool):
             "type": "string",
             "description": "Document title (optional)",
         },
+        "subtitle": {
+            "type": "string",
+            "description": (
+                "Cover page tagline shown below the title (Word docs only). "
+                "ASK THE USER what they want this to say before generating. "
+                "Examples: 'PREPARED FOR REVIEW', 'CONFIDENTIAL', "
+                "'DRAFT — NOT FOR DISTRIBUTION', 'Final Report'. "
+                "Defaults to empty (no tagline) if not provided."
+            ),
+        },
         "content": {
             "type": "string",
             "description": (
@@ -491,7 +535,7 @@ class DocumentTool(BaseTool):
     }
 
     def execute(self, action: str = "word", path: str = "", title: str = "",
-                content: str = "") -> ToolResult:
+                subtitle: str = "", content: str = "") -> ToolResult:
         """Create a document with robust error handling and syntax sanitization.
 
         Risk Fix (Phase 2): Wraps all building logic in try/except.
@@ -539,7 +583,7 @@ class DocumentTool(BaseTool):
 
         # Step 2: Build document — catch any builder errors
         try:
-            result_path = builder_fn(blocks, path, title)
+            result_path = builder_fn(blocks, path, title, subtitle=subtitle)
         except ImportError as exc:
             pkg = "python-docx" if "docx" in str(exc) else (
                 "openpyxl" if "openpyxl" in str(exc) else "reportlab"
