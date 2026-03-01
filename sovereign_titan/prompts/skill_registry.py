@@ -124,6 +124,12 @@ _SKILL_PATTERNS: Dict[str, List[Tuple[str, float]]] = {
         (r"\b(?:create|write|build|make)\b.+\bskill\b", 8),
         (r"\bskill\s*(?:file|template|creator)\b", 8),
     ],
+    "source-skill": [
+        (r"\b(?:academic|scholarly|peer[\s-]*review(?:ed)?)\s*(?:source|paper|journal|article)", 8),
+        (r"\b(?:find|search|look\s+for)\b.+\b(?:paper|study|citation|preprint)", 7),
+        (r"\b(?:semantic\s*scholar|arxiv|pubmed|doaj|plos\s*one|medrxiv|biorxiv|ssrn)\b", 10),
+        (r"\b(?:fact[\s-]*check|verify|cite|citation)\b", 6),
+    ],
 }
 
 # ---------------------------------------------------------------------------

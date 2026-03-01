@@ -323,6 +323,26 @@ class ClaudeCodeParams(BaseModel):
         extra = "forbid"
 
 
+class AcademicSearchParams(BaseModel):
+    """Parameters for academic_search tool."""
+    query: str = Field(..., min_length=1, max_length=500)
+    max_results: int = Field(default=3, ge=1, le=10)
+    domain: str = Field(default="", max_length=50)
+
+    class Config:
+        extra = "forbid"
+
+    @field_validator("max_results", mode="before")
+    @classmethod
+    def coerce_max_results(cls, v):
+        if isinstance(v, str):
+            try:
+                return int(v)
+            except ValueError:
+                return 3
+        return v
+
+
 class LedgerReadParams(BaseModel):
     """Parameters for ledger_read tool."""
     heading: str = Field(default="", max_length=200)
@@ -377,6 +397,7 @@ TOOL_SCHEMAS: Dict[str, type] = {
     "claude_code": ClaudeCodeParams,
     "ledger_read": LedgerReadParams,
     "ledger_write": LedgerWriteParams,
+    "academic_search": AcademicSearchParams,
 }
 
 

@@ -69,6 +69,11 @@ _TOOL_TEMPLATES: Dict[str, str] = {
         "Include: what happened, any output/errors, and current state.\n"
         "Strip verbose process output and keep only the result."
     ),
+    "academic_search": (
+        "Extract the most relevant academic paper results.\n"
+        "For each paper: title, source, year, URL, and key finding.\n"
+        "Prioritize papers with highest citation counts or most recent dates."
+    ),
     "_default": (
         "Extract ONLY the information relevant to the user's task.\n"
         "Be concise — bullet points preferred.\n"

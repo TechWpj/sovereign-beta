@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+import logging
 import re
-from typing import Dict, Any
+from typing import Dict, Any, List, Optional
 
 from sovereign_titan.tools.base import BaseTool, ToolResult
 
@@ -33,7 +34,7 @@ except ImportError:
 
 
 class WebSearchTool(BaseTool):
-    """Search the web using DuckDuckGo."""
+    """Search the web using Google Custom Search (with DuckDuckGo fallback)."""
 
     name = "web_search"
     description = "Search the web for information. Returns relevant search results with titles, URLs, and snippets."
@@ -41,6 +42,9 @@ class WebSearchTool(BaseTool):
         "query": {"type": "string", "description": "The search query", "required": True},
         "max_results": {"type": "integer", "description": "Maximum number of results (default 5)", "required": False}
     }
+
+    # Flag set by deep analysis pipeline before research phases
+    _research_context: bool = False
 
     # Patterns that indicate a prompt/instruction was sent instead of a search query
     _PROMPT_PREFIX_RE = re.compile(
@@ -96,62 +100,184 @@ class WebSearchTool(BaseTool):
         return raw[:150]
 
     def execute(self, query: str, max_results: int = 5) -> ToolResult:
+        _log = logging.getLogger("WebSearchTool")
+
         # Sanitize: detect prompt-like queries and extract focused search terms
         if len(query) > 150 and self._PROMPT_PREFIX_RE.match(query):
-            import logging
             original_len = len(query)
             query = self._extract_search_query(query)
-            logging.getLogger("WebSearchTool").info(
+            _log.info(
                 "Extracted search query from %d-char prompt: '%s'",
                 original_len, query[:80],
             )
         elif len(query) > 300:
-            import logging
-            logging.getLogger("WebSearchTool").warning(
+            _log.warning(
                 "Search query truncated from %d to 300 chars", len(query),
             )
             query = query[:300]
 
-        if not DDGS_AVAILABLE:
-            # Fallback to httpx + simple scraping
+        # Try Google first, fall back to DDG
+        formatted = self._search_google(query, max_results)
+        if formatted is None:
+            formatted = self._search_ddg(query, max_results)
+
+        if formatted is None:
+            # Last resort: httpx scraping
             if HTTPX_AVAILABLE:
                 return self._fallback_search(query, max_results)
             return ToolResult(False, None, "No search backend available. Install: pip install ddgs")
+
+        if not formatted:
+            return ToolResult(
+                False, None,
+                f"No search results found for '{query}'. "
+                "The search backend may be rate-limited or unavailable. "
+                "Try answering from your own knowledge instead.",
+            )
+
+        # Academic blending: in research context, append academic results
+        # unless user specified a site: restriction
+        if self._research_context and "site:" not in query:
+            academic_results = self._blend_academic(query)
+            if academic_results:
+                formatted.extend(academic_results)
+
+        # Build a human-readable summary so the model can understand results
+        summary_lines = []
+        for i, f in enumerate(formatted, 1):
+            tag = f" [{f['source']}]" if f.get("source") else ""
+            summary_lines.append(
+                f"{i}. {f['title']}{tag}\n   {f['url']}\n   {f['snippet']}"
+            )
+        summary = "\n".join(summary_lines)
+
+        return ToolResult(
+            True, summary,
+            metadata={"query": query, "count": len(formatted), "results": formatted},
+        )
+
+    # ------------------------------------------------------------------
+    # Google Custom Search
+    # ------------------------------------------------------------------
+
+    def _search_google(self, query: str, max_results: int) -> Optional[List[Dict]]:
+        """Search via Google Custom Search JSON API. Returns None if unavailable."""
+        if not HTTPX_AVAILABLE:
+            return None
+        try:
+            from sovereign_titan.settings import TITAN_GOOGLE_API_KEY, TITAN_GOOGLE_CSE_ID
+        except ImportError:
+            return None
+
+        if not TITAN_GOOGLE_API_KEY or not TITAN_GOOGLE_CSE_ID:
+            return None
+
+        _log = logging.getLogger("WebSearchTool")
+        try:
+            resp = httpx.get(
+                "https://www.googleapis.com/customsearch/v1",
+                params={
+                    "key": TITAN_GOOGLE_API_KEY,
+                    "cx": TITAN_GOOGLE_CSE_ID,
+                    "q": query,
+                    "num": str(min(max_results, 10)),
+                },
+                timeout=10,
+            )
+            resp.raise_for_status()
+            data = resp.json()
+            items = data.get("items", [])
+            if not items:
+                _log.info("Google returned 0 results for '%s', trying DDG", query[:60])
+                return None
+
+            formatted = []
+            for item in items[:max_results]:
+                formatted.append({
+                    "title": item.get("title", ""),
+                    "url": item.get("link", ""),
+                    "snippet": item.get("snippet", ""),
+                })
+            _log.info("Google returned %d results for '%s'", len(formatted), query[:60])
+            return formatted
+        except Exception as exc:
+            _log.warning("Google search failed (%s), falling back to DDG", exc)
+            return None
+
+    # ------------------------------------------------------------------
+    # DuckDuckGo Search
+    # ------------------------------------------------------------------
+
+    def _search_ddg(self, query: str, max_results: int) -> Optional[List[Dict]]:
+        """Search via DuckDuckGo. Returns None if unavailable."""
+        if not DDGS_AVAILABLE:
+            return None
 
         try:
             with DDGS() as ddgs:
                 results = list(ddgs.text(query, max_results=max_results))
 
             if not results:
-                return ToolResult(
-                    False, None,
-                    f"No search results found for '{query}'. "
-                    "The search backend may be rate-limited or unavailable. "
-                    "Try answering from your own knowledge instead.",
-                )
+                return []
 
             formatted = []
             for r in results:
                 formatted.append({
                     "title": r.get("title", ""),
                     "url": r.get("href", r.get("link", "")),
-                    "snippet": r.get("body", r.get("snippet", ""))
+                    "snippet": r.get("body", r.get("snippet", "")),
                 })
+            return formatted
+        except Exception as exc:
+            logging.getLogger("WebSearchTool").warning("DDG search failed: %s", exc)
+            return None
 
-            # Build a human-readable summary so the model can understand results
-            summary_lines = []
-            for i, f in enumerate(formatted, 1):
-                summary_lines.append(
-                    f"{i}. {f['title']}\n   {f['url']}\n   {f['snippet']}"
-                )
-            summary = "\n".join(summary_lines)
+    # ------------------------------------------------------------------
+    # Academic blending (for research context)
+    # ------------------------------------------------------------------
 
-            return ToolResult(
-                True, summary,
-                metadata={"query": query, "count": len(formatted), "results": formatted},
-            )
-        except Exception as e:
-            return ToolResult(False, None, f"Search failed: {e}")
+    def _blend_academic(self, query: str, top_n: int = 2) -> List[Dict]:
+        """Query top academic API clients and return tagged results."""
+        try:
+            from sovereign_titan.sources.overrides import should_skip_academic_sources
+            if should_skip_academic_sources(query):
+                return []
+
+            from sovereign_titan.sources.topic_detector import detect_domains
+            from sovereign_titan.sources.registry import get_sources_for_topic
+            from sovereign_titan.sources.clients import API_CLIENTS
+
+            domains = detect_domains(query)
+            sources = get_sources_for_topic(domains)
+
+            # Only query sources that have API clients
+            api_sources = [s for s in sources if s.name in API_CLIENTS][:top_n]
+            if not api_sources:
+                # Fallback to first two available clients
+                api_sources_names = list(API_CLIENTS.keys())[:top_n]
+                api_sources = []
+                from sovereign_titan.sources.registry import ACADEMIC_SOURCES
+                for name in api_sources_names:
+                    src = ACADEMIC_SOURCES.get(name)
+                    if src:
+                        api_sources.append(src)
+
+            results: List[Dict] = []
+            for src in api_sources:
+                client_fn = API_CLIENTS.get(src.name)
+                if not client_fn:
+                    continue
+                try:
+                    hits = client_fn(query, limit=2)
+                    for hit in hits:
+                        hit["source"] = f"[ACADEMIC] {hit.get('source', src.display_name)}"
+                        results.append(hit)
+                except Exception:
+                    continue
+
+            return results
+        except ImportError:
+            return []
 
     def _fallback_search(self, query: str, max_results: int) -> ToolResult:
         """Fallback search using direct HTTP."""

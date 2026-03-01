@@ -219,8 +219,16 @@ class MapReduceResearchDAG:
                     ),
                     timeout=FETCH_TIMEOUT,
                 )
+                parts: List[str] = []
                 if result.success and result.output:
-                    return str(result.output)
+                    parts.append(str(result.output))
+
+                # Blend academic results
+                academic_text = self._get_academic_results(query)
+                if academic_text:
+                    parts.append(academic_text)
+
+                return "\n\n".join(parts) if parts else None
             except asyncio.TimeoutError:
                 logger.warning("Search timed out after %ds: %s", FETCH_TIMEOUT, query[:60])
             except Exception as exc:
@@ -235,14 +243,47 @@ class MapReduceResearchDAG:
         for query in queries:
             try:
                 result = self.tools.execute("web_search", query=query)
+                parts: List[str] = []
                 if result.success and result.output:
-                    results.append(str(result.output))
-                else:
-                    results.append(None)
+                    parts.append(str(result.output))
+
+                # Blend academic results if available
+                academic_text = self._get_academic_results(query)
+                if academic_text:
+                    parts.append(academic_text)
+
+                results.append("\n\n".join(parts) if parts else None)
             except Exception as exc:
                 logger.warning("Search failed for '%s': %s", query[:60], exc)
                 results.append(None)
         return results
+
+    # ------------------------------------------------------------------
+    # Academic search blending
+    # ------------------------------------------------------------------
+
+    def _get_academic_results(self, query: str) -> Optional[str]:
+        """Query academic_search tool and return text, or None."""
+        try:
+            from sovereign_titan.sources.overrides import should_skip_academic_sources
+            if should_skip_academic_sources(query):
+                return None
+        except ImportError:
+            return None
+
+        academic_tool = self.tools.get("academic_search")
+        if not academic_tool:
+            return None
+
+        try:
+            result = self.tools.execute(
+                "academic_search", query=query, max_results=2,
+            )
+            if result.success and result.output:
+                return f"[ACADEMIC SOURCES]\n{result.output}"
+        except Exception as exc:
+            logger.debug("Academic search failed for '%s': %s", query[:60], exc)
+        return None
 
     # ------------------------------------------------------------------
     # Step 3: Distill (coding model, deterministic)

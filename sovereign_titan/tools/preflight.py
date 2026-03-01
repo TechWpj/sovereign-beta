@@ -256,6 +256,7 @@ RESOURCE_BOUNDS: Dict[str, Dict[str, Any]] = {
     "screen_interact": {"timeout": 10},
     "external_ai": {"timeout": 120, "max_output_chars": 50000},
     "claude_code": {"timeout": 600, "max_output_chars": 50000},
+    "academic_search": {"timeout": 15, "rate_limit_per_minute": 20},
 }
 
 # Rate limiting state

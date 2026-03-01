@@ -23,6 +23,7 @@ from sovereign_titan.tools.external_ai import ExternalAITool
 from sovereign_titan.tools.document import DocumentTool
 from sovereign_titan.tools.user_credentials import UserCredentialsTool
 from sovereign_titan.tools.claude_code import ClaudeCodeTool
+from sovereign_titan.tools.academic_search import AcademicSearchTool
 
 
 class ToolRegistry:
@@ -62,6 +63,7 @@ class ToolRegistry:
             DocumentTool(),
             UserCredentialsTool(),
             ClaudeCodeTool(),
+            AcademicSearchTool(),
         ]
 
         for tool in default_tools:

@@ -271,8 +271,10 @@ class DeepAnalysisPipeline:
         plan_prompt = (
             f"You are a research planner. Design a comprehensive investigation plan.\n\n"
             f"TASK: {task}\n\n"
-            f"AVAILABLE RESEARCH TOOLS: web_search, web_fetch, calculator, "
-            f"ledger_write, ledger_read, code_execute\n\n"
+            f"AVAILABLE RESEARCH TOOLS: web_search, web_fetch, academic_search, "
+            f"calculator, ledger_write, ledger_read, code_execute\n"
+            f"(academic_search queries Semantic Scholar, arXiv, PubMed, DOAJ, "
+            f"Hacker News, PLOS for scholarly papers and preprints)\n\n"
         )
         if skill_guidance:
             plan_prompt += (
@@ -554,7 +556,7 @@ class DeepAnalysisPipeline:
         "web_search", "web_fetch", "calculator", "code_execute",
         "ledger_write", "ledger_read", "ledger_read_toc",
         "memory_search", "rag_query", "file_read", "file_write",
-        "clock", "external_ai",
+        "clock", "external_ai", "academic_search",
     })
 
     # ------------------------------------------------------------------
@@ -611,6 +613,11 @@ class DeepAnalysisPipeline:
         # UI actions like system_control(click) or screen_interact(look).
         research_tools = self._build_research_tool_registry()
 
+        # Enable academic blending on web_search for research phases
+        web_tool = research_tools.get("web_search")
+        if web_tool and hasattr(web_tool, "_research_context"):
+            web_tool._research_context = True
+
         # Create a fresh agent for this phase — increased iterations for depth
         agent = ReActAgent(
             self.model, research_tools, max_iterations=15,
@@ -630,7 +637,7 @@ class DeepAnalysisPipeline:
         # Accumulate raw tool results as reference data.
         findings = ""
         raw_research_parts: List[str] = []
-        _RESEARCH_TOOLS = {"web_search", "web_fetch"}
+        _RESEARCH_TOOLS = {"web_search", "web_fetch", "academic_search"}
 
         for event in agent.run_streaming(
             phase_prompt, system_prompt_override=system_prompt_override,
@@ -760,6 +767,11 @@ class DeepAnalysisPipeline:
                 f"{memory_context[:4000]}\n"
             )
 
+        # Inject academic source guidance
+        source_guidance = self._get_source_guidance(original_task)
+        if source_guidance:
+            prompt += f"\n{source_guidance}\n"
+
         # Core research instructions
         prompt += (
             f"\n--- RESEARCH INSTRUCTIONS ---\n"
@@ -767,8 +779,9 @@ class DeepAnalysisPipeline:
             f"Gather concrete facts, data, and evidence.\n\n"
             f"WORKFLOW (repeat for each search):\n"
             f"  1. web_search — find relevant sources\n"
-            f"  2. web_fetch — read the best URL from search results\n"
-            f"  3. ledger_write — save extracted facts immediately\n\n"
+            f"  2. academic_search — find scholarly/peer-reviewed papers\n"
+            f"  3. web_fetch — read the best URL from search results\n"
+            f"  4. ledger_write — save extracted facts immediately\n\n"
             f"TOOL RULES:\n"
             f"- web_search: Use clear, specific search queries. "
             f"The 'query' field must be a search string, NOT a URL.\n"
@@ -1244,6 +1257,35 @@ class DeepAnalysisPipeline:
         try:
             content = skill_reg.get_matched_content(task)
             return content or ""
+        except Exception:
+            return ""
+
+    def _get_source_guidance(self, task: str) -> str:
+        """Get academic source guidance for research phase prompts.
+
+        Uses the topic detector and source registry to recommend relevant
+        academic databases for the given task.
+        """
+        try:
+            from sovereign_titan.sources.topic_detector import detect_domains
+            from sovereign_titan.sources.registry import get_sources_for_topic
+        except ImportError:
+            return ""
+
+        try:
+            domains = detect_domains(task)
+            sources = get_sources_for_topic(domains)
+            if not sources:
+                return ""
+
+            lines = ["--- RECOMMENDED ACADEMIC SOURCES ---"]
+            for src in sources[:6]:
+                api_tag = " [has API — use academic_search]" if src.has_api else f" [use site:{src.base_url.split('//')[1]}]"
+                lines.append(f"  - {src.display_name}: {src.base_url}{api_tag}")
+            lines.append(
+                "Use academic_search for scholarly/peer-reviewed results alongside web_search."
+            )
+            return "\n".join(lines)
         except Exception:
             return ""
 

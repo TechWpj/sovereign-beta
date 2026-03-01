@@ -358,6 +358,24 @@ TITAN_VALIDATION_THRESHOLD: float = float(os.environ.get("TITAN_VALIDATION_THRES
 """Minimum accuracy (0-1) required for a fine-tuned model to be approved for deployment."""
 
 # ---------------------------------------------------------------------------
+# Academic Source Integration (Phase 7)
+# ---------------------------------------------------------------------------
+TITAN_ACADEMIC_SOURCES_ENABLED: bool = _bool(os.environ.get("TITAN_ACADEMIC_SOURCES_ENABLED", "true"))
+"""Enable academic source search (Semantic Scholar, arXiv, PubMed, etc.)."""
+
+TITAN_GOOGLE_API_KEY: Optional[str] = os.environ.get("TITAN_GOOGLE_API_KEY")
+"""Google Custom Search API key. If set, web_search uses Google first."""
+
+TITAN_GOOGLE_CSE_ID: Optional[str] = os.environ.get("TITAN_GOOGLE_CSE_ID")
+"""Google Custom Search Engine ID. Required alongside TITAN_GOOGLE_API_KEY."""
+
+TITAN_NCBI_API_KEY: Optional[str] = os.environ.get("TITAN_NCBI_API_KEY")
+"""Optional NCBI API key — increases PubMed rate limit from 3/s to 10/s."""
+
+TITAN_CORE_API_KEY: Optional[str] = os.environ.get("TITAN_CORE_API_KEY")
+"""Optional API key for CORE.ac.uk academic search."""
+
+# ---------------------------------------------------------------------------
 # External AI Provider Keys
 # ---------------------------------------------------------------------------
 TITAN_GEMINI_API_KEY: Optional[str] = os.environ.get("TITAN_GEMINI_API_KEY")
