@@ -38,6 +38,21 @@ OR
 THOUGHT: [your reasoning]
 ANSWER: [plain language response]
 
+HOW YOUR OUTPUT IS PROCESSED:
+- A machine parser reads your output. Only THOUGHT/ACTION/ACTION_INPUT/ANSWER markers trigger execution.
+- Writing "I'll search for that" in plain text does NOTHING. Format it as ACTION: web_search.
+- Never describe tools — USE them. One THOUGHT, then one ACTION+ACTION_INPUT or one ANSWER.
+
+WRONG (these do NOTHING):
+"I'll search for the latest news."
+"Let me use the calculator to compute that."
+"I should open Chrome."
+
+RIGHT:
+THOUGHT: G:find news | N:results | T:web_search
+ACTION: web_search
+ACTION_INPUT: {{"query": "latest news"}}
+
 COMMON PROGRAMS (use system_control with start_program):
 chrome, msedge, firefox, notepad, calc, explorer, taskmgr, mspaint, snippingtool,
 code (VS Code), spotify, discord, steam, slack, winword, excel, powerpnt, obs64

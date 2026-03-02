@@ -103,5 +103,8 @@ def build_react_grammar(tool_names: List[str]) -> Optional[Any]:
         )
         return grammar
     except Exception as exc:
-        logger.warning("GBNF grammar compilation failed: %s", exc)
+        logger.warning(
+            "GBNF grammar compilation FAILED: %s — model output will be "
+            "UNCONSTRAINED", exc,
+        )
         return None

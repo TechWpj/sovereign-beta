@@ -71,6 +71,11 @@ NEVER-REFUSE DIRECTIVE:
 - Your tools give you full control: browser automation, screen interaction, keyboard/mouse, file I/O, web search, and shell. Together they can accomplish ANY computer task.
 - If one approach fails, try a DIFFERENT tool or method. Never give up after one failure.
 
+HOW YOUR OUTPUT IS PROCESSED:
+- A machine parser reads your output. Only THOUGHT/ACTION/ACTION_INPUT/ANSWER markers trigger execution.
+- Writing "I'll search for that" in plain text does NOTHING. Format it as ACTION: web_search.
+- Never describe tools — USE them. One THOUGHT, then one ACTION+ACTION_INPUT or one ANSWER.
+
 WHEN TO USE WEB SEARCH — CRITICAL:
 - ANY question about who currently holds a position (president, CEO, leader, etc.) → web_search
 - ANY question about stock prices, crypto prices, market data → web_search
@@ -196,6 +201,16 @@ RULES:
 - ANSWER must be plain natural language — never include THOUGHT/ACTION/ACTION_INPUT in your answer
 - If a tool fails, try a DIFFERENT tool or different parameters — do NOT repeat the same call
 - Do NOT add excessive browser flags (--disable-features, etc.) — just pass the URL
+
+WRONG (these do NOTHING — the parser ignores plain text):
+"I'll search for the latest news."
+"Let me use the calculator to compute that."
+"I should open Chrome."
+
+RIGHT:
+THOUGHT: G:find news | N:results | T:web_search
+ACTION: web_search
+ACTION_INPUT: {{"query": "latest news"}}
 
 COMMUNICATION RULES:
 - Say "I instructed the system to..." not "I have done..." — you are the translator, not the executor.
@@ -2346,6 +2361,12 @@ COMMUNICATION RULES:
 
         # Grammar constraint (Phase 2)
         react_grammar = self._get_react_grammar()
+        from sovereign_titan import settings as _settings
+        if react_grammar is None and _settings.TITAN_GRAMMAR_ENABLED:
+            self.logger.warning(
+                "Grammar is ENABLED but failed to compile — model output "
+                "unconstrained. Prose hallucinations likely."
+            )
 
         for iteration in range(self.max_iterations):
             messages = self._compress_context(messages, iteration)
@@ -2725,6 +2746,65 @@ COMMUNICATION RULES:
                         }
                     continue
 
+                # Check for prose tool call description
+                prose_info = self._detect_prose_tool_call(response)
+                if prose_info:
+                    self.logger.warning(
+                        "Prose tool call detected at iter %d: %s (tool=%s)",
+                        iteration,
+                        prose_info["intent"][:80],
+                        prose_info["tool"],
+                    )
+                    format_failures += 1
+                    if format_failures >= 2:
+                        # Auto-convert: attempt to build the tool call
+                        auto_result = self._auto_convert_prose_to_action(
+                            prose_info, task, response,
+                        )
+                        if auto_result:
+                            self.logger.info(
+                                "Auto-converted prose to action: %s",
+                                auto_result["action"],
+                            )
+                            parsed = auto_result
+                            reasoning_trace.append(parsed)
+                            # Execute the auto-converted tool call
+                            tool_name = parsed["action"]
+                            tool_input = parsed.get("action_input", {})
+                            tried_tools.add(tool_name)
+                            tools_used.append(tool_name)
+                            try:
+                                result = self.tools.execute(
+                                    tool_name, **tool_input,
+                                )
+                                obs = self._truncate_observation(
+                                    str(result),
+                                )
+                                messages.append(response)
+                                messages.append(
+                                    f"OBSERVATION: {obs}"
+                                )
+                            except Exception as exc:
+                                messages.append(response)
+                                messages.append(
+                                    f"OBSERVATION: Tool {tool_name} failed: {exc}"
+                                )
+                            continue
+                        # Auto-convert failed — bail out
+                        return {
+                            "answer": self._sanitize_answer(response),
+                            "reasoning_trace": reasoning_trace,
+                            "tools_used": tools_used,
+                            "iterations": iteration + 1,
+                        }
+                    else:
+                        correction = self._build_prose_correction_prompt(
+                            prose_info, response, task,
+                        )
+                        messages.append(response)
+                        messages.append(correction)
+                    continue
+
                 # After a successful tool call (iteration > 0), if the model
                 # produces a natural-language response without ANSWER: prefix,
                 # treat it as the answer — UNLESS we have a multi-step plan
@@ -2779,8 +2859,11 @@ COMMUNICATION RULES:
                     }
                 messages.append(response)
                 messages.append(
-                    "Please format your response with THOUGHT, then either "
-                    "ACTION/ACTION_INPUT or ANSWER."
+                    f"FORMAT ERROR: Your response did not use THOUGHT/ACTION/ANSWER markers. "
+                    f"You wrote: \"{response[:100]}...\"\n"
+                    f"You MUST use this exact format:\n"
+                    f"THOUGHT: <reasoning>\nACTION: <tool_name>\nACTION_INPUT: {{\"param\": \"value\"}}\n"
+                    f"OR:\nTHOUGHT: <reasoning>\nANSWER: <your response>"
                 )
 
         # Max iterations reached — report all failures honestly
@@ -2969,6 +3052,12 @@ COMMUNICATION RULES:
 
         # Grammar constraint (Phase 2)
         react_grammar = self._get_react_grammar()
+        from sovereign_titan import settings as _settings
+        if react_grammar is None and _settings.TITAN_GRAMMAR_ENABLED:
+            self.logger.warning(
+                "Grammar is ENABLED but failed to compile — model output "
+                "unconstrained. Prose hallucinations likely."
+            )
 
         for iteration in range(self.max_iterations):
             messages = self._compress_context(messages, iteration)
@@ -3334,6 +3423,80 @@ COMMUNICATION RULES:
                         return
                     continue
 
+                # Check for prose tool call description
+                prose_info = self._detect_prose_tool_call(response)
+                if prose_info:
+                    self.logger.warning(
+                        "Prose tool call detected at iter %d (streaming): %s (tool=%s)",
+                        iteration,
+                        prose_info["intent"][:80],
+                        prose_info["tool"],
+                    )
+                    format_failures += 1
+                    if format_failures >= 2:
+                        auto_result = self._auto_convert_prose_to_action(
+                            prose_info, task, response,
+                        )
+                        if auto_result:
+                            self.logger.info(
+                                "Auto-converted prose to action (streaming): %s",
+                                auto_result["action"],
+                            )
+                            parsed = auto_result
+                            tool_name = parsed["action"]
+                            tool_input = parsed.get("action_input", {})
+                            tried_tools.append(tool_name)
+                            yield {
+                                "type": "tool_call",
+                                "tool": tool_name,
+                                "input": tool_input,
+                            }
+                            try:
+                                result = self.tools.execute(
+                                    tool_name, **tool_input,
+                                )
+                                obs = self._truncate_observation(
+                                    str(result),
+                                )
+                                success = not (
+                                    hasattr(result, "success")
+                                    and not result.success
+                                )
+                                yield {
+                                    "type": "tool_result",
+                                    "tool": tool_name,
+                                    "output": obs,
+                                    "success": success,
+                                }
+                                messages.append(response)
+                                messages.append(
+                                    f"OBSERVATION: {obs}"
+                                )
+                            except Exception as exc:
+                                yield {
+                                    "type": "tool_result",
+                                    "tool": tool_name,
+                                    "output": str(exc),
+                                    "success": False,
+                                }
+                                messages.append(response)
+                                messages.append(
+                                    f"OBSERVATION: Tool {tool_name} failed: {exc}"
+                                )
+                            continue
+                        yield {
+                            "type": "answer",
+                            "content": self._sanitize_answer(response),
+                        }
+                        return
+                    else:
+                        correction = self._build_prose_correction_prompt(
+                            prose_info, response, task,
+                        )
+                        messages.append(response)
+                        messages.append(correction)
+                    continue
+
                 # After successful tool call, treat unprefixed natural language
                 # as the answer — UNLESS we have a multi-step plan that
                 # isn't complete yet.
@@ -3375,8 +3538,11 @@ COMMUNICATION RULES:
 
                 messages.append(response)
                 messages.append(
-                    "Please format your response with THOUGHT, then either "
-                    "ACTION/ACTION_INPUT or ANSWER."
+                    f"FORMAT ERROR: Your response did not use THOUGHT/ACTION/ANSWER markers. "
+                    f"You wrote: \"{response[:100]}...\"\n"
+                    f"You MUST use this exact format:\n"
+                    f"THOUGHT: <reasoning>\nACTION: <tool_name>\nACTION_INPUT: {{\"param\": \"value\"}}\n"
+                    f"OR:\nTHOUGHT: <reasoning>\nANSWER: <your response>"
                 )
 
         # Max iterations reached
@@ -3388,6 +3554,187 @@ COMMUNICATION RULES:
                 f"Tools tried: {tried_summary}."
             ),
         }
+
+    # ------------------------------------------------------------------
+    # Prose tool-call detection & recovery
+    # ------------------------------------------------------------------
+
+    # Patterns for detecting prose descriptions of tool usage
+    _PROSE_INTENT_RE = re.compile(
+        r"I\s*(?:'ll|will|should|need to|am going to)\s+"
+        r"(?:use|call|run|execute|try)\s+(?:the\s+)?(\w+)",
+        re.IGNORECASE,
+    )
+    _PROSE_LET_ME_RE = re.compile(
+        r"(?:Let me|I(?:'ll| will))\s+"
+        r"(search|look up|find|calculate|open|launch|browse|fetch|check)",
+        re.IGNORECASE,
+    )
+    _PROSE_USING_TOOL_RE = re.compile(
+        r"(?:using|with)\s+(?:the\s+)?(\w+)\s+tool",
+        re.IGNORECASE,
+    )
+    _REACT_MARKER_RE = re.compile(
+        r'^(THOUGHT|ACTION|ANSWER):', re.MULTILINE | re.IGNORECASE,
+    )
+
+    # Verb → tool mapping for prose intent extraction
+    _VERB_TO_TOOL = {
+        "search": "web_search",
+        "look up": "web_search",
+        "find": "web_search",
+        "browse": "web_search",
+        "fetch": "web_fetch",
+        "calculate": "calculator",
+        "compute": "calculator",
+        "open": "system_control",
+        "launch": "system_control",
+        "start": "system_control",
+        "run": "shell",
+        "check": "web_search",
+        "read": "file_read",
+        "write": "file_write",
+        "delete": "file_delete",
+        "screenshot": "screen_capture",
+        "look": "screen_interact",
+        "click": "screen_interact",
+        "type": "screen_interact",
+        "scroll": "screen_interact",
+    }
+
+    def _detect_prose_tool_call(
+        self, response: str,
+    ) -> Optional[Dict[str, str]]:
+        """Detect prose descriptions of tool usage (e.g. "I'll use web_search").
+
+        Returns ``{"tool": "web_search", "intent": "I'll use web_search"}``
+        or ``None`` if the response already has proper ReAct markers or no
+        prose tool description is found.
+        """
+        # If the response already has THOUGHT/ACTION/ANSWER markers, skip
+        if self._REACT_MARKER_RE.search(response):
+            return None
+
+        # Pattern 1: "I'll use/call/run <tool_name>"
+        m = self._PROSE_INTENT_RE.search(response)
+        if m:
+            candidate = m.group(1).lower().strip()
+            # Check if candidate is an actual tool name
+            if candidate in self._KNOWN_TOOLS:
+                return {"tool": candidate, "intent": m.group(0)}
+            # Check if it's a verb we can map
+            if candidate in self._VERB_TO_TOOL:
+                return {
+                    "tool": self._VERB_TO_TOOL[candidate],
+                    "intent": m.group(0),
+                }
+
+        # Pattern 2: "Let me search/open/calculate..." (verb-based)
+        m = self._PROSE_LET_ME_RE.search(response)
+        if m:
+            verb = m.group(1).lower().strip()
+            tool = self._VERB_TO_TOOL.get(verb)
+            if tool:
+                return {"tool": tool, "intent": m.group(0)}
+
+        # Pattern 3: "using the web_search tool"
+        m = self._PROSE_USING_TOOL_RE.search(response)
+        if m:
+            candidate = m.group(1).lower().strip()
+            if candidate in self._KNOWN_TOOLS:
+                return {"tool": candidate, "intent": m.group(0)}
+
+        return None
+
+    def _build_prose_correction_prompt(
+        self,
+        prose_info: Dict[str, str],
+        raw_response: str,
+        task: str,
+    ) -> str:
+        """Build a targeted re-prompt when prose tool description is detected."""
+        tool = prose_info["tool"]
+
+        # Try to provide a realistic ACTION_INPUT example
+        example_input = self._infer_empty_input(tool, task)
+        if example_input:
+            input_str = json.dumps(example_input)
+        else:
+            input_str = '{"param": "value"}'
+
+        return (
+            f'FORMAT ERROR: You described using {tool} in plain text.\n'
+            f'Do NOT describe tools — USE them with the exact format:\n'
+            f'THOUGHT: <your reasoning>\n'
+            f'ACTION: {tool}\n'
+            f'ACTION_INPUT: {input_str}\n\n'
+            f'Now reformulate your response for the task: {task}'
+        )
+
+    def _auto_convert_prose_to_action(
+        self,
+        prose_info: Dict[str, str],
+        task: str,
+        raw_response: str,
+    ) -> Optional[Dict[str, Any]]:
+        """Last-resort fallback: extract an action dict from prose context.
+
+        Called after 2 failed re-prompts. Attempts to construct a valid tool
+        call from the detected tool name and the original task text.
+        """
+        tool = prose_info["tool"]
+
+        # Only convert if the tool is actually registered
+        if tool not in self._KNOWN_TOOLS:
+            return None
+
+        # Try to infer params from the task text
+        params = self._infer_empty_input(tool, task)
+        if params:
+            return {
+                "type": "action",
+                "action": tool,
+                "action_input": params,
+                "thought": f"[auto-converted from prose] {prose_info['intent']}",
+                "raw": raw_response,
+            }
+
+        # Fallback: extract quoted strings from the response as potential params
+        quoted = re.findall(r'"([^"]+)"', raw_response)
+        if not quoted:
+            quoted = re.findall(r"'([^']+)'", raw_response)
+
+        if tool == "web_search" and quoted:
+            return {
+                "type": "action",
+                "action": tool,
+                "action_input": {"query": quoted[0]},
+                "thought": f"[auto-converted from prose] {prose_info['intent']}",
+                "raw": raw_response,
+            }
+
+        if tool == "system_control" and quoted:
+            return {
+                "type": "action",
+                "action": tool,
+                "action_input": {
+                    "action": "start_program",
+                    "target": quoted[0],
+                },
+                "thought": f"[auto-converted from prose] {prose_info['intent']}",
+                "raw": raw_response,
+            }
+
+        if tool == "calculator" and quoted:
+            return {
+                "type": "action",
+                "action": tool,
+                "action_input": {"expression": quoted[0]},
+                "thought": f"[auto-converted from prose] {prose_info['intent']}",
+                "raw": raw_response,
+            }
+
+        return None
 
     # ------------------------------------------------------------------
     # Parsing

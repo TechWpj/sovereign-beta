@@ -158,6 +158,30 @@ Key subsystems wired into the agent:
 - `TaskPlanner` + `DAGExecutor` — parallel task decomposition (Phase 5)
 - `SelfImprovementEngine` — feedback collection
 
+#### 5.1.1 Prose Tool-Call Detection & Recovery
+
+The 3B GGUF models frequently output prose descriptions of tool usage ("I'll search for that", "Let me use web_search") instead of the required `ACTION:` / `ACTION_INPUT:` format. When GBNF grammar is active this is prevented at the C++ level, but grammar can silently fail to compile. Three-tier error recovery handles this:
+
+1. **Prose-specific correction** (`_detect_prose_tool_call()` + `_build_prose_correction_prompt()`):
+   - Regex patterns detect phrases like "I'll use X", "Let me search", "using the X tool"
+   - A verb→tool mapping converts verbs ("search" → web_search, "open" → system_control)
+   - Guard: only fires when no THOUGHT/ACTION/ANSWER markers are present
+   - On first detection: sends a targeted re-prompt with the correct format and a realistic ACTION_INPUT example
+
+2. **Auto-conversion fallback** (`_auto_convert_prose_to_action()`):
+   - Fires after 2 failed re-prompts
+   - Uses `_infer_empty_input()` to build params from the task text
+   - Falls back to extracting quoted strings from the model's response
+   - Constructs and executes a valid tool call directly
+
+3. **Improved generic re-prompt**:
+   - Echoes back the model's output (first 100 chars) so it can see what it wrote wrong
+   - Includes the exact format template with THOUGHT/ACTION/ACTION_INPUT
+
+**Grammar engagement verification**: Both `run()` and `run_streaming()` log a WARNING if `TITAN_GRAMMAR_ENABLED=true` but the grammar object is None (compilation failure or missing llama_cpp).
+
+**Prompt hardening**: Both `TOOL_CALLING_PROMPT` (prompts.py) and `REACT_SYSTEM_PROMPT` (react.py) include "HOW YOUR OUTPUT IS PROCESSED" blocks and WRONG/RIGHT examples showing that prose descriptions do nothing.
+
 ### 5.2 ExecutionPathRouter (`agents/execution_paths.py`)
 
 Deterministic multi-step workflows (~3100 lines):
@@ -332,9 +356,10 @@ Learns user interaction patterns by time-of-day and day-of-week:
 Persistent event log for security anomalies:
 - `SecurityEvent` dataclass: id, timestamp, level (notable/concerning/critical), event_type, process, remote, port, anomaly_score, action_taken
 - `SecurityEventLog`: bounded to 500 events, atomic JSON persistence, filtered queries
-- `to_frontend_format()` for SSE broadcast
+- `to_frontend_format()` returns frontend-compatible field names: `timestamp` (epoch float), `process_name`, `remote_ip`, `remote_port`, `action` (mapped from internal `process`, `remote`, `port`, `action_taken`)
+- `to_dict()` preserves internal field names for persistence round-trips
 - **Depends on**: settings (`TITAN_SECURITY_EVENT_LOG_PATH`)
-- **Depended on by**: SecurityResponseEngine, inner_monologue, API server (`/v1/security/events`), frontend SecurityAlertPanel
+- **Depended on by**: SecurityResponseEngine, inner_monologue, API server (`/v1/security/events`, `/v1/security/scan`, `/v1/security/report`), frontend SecurityAlertPanel
 - **Feature flag**: `TITAN_SECURITY_RESPONSE_ENABLED` (default: true)
 
 ### 7.11 Security Response Engine (`cognitive/security_response.py`)
@@ -345,9 +370,21 @@ Active response ladder for network anomalies:
 - **Critical (0.8+)**: Log + SSE + auto-block remote IP via Windows Firewall (`New-NetFirewallRule`)
 - 24 immune system processes (csrss, svchost, explorer, etc.) + user-configurable whitelist
 - **Depends on**: SecurityEventLog, settings, inner_monologue (broadcast callbacks)
-- **Depended on by**: inner_monologue (`_run_security_scan()`), API server (SSE events)
+- **Depended on by**: inner_monologue (`_run_security_scan()`, `run_manual_scan()`), API server (SSE events, `/v1/security/scan`)
 - **Feature flags**: `TITAN_SECURITY_RESPONSE_ENABLED`, `TITAN_SECURITY_AUTO_KILL_ENABLED`
 - **Future integration**: Could integrate with Windows Event Log for forensic correlation. Could build an IP reputation database from repeated blocks.
+
+### 7.12 Manual Security Scan (`cognitive/inner_monologue.py::run_manual_scan`)
+
+On-demand security scan triggered via API, bypassing the consciousness loop rotation:
+- `run_manual_scan()` — public async method returning a structured report dict
+- `_gather_scan_data()` — shared helper extracting PowerShell data gathering (reused by `_run_security_scan`)
+- `_generate_scan_summary()` — optional model-driven natural-language summary
+- Report includes: timestamp, connection count, anomalies, security events, active windows, summary, baseline size
+- **API endpoints**: `POST /v1/security/scan` (trigger scan), `GET /v1/security/report` (comprehensive report with event history)
+- **Depends on**: NDRBaseline, SecurityResponseEngine, SecurityEventLog, GPU scheduler
+- **Depended on by**: API server, frontend SecurityAlertPanel ("Scan Now" button)
+- **Feature flags**: `TITAN_NDR_STRUCTURED_ENABLED`, `TITAN_SECURITY_RESPONSE_ENABLED`
 
 ---
 
@@ -612,3 +649,26 @@ ANSWER → ConversationMemory.add_turn() → return to user
 - Added: Self-improvement guidelines (9.4), full pipeline documentation (9.5), architecture update requirement (9.6)
 - Updated: Settings (11) with 16 new feature flags across consciousness, security, and self-improvement
 - Files: cognitive/thompson_sampling.py, cognitive/working_memory.py, cognitive/metacognitive.py, cognitive/temporal_patterns.py, cognitive/security_events.py, cognitive/security_response.py, self_improvement/guidelines.py, cognitive/inner_monologue.py, api/server.py, cli/entry.py
+
+### [2026-03-02] Manual security scan + UI fixes
+- Fixed: `to_frontend_format()` field names to match frontend expectations (timestamp, process_name, remote_ip, remote_port, action)
+- Fixed: `securityAlerts` prop not passed from App.jsx to ConsciousnessView
+- Added: `run_manual_scan()` public method on InnerMonologue for on-demand scans
+- Added: `_gather_scan_data()` shared helper (extracted from `_run_security_scan`)
+- Added: `_generate_scan_summary()` model-driven summary generation
+- Added: `POST /v1/security/scan` and `GET /v1/security/report` API endpoints
+- Added: `triggerSecurityScan()` and `getSecurityReport()` frontend API client functions
+- Added: "Scan Now" button and collapsible report section in SecurityAlertPanel
+- Added: Section 7.12 (Manual Security Scan) to architecture doc
+- Files: cognitive/security_events.py, cognitive/inner_monologue.py, api/server.py, frontend/src/App.jsx, frontend/src/api/client.js, frontend/src/components/SecurityAlertPanel.jsx, tests/test_security_response.py
+
+### [2026-03-02] Prose tool-call detection & error recovery pipeline
+- Added: `_detect_prose_tool_call()` — regex-based detection of prose tool descriptions (3 patterns + verb→tool mapping)
+- Added: `_build_prose_correction_prompt()` — targeted re-prompt with tool-specific ACTION_INPUT examples
+- Added: `_auto_convert_prose_to_action()` — last-resort fallback that constructs and executes a tool call from context
+- Modified: `run()` and `run_streaming()` else branches — inserted prose detection after hallucinated-OBSERVATION check, improved generic re-prompt to echo model output
+- Added: Grammar engagement warning — logs WARNING when `TITAN_GRAMMAR_ENABLED=true` but grammar compilation failed
+- Added: "HOW YOUR OUTPUT IS PROCESSED" + WRONG/RIGHT examples to both TOOL_CALLING_PROMPT and REACT_SYSTEM_PROMPT
+- Improved: GBNF compilation failure log message in grammar.py
+- Added: Section 5.1.1 (Prose Tool-Call Detection & Recovery) to architecture doc
+- Files: agents/react.py, agents/prompts.py, cognitive/grammar.py, tests/test_prose_detection.py
