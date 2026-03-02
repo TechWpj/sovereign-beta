@@ -76,6 +76,7 @@ _SEARCH_ONLY_EXCLUSION_RE = re.compile(
     r'\b(?:ask\s+(?:gemini|claude|chatgpt|gpt))\b|'
     r'\b(?:claude\s+code)\b|'
     r'\b(?:open|launch|start|run)\s+\w|'          # app launch
+    r'\b(?:play|listen\s+to)\s+\w|'               # music playback
     r'\b(?:time|date|clock)\b.*\b(?:is it|right now|currently)\b|'
     r'\b(?:what|which)\b.*\b(?:process|app|program)s?\b.*\b(?:running|active|using)\b',
     re.IGNORECASE,
@@ -296,9 +297,11 @@ def _extract_play_media(task: str) -> Dict[str, str]:
     """Extract media query from 'play X on YouTube' tasks."""
     # "play Cradles by Sub Urban on YouTube"
     # "open YouTube and play Cradles by Sub Urban"
-    # "open Chrome and play Cradles by Sub Urban on YouTube"
+    # "play imported by black"
+    # "play despacito"
     play_match = re.search(
-        r'(?:play|watch|listen\s+to)\s+(?:the\s+(?:song|video|music)\s+)?'
+        r'(?:play|watch|listen\s+to)\s+(?:(?:a|the|some|this|that|my)\s+)?'
+        r'(?:(?:song|video|music|track)\s+)?'
         r'(.+?)(?:\s+on\s+(?:youtube|spotify|chrome|browser))?$',
         task, re.IGNORECASE,
     )
@@ -317,11 +320,15 @@ def _extract_play_media(task: str) -> Dict[str, str]:
         r'^(?:open\s+)?(?:chrome|youtube|browser)\s+(?:and|to)\s+(?:play|watch)\s+',
         '', media, flags=re.IGNORECASE,
     )
+    # Strip filler words that crept in from the regex
+    media = re.sub(r'^(?:called|named|titled)\s+', '', media, flags=re.IGNORECASE)
 
-    # Build a search-engine-friendly query.
-    # Force site:youtube.com so DuckDuckGo restricts results to YouTube.
-    # The search engine also auto-corrects phonetic misspellings.
-    query = f"{media} official song audio site:youtube.com"
+    # Build a clean search query.  Keep it minimal — extra words like
+    # "official song audio" confuse DuckDuckGo and hurt results for
+    # lesser-known tracks or queries with typos.  site:youtube.com
+    # restricts results to YouTube.  The search engine auto-corrects
+    # common misspellings.
+    query = f"{media} site:youtube.com"
 
     return {"query": query, "media_name": media, "browser": "chrome"}
 
@@ -608,30 +615,33 @@ def _extract_url_from_search_with_keyword(
 ) -> Dict[str, str]:
     """Extract URL from search results, preferring keyword match.
 
-    If DuckDuckGo fails to return a usable YouTube URL (e.g. severe
-    spelling errors), construct a YouTube search URL as the ultimate
-    fallback so the user at least lands on YouTube's own results page.
+    Only accepts **direct** YouTube video links (watch?v= / youtu.be/).
+    Anything else (channel pages, search pages, non-YouTube links) is
+    discarded in favour of a YouTube search URL — YouTube's own search
+    handles typos, fuzzy matching, and song discovery far better than
+    DuckDuckGo or Google with ``site:youtube.com``.
     """
     text = str(result.output if hasattr(result, "output") else result)
     keyword = variables.get("media_name", variables.get("query", ""))
     url = extract_best_url(text, keyword)
 
-    # Ultimate fallback: if no URL found or the best URL is a non-YouTube
-    # garbage link, build a YouTube search URL directly
-    if not url or (
-        "youtube.com" not in url and "youtu.be" not in url
-        and any(w in keyword.lower() for w in ("song", "music", "video", "audio", "youtube"))
-    ):
-        from urllib.parse import quote_plus
-        safe_keyword = variables.get("media_name", keyword)
-        fallback = f"https://www.youtube.com/results?search_query={quote_plus(safe_keyword)}"
-        logger.info(
-            "YouTube fallback: no good URL found for '%s' — using %s",
-            safe_keyword, fallback,
-        )
-        return {"found_url": fallback}
+    # Accept ONLY direct YouTube video links — these auto-play reliably.
+    if url:
+        url_lower = url.lower()
+        if "youtube.com/watch?v=" in url_lower or "youtu.be/" in url_lower:
+            logger.info("Direct YouTube video found for '%s': %s", keyword, url)
+            return {"found_url": url}
 
-    return {"found_url": url or ""}
+    # Everything else → YouTube search page.  This is more reliable than
+    # opening a wrong video: YouTube auto-corrects typos, ranks by
+    # relevance, and the user just clicks the first result.
+    from urllib.parse import quote_plus
+    safe_keyword = variables.get("media_name", keyword)
+    fallback = f"https://www.youtube.com/results?search_query={quote_plus(safe_keyword)}"
+    logger.info(
+        "YouTube search fallback for '%s' → %s", safe_keyword, fallback,
+    )
+    return {"found_url": fallback}
 
 
 def _build_kill_process_params(
@@ -960,12 +970,21 @@ class ExecutionPathRouter:
         # "play Cradles by Sub Urban on YouTube"
         # "open YouTube and play Cradles"
         # "watch X on YouTube"
+        # "play despacito"  (bare play defaults to YouTube)
         self.register(ExecutionPath(
             name="play_media_on_youtube",
             pattern=re.compile(
+                # Explicit YouTube / Chrome / browser mention
                 r'\b(?:play|watch|listen\s+to)\b.*\b(?:on\s+)?(?:youtube|browser|chrome)\b|'
                 r'\b(?:open\s+)?(?:youtube|chrome)\b.*\b(?:play|watch|listen)\b|'
-                r'\b(?:play|listen\s+to)\s+(?:the\s+(?:song|video|music)\s+)?[\w\s]+\s+by\s+',
+                # Artist pattern: "play X by Y"
+                r'\b(?:play|listen\s+to)\s+(?:the\s+(?:song|video|music)\s+)?[\w\s]+\s+by\s+|'
+                # Music nouns: "play a song", "play some music", "listen to tracks"
+                r'\b(?:play|listen\s+to)\s+(?:(?:a|the|some|this|that|my)\s+)?'
+                r'(?:songs?|music|tracks?|albums?|playlists?|mix(?:tape)?|beats?|tunes?|jams?)\b|'
+                # Generic catch-all: "play <2+ chars of content>" defaults to YouTube.
+                # Excludes game/app contexts so "play a game" doesn't route here.
+                r'\b(?:play|listen\s+to)\s+(?!(?:a\s+)?(?:games?|video\s*games?)\b)\w[\w\s]*\w',
                 re.IGNORECASE,
             ),
             steps=[
@@ -992,6 +1011,9 @@ class ExecutionPathRouter:
                 "listen to music on YouTube",
                 "watch a video on YouTube",
                 "open YouTube and play something",
+                "play a song",
+                "listen to some music",
+                "play this song for me",
             ],
         ))
 
