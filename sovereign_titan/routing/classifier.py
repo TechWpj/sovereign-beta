@@ -261,8 +261,10 @@ class TaskClassifier:
             (r'\b(shut\s*down|restart|reboot|sleep|lock|hibernate)\b.+\b(computer|system|pc|machine)\b', 2),
             # Fetch / download
             (r'\b(fetch|download|scrape)\b.+\b(page|url|website|content)\b', 2),
-            # Play media
+            # Play media (with explicit media keyword)
             (r'\b(play|stream)\b.+\b(song|video|music|youtube|spotify)\b', 2),
+            # Bare "play X" / "listen to X" — media playback intent
+            (r'^(?:play|listen\s+to)\s+\w', 2),
             # Search the web (with explicit intent)
             (r'\b(search|look\s*up|google|bing)\b.+\b(for|about|on)\b', 1),
             # "search for X and open" — always tool_use, never code/analysis
