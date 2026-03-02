@@ -116,10 +116,18 @@ class WebSearchTool(BaseTool):
             )
             query = query[:300]
 
-        # Try Google first, fall back to DDG
-        formatted = self._search_google(query, max_results)
-        if formatted is None:
+        # Route: Google for targeted/site-specific searches (YouTube, known
+        # domains), DDG for general research.  Google CSE is limited to 100
+        # queries/day across 50 curated domains — save it for queries where
+        # domain-specific results matter most.
+        if self._should_use_google(query):
+            formatted = self._search_google(query, max_results)
+            if formatted is None:
+                formatted = self._search_ddg(query, max_results)
+        else:
             formatted = self._search_ddg(query, max_results)
+            if formatted is None:
+                formatted = self._search_google(query, max_results)
 
         if formatted is None:
             # Last resort: httpx scraping
@@ -157,6 +165,35 @@ class WebSearchTool(BaseTool):
         )
 
     # ------------------------------------------------------------------
+    # Search routing
+    # ------------------------------------------------------------------
+
+    # Patterns that should route to Google (targeted, site-specific searches)
+    _GOOGLE_ROUTE_RE = re.compile(
+        r'(?:'
+        r'site:|'                                          # explicit site: operator
+        r'youtube\.com|youtu\.be|'                         # YouTube URLs
+        r'\b(?:play|listen\s+to|watch)\b.*\b(?:song|video|music|track|album)\b|'
+        r'\b(?:song|video|music|track|album)\b.*\b(?:play|listen|watch|by)\b|'
+        r'\b(?:stackoverflow|github|reddit|wikipedia)\.com\b|'  # known domains
+        r'\b(?:python|npm|pypi)\s+(?:package|library|module)\b'  # package lookups
+        r')',
+        re.IGNORECASE,
+    )
+
+    def _should_use_google(self, query: str) -> bool:
+        """Decide whether to route to Google CSE or DuckDuckGo.
+
+        Google CSE: 100 free queries/day across 50 curated domains.
+        Best for targeted searches where domain-specific results matter
+        (YouTube songs, Stack Overflow answers, GitHub repos, etc.).
+
+        DDG: Unlimited, searches the entire web.
+        Best for general research, broad questions, current events.
+        """
+        return bool(self._GOOGLE_ROUTE_RE.search(query))
+
+    # ------------------------------------------------------------------
     # Google Custom Search
     # ------------------------------------------------------------------
 
@@ -174,6 +211,10 @@ class WebSearchTool(BaseTool):
 
         _log = logging.getLogger("WebSearchTool")
         try:
+            # Enforce per-API rate limit (1 req/s for Google CSE)
+            from sovereign_titan.sources.clients import _throttle
+            _throttle("google_cse")
+
             resp = httpx.get(
                 "https://www.googleapis.com/customsearch/v1",
                 params={

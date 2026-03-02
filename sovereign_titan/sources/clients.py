@@ -4,11 +4,21 @@ Each function returns ``List[Dict]`` with keys:
     title, url, snippet, source, year
 
 All clients use httpx with timeout=10. Failures return [] (never raise).
+
+Rate limits are enforced per-API to avoid hitting upstream limits:
+    - Semantic Scholar: 100 req/5min → min 3s between calls
+    - arXiv: documented 1 req/3s
+    - PubMed (NCBI): 3 req/s (no key) / 10 req/s (with key)
+    - DOAJ: conservative 1 req/s
+    - Hacker News (Algolia): 10k/hr → 1 req/s
+    - PLOS: conservative 1 req/s
 """
 from __future__ import annotations
 
 import logging
 import re
+import threading
+import time
 import xml.etree.ElementTree as ET
 from typing import Callable, Dict, List, Optional
 
@@ -23,12 +33,51 @@ except ImportError:
 
 _TIMEOUT = 10
 
+# ---------------------------------------------------------------------------
+# Per-API rate limiter
+# ---------------------------------------------------------------------------
+
+# Minimum seconds between requests per API
+_API_MIN_INTERVAL: Dict[str, float] = {
+    "semantic_scholar": 3.0,   # 100 req / 5 min
+    "arxiv": 3.0,              # documented 1 req / 3s
+    "pubmed": 0.35,            # 3 req/s without key
+    "pubmed_keyed": 0.1,       # 10 req/s with key
+    "doaj": 1.0,               # conservative
+    "hackernews": 1.0,         # 10k/hr but be polite
+    "plos": 1.0,               # conservative
+    "google_cse": 1.0,         # 100/day — space them out
+    "youtube": 1.0,            # 100 searches/day (10k units, 100/search)
+}
+
+_api_last_call: Dict[str, float] = {}
+_api_lock = threading.Lock()
+
+
+def _throttle(api_name: str) -> None:
+    """Block until the minimum interval has elapsed since the last call."""
+    interval = _API_MIN_INTERVAL.get(api_name, 1.0)
+    with _api_lock:
+        now = time.monotonic()
+        last = _api_last_call.get(api_name, 0.0)
+        wait = interval - (now - last)
+        if wait > 0:
+            logger.debug("Rate-limiting %s: sleeping %.2fs", api_name, wait)
+            time.sleep(wait)
+        _api_last_call[api_name] = time.monotonic()
+
 
 def _safe_get(url: str, params: Optional[Dict] = None,
-              headers: Optional[Dict] = None) -> Optional[httpx.Response]:
-    """Perform a GET request, returning None on any failure."""
+              headers: Optional[Dict] = None,
+              api_name: str = "") -> Optional[httpx.Response]:
+    """Perform a GET request with per-API rate limiting.
+
+    Returns None on any failure.
+    """
     if not _HTTPX:
         return None
+    if api_name:
+        _throttle(api_name)
     try:
         resp = httpx.get(url, params=params, headers=headers,
                          timeout=_TIMEOUT, follow_redirects=True)
@@ -52,6 +101,7 @@ def search_semantic_scholar(query: str, limit: int = 5) -> List[Dict]:
             "limit": str(min(limit, 10)),
             "fields": "title,url,year,abstract,citationCount,tldr",
         },
+        api_name="semantic_scholar",
     )
     if not resp:
         return []
@@ -93,6 +143,7 @@ def search_arxiv(query: str, limit: int = 5) -> List[Dict]:
             "sortBy": "relevance",
             "sortOrder": "descending",
         },
+        api_name="arxiv",
     )
     if not resp:
         return []
@@ -155,7 +206,8 @@ def search_pubmed(query: str, limit: int = 5,
     if api_key:
         params["api_key"] = api_key
 
-    resp = _safe_get(f"{base}/esearch.fcgi", params=params)
+    _pubmed_api = "pubmed_keyed" if api_key else "pubmed"
+    resp = _safe_get(f"{base}/esearch.fcgi", params=params, api_name=_pubmed_api)
     if not resp:
         return []
 
@@ -176,7 +228,7 @@ def search_pubmed(query: str, limit: int = 5,
     if api_key:
         summary_params["api_key"] = api_key
 
-    resp2 = _safe_get(f"{base}/esummary.fcgi", params=summary_params)
+    resp2 = _safe_get(f"{base}/esummary.fcgi", params=summary_params, api_name=_pubmed_api)
     if not resp2:
         return []
 
@@ -216,6 +268,7 @@ def search_doaj(query: str, limit: int = 5) -> List[Dict]:
     resp = _safe_get(
         f"https://doaj.org/api/search/articles/{query}",
         params={"pageSize": str(min(limit, 10))},
+        api_name="doaj",
     )
     if not resp:
         return []
@@ -273,6 +326,7 @@ def search_hackernews(query: str, limit: int = 5) -> List[Dict]:
             "tags": "story",
             "hitsPerPage": str(min(limit, 10)),
         },
+        api_name="hackernews",
     )
     if not resp:
         return []
@@ -328,6 +382,7 @@ def search_plos(query: str, limit: int = 5) -> List[Dict]:
             "fl": "id,title_display,abstract,publication_date",
             "wt": "json",
         },
+        api_name="plos",
     )
     if not resp:
         return []
@@ -362,6 +417,59 @@ def search_plos(query: str, limit: int = 5) -> List[Dict]:
 
 
 # ---------------------------------------------------------------------------
+# YouTube Data API v3
+# ---------------------------------------------------------------------------
+
+def search_youtube(query: str, limit: int = 5,
+                   api_key: str = "") -> List[Dict]:
+    """Search YouTube via Data API v3 (requires TITAN_GOOGLE_API_KEY).
+
+    Returns direct watch URLs with video ID, title, and channel.
+    Costs 100 quota units per call (10,000 units/day free = ~100 searches).
+    """
+    if not api_key:
+        try:
+            from sovereign_titan.settings import TITAN_GOOGLE_API_KEY
+            api_key = TITAN_GOOGLE_API_KEY or ""
+        except ImportError:
+            pass
+    if not api_key:
+        return []
+
+    resp = _safe_get(
+        "https://www.googleapis.com/youtube/v3/search",
+        params={
+            "key": api_key,
+            "q": query,
+            "part": "snippet",
+            "type": "video",
+            "maxResults": str(min(limit, 10)),
+        },
+        api_name="youtube",
+    )
+    if not resp:
+        return []
+
+    results: List[Dict] = []
+    try:
+        for item in resp.json().get("items", [])[:limit]:
+            vid = item.get("id", {}).get("videoId", "")
+            snippet = item.get("snippet", {})
+            results.append({
+                "title": snippet.get("title", ""),
+                "url": f"https://www.youtube.com/watch?v={vid}" if vid else "",
+                "snippet": snippet.get("description", "")[:300],
+                "source": "YouTube",
+                "channel": snippet.get("channelTitle", ""),
+                "video_id": vid,
+            })
+    except Exception as exc:
+        logger.debug("YouTube parse error: %s", exc)
+
+    return results
+
+
+# ---------------------------------------------------------------------------
 # Dispatch table: source name -> search function
 # ---------------------------------------------------------------------------
 
@@ -372,4 +480,5 @@ API_CLIENTS: Dict[str, Callable] = {
     "doaj": search_doaj,
     "hackernews": search_hackernews,
     "plos": search_plos,
+    "youtube": search_youtube,
 }

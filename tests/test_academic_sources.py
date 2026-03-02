@@ -308,7 +308,8 @@ class TestAPIClients:
         assert "doaj" in API_CLIENTS
         assert "hackernews" in API_CLIENTS
         assert "plos" in API_CLIENTS
-        assert len(API_CLIENTS) == 6
+        assert "youtube" in API_CLIENTS
+        assert len(API_CLIENTS) == 7
 
 
 # =========================================================================

@@ -7,6 +7,7 @@ to search queries so search engines auto-correct phonetic misspellings
 from __future__ import annotations
 
 import os
+from unittest.mock import patch
 
 import pytest
 
@@ -37,37 +38,47 @@ def path_router(tmp_path, tool_registry):
 
 
 class TestMediaQuerySanitizer:
-    """Verify music-context keywords are appended to media search queries."""
+    """Verify media search queries are clean and site-restricted."""
 
-    def test_query_contains_song_keyword(self):
-        params = _extract_play_media("play ever bean by yebbs on youtube")
-        assert "song" in params["query"].lower()
-
-    def test_query_contains_official_keyword(self):
-        params = _extract_play_media("play ever bean by yebbs on youtube")
-        assert "official" in params["query"].lower()
-
-    def test_query_contains_audio_keyword(self):
-        params = _extract_play_media("play ever bean by yebbs on youtube")
-        assert "audio" in params["query"].lower()
-
-    def test_query_contains_youtube(self):
+    def test_youtube_api_provides_found_url(self):
+        """When YouTube Data API is available, found_url is set directly."""
         params = _extract_play_media("play Cradles by Sub Urban on YouTube")
-        # Query uses site:youtube.com operator to force YouTube results
-        assert "youtube" in params["query"].lower()
+        # Either YouTube API gave us a direct URL, or we fall back to site:youtube.com
+        if params.get("found_url"):
+            assert "youtube.com/watch?v=" in params["found_url"]
+        else:
+            assert "site:youtube.com" in params["query"].lower()
+
+    def test_fallback_uses_site_youtube(self):
+        """When YouTube API is unavailable, query uses site:youtube.com."""
+        with patch("sovereign_titan.sources.clients.search_youtube", return_value=[]):
+            params = _extract_play_media("play ever bean by yebbs on youtube")
+            assert "site:youtube.com" in params["query"].lower()
+
+    def test_query_does_not_add_noise_words(self):
+        """Queries should NOT contain filler like 'official song audio'
+        which confuses search engines on typos / lesser-known tracks."""
+        with patch("sovereign_titan.sources.clients.search_youtube", return_value=[]):
+            params = _extract_play_media("play ever bean by yebbs on youtube")
+            query = params["query"].lower()
+            for noise in ("official", "audio"):
+                assert noise not in query, f"Query should not contain '{noise}': {query}"
+
+    def test_query_preserves_media_name(self):
+        params = _extract_play_media("play ever bean by yebbs on youtube")
+        assert "ever bean by yebbs" in params["media_name"].lower()
 
     def test_media_name_preserved(self):
         params = _extract_play_media("play Cradles by Sub Urban on YouTube")
         assert "Cradles by Sub Urban" in params["media_name"]
 
-    def test_misspelled_query_has_context(self):
-        """The misspelled 'ever bean by yebbs' should be surrounded by
-        music-context words that help search engines auto-correct."""
-        params = _extract_play_media("play ever bean by yebbs on youtube")
-        query = params["query"].lower()
-        # Must have at least 2 of: song, official, audio, music, video
-        music_words = sum(1 for w in ["song", "official", "audio"] if w in query)
-        assert music_words >= 2, f"Query lacks music context: {params['query']}"
+    def test_misspelled_query_stays_clean(self):
+        """Misspelled media names should be passed through as-is so the
+        search engine (or YouTube fallback) can auto-correct them."""
+        with patch("sovereign_titan.sources.clients.search_youtube", return_value=[]):
+            params = _extract_play_media("play importd by blak on youtube")
+            assert "importd by blak" in params["query"].lower()
+            assert "site:youtube.com" in params["query"]
 
 
 class TestBarePlayByPattern:

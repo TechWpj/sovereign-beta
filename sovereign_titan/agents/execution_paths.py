@@ -323,11 +323,22 @@ def _extract_play_media(task: str) -> Dict[str, str]:
     # Strip filler words that crept in from the regex
     media = re.sub(r'^(?:called|named|titled)\s+', '', media, flags=re.IGNORECASE)
 
-    # Build a clean search query.  Keep it minimal — extra words like
-    # "official song audio" confuse DuckDuckGo and hurt results for
-    # lesser-known tracks or queries with typos.  site:youtube.com
-    # restricts results to YouTube.  The search engine auto-corrects
-    # common misspellings.
+    # Try YouTube Data API v3 first — returns exact video IDs, much more
+    # reliable than web-searching "site:youtube.com".
+    try:
+        from sovereign_titan.sources.clients import search_youtube
+        yt_results = search_youtube(media, limit=3)
+        if yt_results and yt_results[0].get("url"):
+            return {
+                "query": media,
+                "media_name": media,
+                "browser": "chrome",
+                "found_url": yt_results[0]["url"],
+            }
+    except Exception:
+        pass
+
+    # Fallback: web search with site:youtube.com
     query = f"{media} site:youtube.com"
 
     return {"query": query, "media_name": media, "browser": "chrome"}
@@ -568,7 +579,7 @@ def _extract_claude_code_task(task: str) -> Dict[str, str]:
 def _build_claude_code_params(
     task: str, variables: Dict[str, str], prev_result: Any = None,
 ) -> Dict[str, Any]:
-    return {"prompt": variables.get("prompt", task)}
+    return {"prompt": variables.get("prompt", task), "mode": "propose"}
 
 
 # ---------------------------------------------------------------------------
@@ -994,6 +1005,7 @@ class ExecutionPathRouter:
                     extract=lambda result, variables={}: _extract_url_from_search_with_keyword(result, variables),
                     description="Search for the media on YouTube",
                     provides={"found_url"},
+                    condition=lambda v: not v.get("found_url"),
                 ),
                 ExecutionStep(
                     tool="system_control",

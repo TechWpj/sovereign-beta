@@ -2921,7 +2921,10 @@ class AutomationEngine:
             if "JavaScript result:" in raw:
                 raw = raw.split("JavaScript result:")[-1].strip()
         try:
-            return json.loads(raw)
+            parsed = json.loads(raw)
+            if parsed is None:
+                return {}
+            return parsed
         except (json.JSONDecodeError, TypeError):
             return {}
 
