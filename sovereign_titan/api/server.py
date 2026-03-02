@@ -43,6 +43,7 @@ from sovereign_titan.tools.audio_tools import AudioControlTool
 from sovereign_titan.cognitive.model_lock import model_lock
 from sovereign_titan.cognitive.inner_monologue import InnerMonologue
 from sovereign_titan.autonomous.background_tasks import BackgroundTaskManager
+from sovereign_titan.self_improvement.proposals import ProposalManager
 
 if TYPE_CHECKING:
     from sovereign_titan.kernel.v101 import SovereignTitanV101Unified
@@ -232,6 +233,14 @@ class TitanAPIServer:
         # Consciousness and background tasks
         self.inner_monologue: Optional[InnerMonologue] = getattr(titan, "inner_monologue", None)
         self.bg_manager: Optional[BackgroundTaskManager] = getattr(titan, "bg_manager", None)
+
+        # Proposal manager for Claude Code self-improvement
+        self.proposal_manager: Optional[ProposalManager] = getattr(titan, "proposal_manager", None)
+        if self.proposal_manager is None:
+            try:
+                self.proposal_manager = ProposalManager()
+            except Exception:
+                self.proposal_manager = None
 
         # Fallback: initialize own components if titan doesn't have them yet
         self._initialize_fallback_components()
@@ -1820,6 +1829,64 @@ class TitanAPIServer:
                 "current_goal": autonomy.get_current_goal(),
                 "stats": autonomy.get_stats(),
             }
+
+        # ---------------------------------------------------------------
+        # Proposal Management (Claude Code Self-Improvement)
+        # ---------------------------------------------------------------
+
+        @app.get("/v1/proposals")
+        async def list_proposals(status: Optional[str] = None):
+            """List proposals, optionally filtered by status."""
+            if not self.proposal_manager:
+                raise HTTPException(status_code=503, detail="Proposal manager not available")
+            if status == "pending":
+                proposals = self.proposal_manager.list_pending()
+            else:
+                proposals = self.proposal_manager.list_all()
+            if status and status != "pending":
+                proposals = [p for p in proposals if p.status == status]
+            return {
+                "proposals": [p.to_dict() for p in proposals],
+                "total": len(proposals),
+            }
+
+        @app.get("/v1/proposals/{proposal_id}")
+        async def get_proposal(proposal_id: str):
+            """Get full proposal detail including diff and analysis."""
+            if not self.proposal_manager:
+                raise HTTPException(status_code=503, detail="Proposal manager not available")
+            proposal = self.proposal_manager.get(proposal_id)
+            if not proposal:
+                raise HTTPException(status_code=404, detail=f"Proposal {proposal_id} not found")
+            return proposal.to_dict()
+
+        @app.post("/v1/proposals/{proposal_id}/approve")
+        async def approve_proposal(proposal_id: str):
+            """Approve a proposal — merge its branch into current branch."""
+            if not self.proposal_manager:
+                raise HTTPException(status_code=503, detail="Proposal manager not available")
+            try:
+                proposal = self.proposal_manager.approve(proposal_id)
+                return {"status": "approved", "proposal": proposal.to_dict()}
+            except KeyError:
+                raise HTTPException(status_code=404, detail=f"Proposal {proposal_id} not found")
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc))
+            except RuntimeError as exc:
+                raise HTTPException(status_code=409, detail=str(exc))
+
+        @app.post("/v1/proposals/{proposal_id}/reject")
+        async def reject_proposal(proposal_id: str):
+            """Reject a proposal — discard branch."""
+            if not self.proposal_manager:
+                raise HTTPException(status_code=503, detail="Proposal manager not available")
+            try:
+                proposal = self.proposal_manager.reject(proposal_id)
+                return {"status": "rejected", "proposal": proposal.to_dict()}
+            except KeyError:
+                raise HTTPException(status_code=404, detail=f"Proposal {proposal_id} not found")
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc))
 
         # ---------------------------------------------------------------
         # Training / Fine-Tuning endpoints

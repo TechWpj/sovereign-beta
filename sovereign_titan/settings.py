@@ -328,6 +328,24 @@ TITAN_SELF_IMPROVE_LEARN_THRESHOLD: int = int(os.environ.get("TITAN_SELF_IMPROVE
 """Minimum feedback entries before auto-learn triggers."""
 
 # ---------------------------------------------------------------------------
+# Self-Improvement Proposals (Claude Code Integration)
+# ---------------------------------------------------------------------------
+TITAN_PROPOSALS_DIR: str = os.environ.get("TITAN_PROPOSALS_DIR", "./.sovereign/proposals")
+"""Directory for proposal JSON files."""
+
+TITAN_PROPOSALS_WORKTREE_BASE: str = os.environ.get("TITAN_PROPOSALS_WORKTREE_BASE", "./.sovereign/worktrees")
+"""Temporary directory for git worktrees during proposal creation."""
+
+TITAN_PROPOSALS_MAX_PENDING: int = int(os.environ.get("TITAN_PROPOSALS_MAX_PENDING", "10"))
+"""Maximum number of pending proposals before rejecting new ones."""
+
+TITAN_PROPOSALS_CLAUDE_TIMEOUT: int = int(os.environ.get("TITAN_PROPOSALS_CLAUDE_TIMEOUT", "900"))
+"""Timeout in seconds for Claude Code subprocess during proposals (default 15 min)."""
+
+TITAN_SELF_IMPROVE_ACT_COOLDOWN: int = int(os.environ.get("TITAN_SELF_IMPROVE_ACT_COOLDOWN", "1800"))
+"""Minimum seconds between autonomous self-improvement proposals (default 30 min)."""
+
+# ---------------------------------------------------------------------------
 # Fine-Tuning
 # ---------------------------------------------------------------------------
 # ---------------------------------------------------------------------------

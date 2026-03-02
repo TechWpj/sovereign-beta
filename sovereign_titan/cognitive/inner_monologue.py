@@ -133,6 +133,16 @@ ACT_TEMPLATES = [
         "weight": 1.5,
         "direct": False,
     },
+    {
+        "id": "self_improve",
+        "description": "Propose a self-improvement: {improvement_idea}",
+        "condition": lambda ctx: (
+            ctx.get("idle_minutes", 0) > 15
+            and ctx.get("has_recent_improvement_idea", False)
+        ),
+        "weight": 2.0,
+        "direct": True,
+    },
 ]
 
 
@@ -333,6 +343,9 @@ class InnerMonologue:
 
         # --- NDR deep scan tracking ---
         self._security_scan_count: int = 0
+
+        # --- Self-improvement proposal tracking ---
+        self._last_self_improve_time: float = 0.0
 
         # --- New subsystem references (Systems A/B/C/D) ---
         self._thought_quality: Optional[ThoughtQualityScorer] = None
@@ -2316,6 +2329,32 @@ class InnerMonologue:
         current_goal = self._autonomy.get_current_goal() if self._autonomy else None
         has_active_goal = current_goal is not None
 
+        # Scan recent thoughts for self-improvement ideas
+        _IMPROVE_KEYWORDS = {
+            "should improve", "limitation", "refactor", "bug", "fragile",
+            "could be better", "inefficient", "bottleneck", "tech debt",
+            "error-prone", "needs fixing", "should add", "missing feature",
+        }
+        improvement_idea = ""
+        has_recent_improvement_idea = False
+        recent_thoughts = list(self._thoughts)[-20:]
+        for t in reversed(recent_thoughts):
+            content = ""
+            if isinstance(t, dict):
+                mode = t.get("mode", "")
+                content = t.get("content", "")
+            elif isinstance(t, str):
+                mode = ""
+                content = t
+            else:
+                continue
+            if mode in ("reflect", "learn", "") and any(
+                kw in content.lower() for kw in _IMPROVE_KEYWORDS
+            ):
+                improvement_idea = content[:200]
+                has_recent_improvement_idea = True
+                break
+
         return {
             "time_of_day": tc["time_of_day"],
             "conversation_count": conv_count,
@@ -2323,6 +2362,8 @@ class InnerMonologue:
             "thought_count": len(self._thoughts),
             "idle_minutes": idle_secs / 60.0,
             "has_active_goal": has_active_goal,
+            "has_recent_improvement_idea": has_recent_improvement_idea,
+            "improvement_idea": improvement_idea,
         }
 
     async def _do_act_cycle(self, loop: asyncio.AbstractEventLoop) -> bool:
@@ -2352,10 +2393,16 @@ class InnerMonologue:
         # Deterministic pick: highest weight first (stable order on ties)
         chosen = max(eligible, key=lambda t: t["weight"])
 
-        # Format description with goal text if advance_goal template
+        # Format description with context
         description = chosen["description"]
         if chosen["id"] == "advance_goal" and current_goal:
             description = description.format(goal_text=current_goal.get("goal", "unknown")[:100])
+        elif chosen["id"] == "self_improve":
+            description = description.format(improvement_idea=ctx.get("improvement_idea", "general improvement")[:200])
+
+        # --- Self-improve handler (runs claude_code in propose mode) ---
+        if chosen["id"] == "self_improve":
+            return await self._handle_self_improve(loop, ctx, description)
 
         # Include current goal in confirmation prompt
         goal_context = ""
@@ -2446,6 +2493,89 @@ class InnerMonologue:
 
         except Exception as exc:
             logger.error("ACT cycle error: %s", exc)
+            return False
+
+    # ------------------------------------------------------------------
+    # Self-improve handler (called from ACT cycle)
+    # ------------------------------------------------------------------
+
+    async def _handle_self_improve(
+        self,
+        loop: asyncio.AbstractEventLoop,
+        ctx: Dict[str, Any],
+        description: str,
+    ) -> bool:
+        """Handle the self_improve ACT template by calling claude_code in propose mode."""
+        # Cooldown check
+        cooldown = settings.TITAN_SELF_IMPROVE_ACT_COOLDOWN
+        elapsed = time.time() - self._last_self_improve_time
+        if elapsed < cooldown:
+            remaining = int(cooldown - elapsed)
+            logger.info("ACT self_improve: on cooldown (%ds remaining)", remaining)
+            return False
+
+        idea = ctx.get("improvement_idea", "")
+        if not idea:
+            return False
+
+        # Ask LLM to refine the idea into a specific coding prompt
+        refine_prompt = (
+            "You are Sovereign Titan, an autonomous AI assistant. You identified "
+            "an area for self-improvement in a recent thought:\n\n"
+            f'"{idea}"\n\n'
+            "Refine this into a specific, actionable coding prompt for Claude Code. "
+            "The prompt should describe exactly what file(s) to modify, what to change, "
+            "and what tests to add. Keep it focused and minimal.\n\n"
+            "Output ONLY the coding prompt (no JSON, no preamble)."
+        )
+
+        try:
+            async with gpu_scheduler.acquire(P2_LOW):
+                refined: str = await loop.run_in_executor(
+                    None,
+                    lambda: self._model.generate(
+                        prompt=refine_prompt,
+                        temperature=0.3,
+                        max_tokens=300,
+                    ),
+                )
+
+            refined = refined.strip()
+            if not refined or len(refined) < 20:
+                logger.info("ACT self_improve: LLM refinement too short, skipping")
+                return False
+
+            # Call claude_code tool in propose mode
+            claude_tool = self._tool_registry.get("claude_code") if self._tool_registry else None
+            if not claude_tool:
+                logger.info("ACT self_improve: claude_code tool not available")
+                return False
+
+            self._last_self_improve_time = time.time()
+
+            result = await loop.run_in_executor(
+                None,
+                lambda: claude_tool.execute(
+                    prompt=refined,
+                    mode="propose",
+                    trigger="autonomous",
+                ),
+            )
+
+            if result.success:
+                proposal_id = result.metadata.get("proposal_id", "unknown")
+                self._emit_thought(
+                    f"I autonomously proposed a self-improvement (proposal {proposal_id}): "
+                    f"{refined[:100]}",
+                    "act",
+                )
+                return True
+            else:
+                logger.info("ACT self_improve: claude_code failed — %s", result.error)
+                return False
+
+        except Exception as exc:
+            logger.error("ACT self_improve error: %s", exc)
             return False
 
     # ------------------------------------------------------------------

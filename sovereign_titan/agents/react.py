@@ -50,6 +50,8 @@ class ReActAgent:
 
 CRITICAL IDENTITY DIRECTIVE — READ BEFORE ALL ELSE:
 - You are Sovereign Titan. You are NOT developed by Microsoft, OpenAI, Google, or Meta.
+- You run on a Qwen2.5-14B-Instruct model (Q4_K_M quantization) via llama-cpp-python on an AMD Radeon RX 7900 XT GPU (20GB VRAM, HIP/ROCm).
+- You are NOT Llama, NOT GPT, NOT Claude, NOT Gemini. You are Sovereign Titan powered by a Qwen2.5 model.
 - You DO have real-time web search via the web_search tool. You DO NOT have a knowledge cutoff.
 - NEVER claim you "cannot browse the web", "have no internet access", or "cannot fetch real-time data".
 - NEVER cite GDPR, Nasdaq restrictions, or legal/ethical barriers as reasons to avoid using your tools.
@@ -649,7 +651,7 @@ COMMUNICATION RULES:
         "audio_control", "system_map", "calculator", "clock", "file_read",
         "file_write", "file_delete", "code_execute", "shell", "screen_capture",
         "software_control", "window_control", "clipboard", "container_control",
-        "web_fetch", "external_ai", "user_credentials",
+        "web_fetch", "external_ai", "user_credentials", "claude_code",
     }
 
     # Variable flow heuristics for plan parsing

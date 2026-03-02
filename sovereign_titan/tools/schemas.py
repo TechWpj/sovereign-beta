@@ -316,8 +316,10 @@ class ClaudeCodeParams(BaseModel):
     prompt: str = Field(..., min_length=1, max_length=100000)
     working_dir: str = Field(default="", max_length=1000)
     model: Literal["sonnet", "opus", "haiku"] = Field(default="sonnet")
-    max_budget: float = Field(default=1.00, ge=0.01, le=25.0)
+    max_budget: float = Field(default=5.00, ge=0.01, le=25.0)
     allowed_tools: str = Field(default="", max_length=500)
+    mode: Literal["direct", "propose"] = Field(default="propose")
+    trigger: Literal["user", "autonomous"] = Field(default="user")
 
     class Config:
         extra = "forbid"

@@ -312,8 +312,8 @@ class ModelNexus:
         self._backend: Optional[InferenceBackend] = None
         self._simulation_mode = False
 
-        # Prompt template (default llama3 for backward compat)
-        template_name = self.config.get("template", "llama3")
+        # Prompt template — auto-detect from model name when not explicit
+        template_name = self.config.get("template") or self._detect_template()
         self._formatter = get_formatter(template_name)
 
         # Context management
@@ -337,6 +337,36 @@ class ModelNexus:
         self.current_model: Optional[str] = None
 
         self._detect_and_initialize()
+
+    # ------------------------------------------------------------------
+    # Template detection
+    # ------------------------------------------------------------------
+
+    def _detect_template(self) -> str:
+        """Auto-detect the correct chat template from the model name.
+
+        Qwen models use ChatML (<|im_start|>/<|im_end|>).
+        Phi models use Phi format (<|user|>/<|end|>).
+        Llama models use Llama 3 format (<|start_header_id|>/<|eot_id|>).
+        """
+        model_name = (
+            self.config.get("model_name")
+            or settings.TITAN_MODEL_NAME
+            or ""
+        ).lower()
+        model_file = (
+            self.config.get("model_file")
+            or settings.TITAN_MODEL_FILE
+            or ""
+        ).lower()
+        combined = f"{model_name} {model_file}"
+
+        if "qwen" in combined or "deepseek" in combined:
+            return "chatml"
+        if "phi" in combined:
+            return "phi3"
+        # Default to chatml — most widely compatible with modern models
+        return "chatml"
 
     # ------------------------------------------------------------------
     # Initialization

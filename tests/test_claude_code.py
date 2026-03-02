@@ -94,7 +94,7 @@ class TestClaudeCodeTool:
             mock_proc.stdout = json.dumps({"result": "done"})
             mock_proc.stderr = ""
             with patch("subprocess.run", return_value=mock_proc):
-                result = tool.execute(prompt="hello", model=model)
+                result = tool.execute(prompt="hello", model=model, mode="direct")
             assert result.success, f"Model '{model}' should be accepted"
 
     def test_successful_json_output(self, tool):
@@ -109,7 +109,7 @@ class TestClaudeCodeTool:
         mock_proc.stderr = ""
 
         with patch("subprocess.run", return_value=mock_proc):
-            result = tool.execute(prompt="create a hello.py")
+            result = tool.execute(prompt="create a hello.py", mode="direct")
 
         assert result.success
         assert "File created" in result.output
@@ -124,20 +124,20 @@ class TestClaudeCodeTool:
         mock_proc.stderr = ""
 
         with patch("subprocess.run", return_value=mock_proc):
-            result = tool.execute(prompt="write a script")
+            result = tool.execute(prompt="write a script", mode="direct")
 
         assert result.success
         assert "created the file" in result.output
 
     def test_cli_not_found(self, tool):
         with patch("subprocess.run", side_effect=FileNotFoundError):
-            result = tool.execute(prompt="hello")
+            result = tool.execute(prompt="hello", mode="direct")
         assert not result.success
         assert "not found" in result.error
 
     def test_timeout(self, tool):
         with patch("subprocess.run", side_effect=subprocess.TimeoutExpired("claude", 600)):
-            result = tool.execute(prompt="hello")
+            result = tool.execute(prompt="hello", mode="direct")
         assert not result.success
         assert "timed out" in result.error
 
@@ -148,7 +148,7 @@ class TestClaudeCodeTool:
         mock_proc.stderr = "Error: rate limited"
 
         with patch("subprocess.run", return_value=mock_proc):
-            result = tool.execute(prompt="hello")
+            result = tool.execute(prompt="hello", mode="direct")
 
         assert not result.success
         assert "rate limited" in result.error
@@ -161,7 +161,7 @@ class TestClaudeCodeTool:
         mock_proc.stderr = ""
 
         with patch("subprocess.run", return_value=mock_proc):
-            result = tool.execute(prompt="big output")
+            result = tool.execute(prompt="big output", mode="direct")
 
         assert result.success
         assert "truncated" in result.output
@@ -175,12 +175,12 @@ class TestClaudeCodeTool:
         mock_proc.stderr = ""
 
         with patch("subprocess.run", return_value=mock_proc) as mock_run:
-            tool.execute(prompt="hello", max_budget=0.001)
+            tool.execute(prompt="hello", max_budget=0.001, mode="direct")
             # Budget too small should be clamped to 0.01 — just verify it ran
             assert mock_run.called
 
         with patch("subprocess.run", return_value=mock_proc) as mock_run:
-            tool.execute(prompt="hello", max_budget=100.0)
+            tool.execute(prompt="hello", max_budget=100.0, mode="direct")
             assert mock_run.called
 
     def test_recursion_env_set_in_child(self, tool):
@@ -191,7 +191,7 @@ class TestClaudeCodeTool:
         mock_proc.stderr = ""
 
         with patch("subprocess.run", return_value=mock_proc) as mock_run:
-            tool.execute(prompt="hello")
+            tool.execute(prompt="hello", mode="direct")
             _, kwargs = mock_run.call_args
             child_env = kwargs.get("env", {})
             assert child_env.get(_RECURSION_ENV_VAR) == "1"
@@ -204,7 +204,7 @@ class TestClaudeCodeTool:
         mock_proc.stderr = ""
 
         with patch("subprocess.run", return_value=mock_proc) as mock_run:
-            tool.execute(prompt="write a hello world script")
+            tool.execute(prompt="write a hello world script", mode="direct")
             _, kwargs = mock_run.call_args
             assert kwargs.get("input") == "write a hello world script"
             # Prompt should NOT appear in the command list
@@ -224,7 +224,9 @@ class TestClaudeCodeSchema:
         p = ClaudeCodeParams(prompt="fix the bug")
         assert p.prompt == "fix the bug"
         assert p.model == "sonnet"
-        assert p.max_budget == 1.00
+        assert p.max_budget == 5.00
+        assert p.mode == "propose"
+        assert p.trigger == "user"
 
     def test_empty_prompt_rejected(self):
         from sovereign_titan.tools.schemas import ClaudeCodeParams
