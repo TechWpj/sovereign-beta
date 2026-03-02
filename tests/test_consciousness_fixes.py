@@ -83,6 +83,7 @@ def monologue():
     m._temporal_patterns = None
     m._security_broadcast_callbacks = []
     m._latest_improvement_idea = None
+    m._self_improve_log = None
     m._mode_history = deque(maxlen=100)
     m._pause_until = 0.0
     m.idle_interval = 90

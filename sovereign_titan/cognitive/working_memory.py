@@ -29,8 +29,8 @@ class WorkingMemoryItem:
     access_count: int = 0
 
     def __post_init__(self) -> None:
-        if len(self.content) > 200:
-            self.content = self.content[:200]
+        if len(self.content) > 500:
+            self.content = self.content[:500]
 
 
 class WorkingMemory:
@@ -66,7 +66,7 @@ class WorkingMemory:
         Returns the new item, or ``None`` if the content was a duplicate
         of an existing item (in which case the existing item is updated).
         """
-        content = content[:200]
+        content = content[:500]
 
         # Dedup: check Jaccard word similarity against existing items.
         for item in self._items:

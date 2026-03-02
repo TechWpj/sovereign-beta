@@ -277,6 +277,78 @@ Global Workspace Theory implementation:
 
 Structured network detection & response — establishes behavioral baseline, detects anomalies.
 
+### 7.6 Thompson Sampling (`cognitive/thompson_sampling.py`)
+
+Beta-distribution mode selector replacing vestigial weight-based selection:
+- Each consciousness mode has a Beta(alpha, beta) distribution, starting at (2.0, 2.0)
+- `select(eligible_modes)` — draws from each Beta, picks the highest sample
+- `update(mode, success)` — alpha += 1 on success, beta += 1 on failure
+- Decay every 50 cycles (multiply both params by 0.95) to stay responsive
+- Atomic JSON persistence to `TITAN_THOMPSON_PERSIST_PATH`
+- **Depends on**: settings, inner_monologue (called from `_select_mode()`)
+- **Depended on by**: inner_monologue mode selection
+- **Feature flag**: `TITAN_THOMPSON_SAMPLING_ENABLED` (default: false)
+- **Future integration**: Could incorporate temporal patterns (time-of-day success rates) as Bayesian priors. Could track per-mode token cost to optimize GPU budget allocation.
+
+### 7.7 Working Memory (`cognitive/working_memory.py`)
+
+Cross-cycle scratchpad that persists high-importance items across consciousness cycles:
+- `WorkingMemoryItem` dataclass: content (max 500 chars), source, importance, timestamps, access_count
+- `add(content, source, importance)` — Jaccard dedup (>0.85 threshold), stale eviction (1800s), capacity eviction (least important)
+- `get_prompt_block()` — formats as `WORKING MEMORY:\n  [source] content` for LLM prompt injection
+- Max 7 items (`TITAN_WORKING_MEMORY_SIZE`)
+- **Depends on**: settings
+- **Depended on by**: inner_monologue (prompt building for all 7 modes), `get_cognitive_context()` (response priming)
+- **Feature flag**: `TITAN_WORKING_MEMORY_ENABLED` (default: true)
+- **Future integration**: Could weight items by access_count for relevance ranking. Could persist across server restarts via JSON. Could integrate with ContextLedger for overflow storage.
+
+### 7.8 Metacognitive Monitor (`cognitive/metacognitive.py`)
+
+Self-monitoring system that detects thought pathologies:
+- **Repetition**: Jaccard >0.7 against last 30 thoughts
+- **Loop detection**: Same mode 4+ consecutive times
+- **Stagnation**: 300+ seconds with no new insight AND repetition_count >= 5
+- Recommendations: `force_mode_change`, `randomize_mode`, `increase_temperature`
+- `get_health()` — returns score 0.0–1.0 with repetition count and unique mode diversity
+- **Depends on**: settings
+- **Depended on by**: inner_monologue (`_monologue_loop()` applies recommendations), API server (`/v1/consciousness/health`)
+- **Feature flag**: `TITAN_METACOGNITIVE_ENABLED` (default: true)
+- **Future integration**: Could feed health scores into Thompson Sampling as success signals. Could trigger automatic REFLECT cycles when health drops below 0.5.
+
+### 7.9 Temporal Pattern Store (`cognitive/temporal_patterns.py`)
+
+Learns user interaction patterns by time-of-day and day-of-week:
+- Histogram of interaction counts per (day, hour) slot
+- Mode success rates per time period
+- `predict_idle_probability()` — 0.0–1.0 based on interaction frequency for current slot
+- Atomic JSON persistence to `TITAN_TEMPORAL_PERSIST_PATH`
+- **Depends on**: settings
+- **Depended on by**: inner_monologue (`notify_user_interaction()` records, `_select_mode()` queries idle probability)
+- **Feature flag**: `TITAN_TEMPORAL_PATTERNS_ENABLED` (default: true)
+- **Future integration**: Could inform consciousness interval timing (think more when user is expected to be idle). Could feed into Thompson priors per time slot.
+
+### 7.10 Security Event Log (`cognitive/security_events.py`)
+
+Persistent event log for security anomalies:
+- `SecurityEvent` dataclass: id, timestamp, level (notable/concerning/critical), event_type, process, remote, port, anomaly_score, action_taken
+- `SecurityEventLog`: bounded to 500 events, atomic JSON persistence, filtered queries
+- `to_frontend_format()` for SSE broadcast
+- **Depends on**: settings (`TITAN_SECURITY_EVENT_LOG_PATH`)
+- **Depended on by**: SecurityResponseEngine, inner_monologue, API server (`/v1/security/events`), frontend SecurityAlertPanel
+- **Feature flag**: `TITAN_SECURITY_RESPONSE_ENABLED` (default: true)
+
+### 7.11 Security Response Engine (`cognitive/security_response.py`)
+
+Active response ladder for network anomalies:
+- **Notable (0.3–0.6)**: Log to SecurityEventLog only
+- **Concerning (0.6–0.8)**: Log + broadcast `security_alert` SSE event
+- **Critical (0.8+)**: Log + SSE + auto-block remote IP via Windows Firewall (`New-NetFirewallRule`)
+- 24 immune system processes (csrss, svchost, explorer, etc.) + user-configurable whitelist
+- **Depends on**: SecurityEventLog, settings, inner_monologue (broadcast callbacks)
+- **Depended on by**: inner_monologue (`_run_security_scan()`), API server (SSE events)
+- **Feature flags**: `TITAN_SECURITY_RESPONSE_ENABLED`, `TITAN_SECURITY_AUTO_KILL_ENABLED`
+- **Future integration**: Could integrate with Windows Event Log for forensic correlation. Could build an IP reputation database from repeated blocks.
+
 ---
 
 ## 8. Memory System
@@ -327,6 +399,9 @@ Collects user feedback and extracts improvement patterns:
 - Learns from ≥5 feedback entries (or 1 if `TITAN_SELF_IMPROVE_NEUTRAL_LEARN` enabled)
 - Stores feedback in vector memory (collection: feedback)
 - Extracts patterns via model analysis
+- **Depends on**: ModelNexus, VectorMemoryStore
+- **Depended on by**: inner_monologue (REFLECT mode), ReAct agent
+- **Future integration**: Could weight feedback by recency. Could correlate with Thompson Sampling success signals.
 
 ### 9.2 ProposalManager (`self_improvement/proposals.py`)
 
@@ -336,12 +411,70 @@ Manages the proposal lifecycle for code changes:
 - **Approve**: `git merge --no-ff` into current branch
 - **Reject**: Delete branch, mark rejected
 - **Never auto-applied** — user must explicitly approve
+- **Verification fields**: `verification_result` and `baseline_test_count` for audit trail
+- **Depends on**: git CLI
+- **Depended on by**: ClaudeCodeTool, inner_monologue (auto-reject on test failure)
+- **Future integration**: Could track proposal success rate per category. Could auto-prioritize proposals that fix known test failures.
 
 ### 9.3 Claude Code Integration (`tools/claude_code.py`)
 
 Two modes:
 - **propose** (default): isolated worktree → diff → Proposal for review
 - **direct**: applies changes to live codebase immediately
+- `_PROPOSE_PROMPT_SUFFIX` injects architecture rules and change constraints
+- **Depends on**: ProposalManager, claude CLI, git CLI
+- **Depended on by**: inner_monologue (`_handle_self_improve()`)
+
+### 9.4 Self-Improvement Guidelines (`self_improvement/guidelines.py`)
+
+Structured guidance injected into the self-improvement pipeline:
+- **`REFINEMENT_GUIDELINES`**: Teaches the local GGUF model how to structure a coding prompt. Requires WHAT, WHY, WHERE, HOW, TESTS, and SAFETY sections. Includes examples of good vs. bad prompts.
+- **`EXECUTION_GUIDELINES`**: Appended to prompts sent to Claude Code. Covers protected files, testing requirements, common mistakes, and output format.
+- **Depends on**: nothing (pure constants)
+- **Depended on by**: inner_monologue (`_handle_self_improve()`)
+- **Future integration**: Could be dynamically updated based on proposal success/failure rates. Could include recently rejected proposal patterns as "don't do this" examples.
+
+### 9.5 Self-Improvement Pipeline (full data flow)
+
+```
+REFLECT mode generates thought
+    ↓
+Thought matches improvement markers ("should add", "need to fix", etc.)
+    ↓
+Stored as _latest_improvement_idea (text + timestamp, max 500 chars)
+    ↓
+ACT mode selects self_improve template (if idea exists, cooldown elapsed)
+    ↓
+_handle_self_improve():
+    1. Load REFINEMENT_GUIDELINES
+    2. Local GGUF model refines idea into structured coding prompt (800 tokens)
+    3. Load EXECUTION_GUIDELINES + GitHub repo reference
+    4. Send full prompt to claude_code tool (propose mode)
+    ↓
+Claude Code (in isolated git worktree):
+    1. Reads ARCHITECTURE.md and source files
+    2. Implements changes
+    3. Runs pytest (full suite)
+    4. Captures diff + test results
+    ↓
+_verify_proposal() — strict gates:
+    - tests.ran == True
+    - tests.failed == 0
+    - tests.passed >= TITAN_SELF_IMPROVE_MIN_TEST_COUNT (960)
+    - tests.exit_code == 0
+    ↓
+Pass → Proposal stored for user review
+Fail → Auto-rejected via ProposalManager.reject()
+```
+
+### 9.6 Architecture Update Requirement
+
+**Every self-improvement proposal MUST update this file (`ARCHITECTURE.md`).**
+
+The Claude Code prompt includes instructions to:
+1. Read this file before making changes
+2. Update relevant sections after making changes
+3. Append to the Changelog at the bottom
 
 ---
 
@@ -389,11 +522,29 @@ Configuration loaded from environment variables + `.env` file. Key groups:
 - Mode cooldowns: LEARN/REFLECT/ACT/PLAN (300s), CONSOLIDATE/RESEARCH (600s)
 - `TITAN_THOUGHT_QUALITY_ENABLED`, `TITAN_THOUGHT_QUALITY_THRESHOLD` (0.3)
 - `TITAN_COGNITIVE_THREADING_ENABLED`, thread limits
+- `TITAN_THOMPSON_SAMPLING_ENABLED` (false): Beta-distribution mode selection
+- `TITAN_THOMPSON_PERSIST_PATH`: Thompson state persistence file
+- `TITAN_WORKING_MEMORY_ENABLED` (true): Cross-cycle working memory buffer
+- `TITAN_WORKING_MEMORY_SIZE` (7): Max items in working memory
+- `TITAN_WORKING_MEMORY_STALE_SECONDS` (1800): Eviction age for stale items
+- `TITAN_METACOGNITIVE_ENABLED` (true): Repetition/loop/stagnation detection
+- `TITAN_TEMPORAL_PATTERNS_ENABLED` (true): Time-of-day interaction learning
+- `TITAN_TEMPORAL_PERSIST_PATH`: Temporal data persistence file
+- `TITAN_CONSCIOUSNESS_PRIMING_ENABLED` (true): Inject working memory + security into response context
+
+### Security Response
+- `TITAN_SECURITY_RESPONSE_ENABLED` (true): Active security response ladder
+- `TITAN_SECURITY_AUTO_KILL_ENABLED` (true): Auto-block critical anomaly IPs via firewall
+- `TITAN_SECURITY_EVENT_LOG_PATH`: Persistent security event log (JSON)
+- `TITAN_SECURITY_SAFE_PROCESSES`: Comma-separated never-kill whitelist
 
 ### Self-Improvement
 - `TITAN_SELF_IMPROVE_NEUTRAL_LEARN`: true
 - `TITAN_SELF_IMPROVE_LEARN_THRESHOLD`: 5
 - `TITAN_SELF_IMPROVE_ACT_COOLDOWN`: 1800s
+- `TITAN_PROACTIVE_SELF_IMPROVE` (true): Scan REFLECT thoughts for improvement ideas
+- `TITAN_SELF_IMPROVE_VERIFY_TESTS` (true): Run full test suite on proposals
+- `TITAN_SELF_IMPROVE_MIN_TEST_COUNT` (960): Minimum passing tests for approval
 - `TITAN_PROPOSALS_MAX_PENDING`: 10
 - `TITAN_PROPOSALS_CLAUDE_TIMEOUT`: 900s
 
@@ -455,3 +606,9 @@ ANSWER → ConversationMemory.add_turn() → return to user
 ### [2026-03-01] Initial architecture document created
 - Comprehensive documentation of all 39 packages, 28 tools, 7 consciousness modes
 - Covers inference, agent, memory, self-improvement, and kernel architecture
+
+### [2026-03-02] Consciousness loop overhaul — 7 major improvements
+- Added: Thompson Sampling (7.6), Working Memory (7.7), Metacognitive Monitor (7.8), Temporal Patterns (7.9), Security Event Log (7.10), Security Response Engine (7.11)
+- Added: Self-improvement guidelines (9.4), full pipeline documentation (9.5), architecture update requirement (9.6)
+- Updated: Settings (11) with 16 new feature flags across consciousness, security, and self-improvement
+- Files: cognitive/thompson_sampling.py, cognitive/working_memory.py, cognitive/metacognitive.py, cognitive/temporal_patterns.py, cognitive/security_events.py, cognitive/security_response.py, self_improvement/guidelines.py, cognitive/inner_monologue.py, api/server.py, cli/entry.py

@@ -771,6 +771,15 @@ def create_enhanced_titan(config: Optional[Dict] = None):
             import logging
             logging.getLogger("entry").debug("TemporalPatternStore init failed: %s", exc)
 
+    # Self-improvement change log
+    try:
+        from sovereign_titan.self_improvement.change_log import SelfImprovementLog
+        titan._self_improve_log = SelfImprovementLog()
+    except Exception as exc:
+        import logging
+        logging.getLogger("entry").debug("SelfImprovementLog init failed: %s", exc)
+        titan._self_improve_log = None
+
     # Wire subsystems into consciousness
     if titan.inner_monologue:
         titan.inner_monologue.wire_subsystems(
@@ -790,6 +799,7 @@ def create_enhanced_titan(config: Optional[Dict] = None):
             working_memory=titan._working_memory,
             metacognitive=titan._metacognitive,
             temporal_patterns=titan._temporal_patterns,
+            self_improve_log=getattr(titan, '_self_improve_log', None),
         )
 
     return titan

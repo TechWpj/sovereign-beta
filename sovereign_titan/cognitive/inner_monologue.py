@@ -284,7 +284,7 @@ class InnerMonologue:
         cfg = config or {}
         self.idle_interval: float = cfg.get("idle_interval", 90)
         self.min_interval: float = cfg.get("min_interval", 60)
-        self.max_tokens: int = cfg.get("max_tokens", 60)
+        self.max_tokens: int = cfg.get("max_tokens", 200)
 
         self._model: Optional[ModelNexus] = None
         self._vector_store: Optional[VectorMemoryStore] = None
@@ -370,6 +370,7 @@ class InnerMonologue:
 
         # --- Proactive self-improvement tracking ---
         self._latest_improvement_idea: Optional[Dict[str, Any]] = None
+        self._self_improve_log = None  # Set in wire_subsystems
 
         # --- Goal engagement tracking (System D) ---
         self._goal_related_thoughts: int = 0
@@ -414,6 +415,7 @@ class InnerMonologue:
         working_memory: Optional[WorkingMemory] = None,
         metacognitive: Optional[MetacognitiveMonitor] = None,
         temporal_patterns: Optional[TemporalPatternStore] = None,
+        self_improve_log=None,
     ) -> None:
         """Wire subsystem references so consciousness can drive them."""
         self._knowledge_graph = knowledge_graph
@@ -435,6 +437,7 @@ class InnerMonologue:
         self._working_memory = working_memory
         self._metacognitive = metacognitive
         self._temporal_patterns = temporal_patterns
+        self._self_improve_log = self_improve_log
 
         # Initialize consciousness sub-ledgers from workspace
         if ledger_workspace is not None:
@@ -2217,8 +2220,22 @@ class InnerMonologue:
         lines = [f"- {f}" for f in sorted_facts[:max_facts]]
         return "\n".join(lines)
 
+    # Patterns that indicate improvement suggestions, NOT factual knowledge.
+    # These should NEVER be stored in the knowledge graph.
+    _SELF_FACT_REJECT_PREFIXES = (
+        "i should", "i need to", "i could", "i must", "i would",
+        "when users", "since all", "given the", "based on",
+        "i will", "we should", "it would be", "this could",
+        "i might", "i ought", "i plan to",
+    )
+
     def _add_self_fact(self, fact_text: str, relation_type: str = "learned_about_self") -> bool:
-        """Add a self-knowledge fact to the KG via the hub entity."""
+        """Add a self-knowledge fact to the KG via the hub entity.
+
+        Rejects improvement suggestions, vague reflections, and non-factual
+        content.  Only stores concrete, verifiable facts about the system
+        (hardware, capabilities, architecture, user preferences).
+        """
         kg = self._knowledge_graph
         if not kg:
             return False
@@ -2230,6 +2247,13 @@ class InnerMonologue:
         if not self._is_valid_entity(fact_text):
             return False
         if relation_type not in self._SELF_RELATION_TYPES:
+            return False
+
+        # Reject improvement suggestions and vague reflections — these are
+        # NOT factual knowledge and pollute the knowledge graph.
+        lower = fact_text.lower()
+        if any(lower.startswith(p) for p in self._SELF_FACT_REJECT_PREFIXES):
+            logger.debug("Self-model: rejected suggestion-style fact: %s", fact_text[:60])
             return False
 
         # Dedup: check existing self-fact names for similarity
@@ -2467,7 +2491,7 @@ class InnerMonologue:
                     lambda: self._model.generate(
                         prompt=prompt,
                         temperature=0.5,
-                        max_tokens=80,
+                        max_tokens=200,
                     ),
                 )
 
@@ -2503,7 +2527,7 @@ class InnerMonologue:
                     reflection_lower = reflection.lower()
                     if any(m in reflection_lower for m in _markers):
                         self._latest_improvement_idea = {
-                            "text": reflection[:300],
+                            "text": reflection[:500],
                             "timestamp": time.time(),
                         }
                         logger.info("REFLECT: captured improvement idea: %s", reflection[:80])
@@ -2579,7 +2603,7 @@ class InnerMonologue:
         if (self._latest_improvement_idea
                 and settings.TITAN_PROACTIVE_SELF_IMPROVE
                 and time.time() - self._latest_improvement_idea.get("timestamp", 0) < 3600):
-            improvement_idea = self._latest_improvement_idea["text"][:200]
+            improvement_idea = self._latest_improvement_idea["text"][:500]
             has_recent_improvement_idea = True
         else:
             # Fallback: scan recent thoughts
@@ -2597,7 +2621,7 @@ class InnerMonologue:
                 if mode in ("reflect", "learn", "") and any(
                     kw in content.lower() for kw in _IMPROVE_KEYWORDS
                 ):
-                    improvement_idea = content[:200]
+                    improvement_idea = content[:500]
                     has_recent_improvement_idea = True
                     break
 
@@ -2645,7 +2669,7 @@ class InnerMonologue:
         if chosen["id"] == "advance_goal" and current_goal:
             description = description.format(goal_text=current_goal.get("goal", "unknown")[:100])
         elif chosen["id"] == "self_improve":
-            description = description.format(improvement_idea=ctx.get("improvement_idea", "general improvement")[:200])
+            description = description.format(improvement_idea=ctx.get("improvement_idea", "general improvement")[:500])
 
         # --- Self-improve handler (runs claude_code in propose mode) ---
         if chosen["id"] == "self_improve":
@@ -2675,7 +2699,7 @@ class InnerMonologue:
                     lambda: self._model.generate(
                         prompt=prompt,
                         temperature=0.4,
-                        max_tokens=150,
+                        max_tokens=300,
                     ),
                 )
 
@@ -2687,7 +2711,7 @@ class InnerMonologue:
             decision = json.loads(json_match.group())
 
             if decision.get("act") and decision.get("task"):
-                task_desc = str(decision["task"])[:200]
+                task_desc = str(decision["task"])[:500]
 
                 # ACT dedup check
                 if self._is_duplicate_act(task_desc):
@@ -2765,14 +2789,24 @@ class InnerMonologue:
         if not idea:
             return False
 
+        # Load structured guidelines for prompt refinement
+        try:
+            from sovereign_titan.self_improvement.guidelines import REFINEMENT_GUIDELINES
+        except ImportError:
+            REFINEMENT_GUIDELINES = ""
+
         # Ask LLM to refine the idea into a specific coding prompt
         refine_prompt = (
             "You are Sovereign Titan, an autonomous AI assistant. You identified "
             "an area for self-improvement in a recent thought:\n\n"
             f'"{idea}"\n\n'
-            "Refine this into a specific, actionable coding prompt for Claude Code. "
-            "The prompt should describe exactly what file(s) to modify, what to change, "
-            "and what tests to add. Keep it focused and minimal.\n\n"
+        )
+        if REFINEMENT_GUIDELINES:
+            refine_prompt += f"{REFINEMENT_GUIDELINES}\n\n"
+        refine_prompt += (
+            "Following the guidelines above, refine your improvement idea into a "
+            "specific, actionable coding prompt. Include all required sections: "
+            "WHAT, WHY, WHERE, HOW, TESTS, and SAFETY.\n\n"
             "Output ONLY the coding prompt (no JSON, no preamble)."
         )
 
@@ -2783,7 +2817,7 @@ class InnerMonologue:
                     lambda: self._model.generate(
                         prompt=refine_prompt,
                         temperature=0.3,
-                        max_tokens=300,
+                        max_tokens=800,
                     ),
                 )
 
@@ -2798,12 +2832,30 @@ class InnerMonologue:
                 logger.info("ACT self_improve: claude_code tool not available")
                 return False
 
+            # Prepend execution guidelines so Claude Code knows the rules
+            try:
+                from sovereign_titan.self_improvement.guidelines import EXECUTION_GUIDELINES
+            except ImportError:
+                EXECUTION_GUIDELINES = ""
+
+            full_prompt = ""
+            if EXECUTION_GUIDELINES:
+                full_prompt += f"{EXECUTION_GUIDELINES}\n\n"
+            full_prompt += (
+                "IMPORTANT: Before making changes, read the project repository at "
+                "https://github.com/TechWpj/sovereign to understand the "
+                "current codebase structure, recent commits, and open issues. "
+                "Use `gh` CLI or git log to review recent changes. "
+                "Also read sovereign_titan/ARCHITECTURE.md for the system architecture.\n\n"
+            )
+            full_prompt += refined
+
             self._last_self_improve_time = time.time()
 
             result = await loop.run_in_executor(
                 None,
                 lambda: claude_tool.execute(
-                    prompt=refined,
+                    prompt=full_prompt,
                     mode="propose",
                     trigger="autonomous",
                 ),
@@ -2812,6 +2864,9 @@ class InnerMonologue:
             if result.success:
                 proposal_id = result.metadata.get("proposal_id", "unknown")
                 test_results = result.metadata.get("test_results", {})
+                files_changed = result.metadata.get("files_changed", [])
+                model_used = result.metadata.get("model", "sonnet")
+                cost_usd = result.metadata.get("cost_usd", 0.0)
 
                 # Strict test verification gate
                 if settings.TITAN_SELF_IMPROVE_VERIFY_TESTS and test_results:
@@ -2822,6 +2877,21 @@ class InnerMonologue:
                             "ACT self_improve: proposal %s REJECTED — %s",
                             proposal_id, verification["reason"],
                         )
+                        # Log rejection to change log
+                        if self._self_improve_log:
+                            self._self_improve_log.log_change(
+                                proposal_id=proposal_id,
+                                description=f"REJECTED: {refined[:200]}",
+                                source="autonomous",
+                                files_changed=files_changed,
+                                test_passed=test_results.get("passed", 0),
+                                test_failed=test_results.get("failed", 0),
+                                status="rejected",
+                                idea_origin=idea[:200],
+                                model_used=model_used,
+                                cost_usd=cost_usd,
+                                verification_result=verification,
+                            )
                         try:
                             from sovereign_titan.self_improvement.proposals import ProposalManager
                             pm = ProposalManager()
@@ -2850,9 +2920,28 @@ class InnerMonologue:
                     except Exception:
                         pass
 
+                # Log successful proposal to change log with tracking code
+                tracking_code = ""
+                if self._self_improve_log:
+                    entry = self._self_improve_log.log_change(
+                        proposal_id=proposal_id,
+                        description=refined[:300],
+                        source="autonomous",
+                        files_changed=files_changed,
+                        test_passed=test_results.get("passed", 0) if test_results else 0,
+                        test_failed=test_results.get("failed", 0) if test_results else 0,
+                        status="proposed",
+                        idea_origin=idea[:200],
+                        model_used=model_used,
+                        cost_usd=cost_usd,
+                        verification_result=test_results or {},
+                    )
+                    tracking_code = entry.tracking_code
+
+                code_tag = f" [{tracking_code}]" if tracking_code else ""
                 self._emit_thought(
-                    f"I autonomously proposed a self-improvement (proposal {proposal_id}): "
-                    f"{refined[:100]}",
+                    f"I autonomously proposed a self-improvement{code_tag} "
+                    f"(proposal {proposal_id}): {refined[:300]}",
                     "act",
                 )
                 # Clear the improvement idea after successful proposal

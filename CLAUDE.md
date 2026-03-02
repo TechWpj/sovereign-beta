@@ -48,3 +48,36 @@ pip install llama-cpp-python --force-reinstall --no-cache-dir \
 - **RAM**: 31.2 GB
 - **Displays**: 2 (LG ULTRAGEAR+)
 - **OS**: Windows 11
+
+## Mandatory Architecture Documentation Rule
+
+**EVERY code change MUST update `sovereign_titan/ARCHITECTURE.md`.**
+
+This is not optional. When you add, modify, or remove any module, pipeline, tool, consciousness subsystem, or feature flag:
+
+1. **Read `sovereign_titan/ARCHITECTURE.md` FIRST** — understand the current architecture before changing anything.
+2. **Update the relevant section** after making code changes:
+   - New module → add a subsection with: file path, purpose, public API, how it integrates with other modules, and future integration notes.
+   - Modified module → update its description to reflect the changes.
+   - New settings/feature flags → add to Section 11 (Settings).
+   - New tools → add to the tool table in Section 6.
+   - New wiring → update Section 12 (Wiring).
+3. **Append to the Changelog** at the bottom with date, description, and files changed.
+4. **Module descriptors must include**:
+   - What the module does
+   - What it depends on
+   - What depends on it
+   - How it could be improved or extended in the future
+5. **All pipelines and loops** (consciousness modes, ReAct routing, self-improvement flow, DAG execution) must be documented with their full data flow.
+
+The architecture doc is the single source of truth. If the code and the doc disagree, the doc is wrong and must be fixed.
+
+## Self-Improvement Rules
+
+When the system proposes autonomous self-improvements:
+
+1. **Read local project files** — use `sovereign_titan/ARCHITECTURE.md`, `sovereign_titan/self_improvement/guidelines.py`, and the actual source files. Do NOT web search for project information.
+2. **Check the GitHub repo** (`https://github.com/TechWpj/sovereign`) for recent commits and open issues using `gh` CLI.
+3. **Follow the guidelines** in `sovereign_titan/self_improvement/guidelines.py` — every proposal must have WHAT, WHY, WHERE, HOW, TESTS, and SAFETY sections.
+4. **Update `ARCHITECTURE.md`** as part of every self-improvement proposal.
+5. **Run full test suite** (`pytest tests/ -x -q`) and ensure all 1055+ tests pass.

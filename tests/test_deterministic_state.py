@@ -66,6 +66,7 @@ def monologue():
     m._security_response = None
     m._security_broadcast_callbacks = []
     m._latest_improvement_idea = None
+    m._self_improve_log = None
     return m
 
 

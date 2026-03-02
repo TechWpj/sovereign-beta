@@ -27,13 +27,13 @@ class TestBasicOperations:
         assert result.content == "hello world"
         assert result.source == "test"
 
-    def test_add_truncates_content_to_200_chars(self, monkeypatch):
+    def test_add_truncates_content_to_500_chars(self, monkeypatch):
         monkeypatch.setattr(settings, "TITAN_WORKING_MEMORY_SIZE", 7)
         monkeypatch.setattr(settings, "TITAN_WORKING_MEMORY_STALE_SECONDS", 1800)
         wm = WorkingMemory()
-        long_content = "x" * 500
+        long_content = "x" * 800
         item = wm.add(long_content, source="test")
-        assert len(item.content) == 200
+        assert len(item.content) == 500
 
     def test_get_items_returns_added_items(self, monkeypatch):
         monkeypatch.setattr(settings, "TITAN_WORKING_MEMORY_SIZE", 7)
