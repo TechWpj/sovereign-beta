@@ -933,14 +933,27 @@ class InnerMonologue:
             return False
 
     def _has_pending_tasks(self) -> bool:
-        """Check if the background task manager has pending work."""
+        """Check if the background task manager has pending work or eligible ACT templates."""
         if not self._bg_manager:
             return False
         try:
             pending = getattr(self._bg_manager, 'pending_tasks', [])
-            return len(pending) > 0
+            if len(pending) > 0:
+                return True
         except Exception:
             return False
+        # Also check if any ACT template is eligible right now
+        try:
+            ctx = self._build_act_context()
+            for tmpl in ACT_TEMPLATES:
+                try:
+                    if tmpl["condition"](ctx):
+                        return True
+                except Exception:
+                    continue
+        except Exception:
+            pass
+        return False
 
     def _has_research_queue(self) -> bool:
         """Check if there are items in the research queue."""
@@ -1096,6 +1109,10 @@ class InnerMonologue:
                         )
                     except Exception:
                         pass
+                # Promote high-quality conclusions to goals
+                composite = quality_score.composite if quality_score else 0.0
+                if composite > 0.75:
+                    self._promote_to_goal(updated.conclusion)
             else:
                 # Regular continuation — emit as thought
                 self._emit_thought(text, thread.seed_category)
@@ -1104,6 +1121,35 @@ class InnerMonologue:
         except Exception as exc:
             logger.debug("Thread continuation failed: %s", exc)
             return None
+
+    def _promote_to_goal(self, conclusion: str) -> None:
+        """Promote a high-quality thread conclusion to an actionable goal."""
+        if not self._autonomy:
+            return
+        # Extract a concise actionable phrase (first sentence, capped)
+        insight = conclusion.strip()
+        # Take first sentence if multi-sentence
+        first_sentence_end = None
+        for sep in (". ", "! ", "? "):
+            idx = insight.find(sep)
+            if idx != -1 and (first_sentence_end is None or idx < first_sentence_end):
+                first_sentence_end = idx + 1
+        if first_sentence_end and first_sentence_end < len(insight):
+            insight = insight[:first_sentence_end]
+        insight = insight[:200].strip()
+        if len(insight) < 10:
+            return
+        try:
+            goal_id = self._autonomy.set_goal(insight, priority=0.6)
+            if goal_id:
+                logger.info("Promoted thread conclusion to goal %s: %s", goal_id, insight[:80])
+                self._emit_thought(
+                    f"I created a new goal from a concluded thread: {insight[:100]}",
+                    "plan",
+                    salience=0.7,
+                )
+        except Exception as exc:
+            logger.debug("Goal promotion failed: %s", exc)
 
     # ------------------------------------------------------------------
     # Cross-mode context
@@ -1291,6 +1337,207 @@ class InnerMonologue:
         return dot / (norm_a * norm_b)
 
     # ------------------------------------------------------------------
+    # Security: direct subprocess scan
+    # ------------------------------------------------------------------
+
+    async def _run_security_scan(
+        self,
+        loop: asyncio.AbstractEventLoop,
+        system_prompt: str,
+    ) -> Optional[str]:
+        """Run security scan via subprocess and feed results to model for analysis.
+
+        Returns the emitted thought text, or None if scan failed / was suppressed.
+        """
+        if not self._model:
+            return None
+
+        # Run PowerShell commands directly
+        conn_cmd = (
+            "Get-NetTCPConnection -State Established | ForEach-Object { "
+            "$proc = Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue; "
+            "[PSCustomObject]@{Process=$proc.Name; PID=$_.OwningProcess; "
+            "Remote=\"$($_.RemoteAddress):$($_.RemotePort)\"} "
+            "} | Select -First 20 | Format-Table -AutoSize"
+        )
+        window_cmd = (
+            "Get-Process | Where-Object {$_.MainWindowTitle -ne ''} | "
+            "Select Name, MainWindowTitle | Format-Table -AutoSize"
+        )
+
+        conn_output = ""
+        window_output = ""
+
+        for cmd, label in [(conn_cmd, "connections"), (window_cmd, "windows")]:
+            try:
+                proc = await loop.run_in_executor(
+                    None,
+                    lambda c=cmd: subprocess.run(
+                        ["powershell", "-NoProfile", "-Command", c],
+                        capture_output=True,
+                        text=True,
+                        timeout=15,
+                    ),
+                )
+                output = (proc.stdout or "").strip()
+                if label == "connections":
+                    conn_output = output
+                else:
+                    window_output = output
+            except Exception as exc:
+                logger.debug("Security scan '%s' subprocess failed: %s", label, exc)
+
+        if not conn_output and not window_output:
+            return None  # Both failed — fall back to tool-augmented path
+
+        # Retrieve last baseline from security sub-ledger
+        last_baseline = ""
+        try:
+            if self._consciousness_security:
+                content = self._consciousness_security.get_all_content()
+                if content:
+                    entries = content.split("Network Scan —")
+                    if len(entries) > 1:
+                        last_baseline = entries[-1].strip()[:1500]
+        except Exception:
+            pass
+
+        baseline_section = ""
+        if last_baseline:
+            baseline_section = (
+                f"\nSECURITY NOTES (previous baseline):\n{last_baseline}\n"
+                "Compare current connections against this baseline. "
+                "Report NEW connections not in the baseline.\n"
+            )
+
+        # Feed raw scan data to model for analysis only (no tool calls)
+        analysis_prompt = (
+            f"{system_prompt}\n\n"
+            "SCAN RESULTS:\n"
+            f"=== ACTIVE CONNECTIONS ===\n{conn_output or '(no data)'}\n\n"
+            f"=== VISIBLE WINDOWS ===\n{window_output or '(no data)'}\n\n"
+            f"{baseline_section}"
+            "Analyze the scan results above:\n"
+            "- Network: Flag unknown processes with external connections, unusual ports "
+            "(not 80/443/8000/3000), or unexpected outbound traffic.\n"
+            "- User activity: What applications have visible windows? What is the user doing?\n"
+            "- Anomalies: Flag anything unusual compared to the baseline.\n"
+            "Write a brief security assessment (2-4 sentences). No tool calls needed."
+        )
+
+        # --- System C: Structured NDR integration ---
+        connections = []
+        anomalies = []
+        if self._ndr_baseline and settings.TITAN_NDR_STRUCTURED_ENABLED:
+            connections = self._ndr_baseline.parse_powershell_output(conn_output)
+            anomalies = self._ndr_baseline.update_baseline(connections)
+
+            if connections:
+                structured_analysis = self._ndr_baseline.build_security_prompt(
+                    anomalies, connections,
+                )
+                analysis_prompt = (
+                    f"{system_prompt}\n\n{structured_analysis}\n\n"
+                    "Based on this structured analysis, write a brief security "
+                    "assessment (2-4 sentences). Focus on anomalies if any, "
+                    "otherwise note the baseline is stable."
+                )
+
+        # Salience from anomaly level
+        salience = 0.5
+        if anomalies:
+            max_score = max(a.score for a in anomalies)
+            if max_score >= 0.8:
+                salience = 0.95
+                logger.warning("NDR critical anomaly — salience %.2f", salience)
+            elif max_score >= 0.6:
+                salience = 0.8
+            elif max_score >= 0.3:
+                salience = 0.65
+
+        async with gpu_scheduler.acquire(P2_LOW):
+            answer: str = await loop.run_in_executor(
+                None,
+                lambda: self._model.generate(
+                    prompt=analysis_prompt,
+                    temperature=0.3,
+                    max_tokens=self.max_tokens,
+                ),
+            )
+
+        answer = self._clean_thought(answer)
+        if not answer or len(answer.strip()) < 10:
+            return None
+
+        # Quality gate
+        quality_score = None
+        if self._thought_quality and settings.TITAN_THOUGHT_QUALITY_ENABLED:
+            recent_texts = [t["text"] for t in self.get_recent_thoughts(5)]
+            quality_score = await self._thought_quality.score_thought(
+                answer, "security", recent_texts, self._model, loop,
+            )
+            if self._thought_quality.should_suppress(quality_score):
+                return None
+
+        # Anomaly keyword escalation (fallback if NDR not enabled)
+        if salience == 0.5:
+            answer_lower = answer.lower()
+            if any(kw in answer_lower for kw in self._ANOMALY_KEYWORDS):
+                salience = 0.95
+                logger.warning("NDR anomaly detected — escalating salience to %.2f", salience)
+
+        emitted = self._emit_thought(answer, "security", salience=salience)
+
+        # Security sub-ledger write
+        try:
+            if self._consciousness_security:
+                ts = datetime.now().strftime("%Y-%m-%d %H:%M")
+                self._consciousness_security.append_filtered_data(
+                    f"Network Scan — {ts}", answer[:2000]
+                )
+        except Exception:
+            pass
+
+        # Critical anomalies: create thread
+        if anomalies and max(a.score for a in anomalies) >= 0.8:
+            if self._thread_manager and settings.TITAN_COGNITIVE_THREADING_ENABLED:
+                self._thread_manager.create_thread(
+                    f"Security alert: {anomalies[0].reason} ({anomalies[0].process})",
+                    "security",
+                )
+
+        # Thread creation for high-quality security thoughts
+        if emitted and self._thread_manager and settings.TITAN_COGNITIVE_THREADING_ENABLED:
+            composite = quality_score.composite if quality_score else 0.0
+            goals = []
+            if self._autonomy:
+                try:
+                    g = self._autonomy.get_current_goal()
+                    if g:
+                        goals = [g]
+                except Exception:
+                    pass
+            if self._thread_manager.should_create_thread(answer, "security", composite, goals):
+                self._thread_manager.create_thread(answer, "security")
+
+        # Goal relevance tracking
+        if emitted and settings.TITAN_GOAL_ALIGNMENT_ENABLED:
+            self._total_scored_thoughts += 1
+            goal_id = self._check_goal_relevance(answer)
+            if goal_id:
+                self._goal_related_thoughts += 1
+                try:
+                    if self._autonomy:
+                        self._autonomy.record_progress(
+                            goal_id,
+                            f"Thought related: {answer[:80]}",
+                        )
+                except Exception:
+                    pass
+
+        return answer if emitted else None
+
+    # ------------------------------------------------------------------
     # Mode: THINK (original behaviour, optionally tool-augmented)
     # ------------------------------------------------------------------
 
@@ -1306,141 +1553,29 @@ class InnerMonologue:
         system = self._build_thought_prompt(category)
         user_prompt = self._USER_PROMPTS.get(category, "What's on your mind right now?")
 
+        # --- Security: direct subprocess scan (bypasses broken model tool-calls) ---
+        if category == "security":
+            self._security_scan_count += 1
+            try:
+                result = await self._run_security_scan(loop, system)
+                if result is not None:
+                    return result
+            except Exception as exc:
+                logger.debug("Direct security scan failed, falling through: %s", exc)
+            # Fall through to tool-augmented path if direct scan fails
+
         # --- Unified tool-augmented generation for all categories ---
         tool_config = self._THINK_TOOL_MAP.get(category)
         if tool_config and self._tool_registry:
             allowed_tools, max_steps = tool_config
 
-            # Security: deep scan every 3rd rotation
-            if category == "security":
-                self._security_scan_count += 1
-                if self._security_scan_count % 3 == 0:
-                    max_steps = 3
-                    if "system_map" not in allowed_tools:
-                        allowed_tools = allowed_tools + ["system_map"]
-
-            # Build prompt: security gets special NDR prompt, others use standard
-            if category == "security":
-                # Retrieve last baseline from security sub-ledger
-                last_baseline = ""
-                try:
-                    if self._consciousness_security:
-                        content = self._consciousness_security.get_all_content()
-                        if content:
-                            # Extract last entry (after last "Network Scan —" header)
-                            entries = content.split("Network Scan —")
-                            if len(entries) > 1:
-                                last_baseline = entries[-1].strip()[:1500]
-                except Exception:
-                    pass
-
-                baseline_section = ""
-                if last_baseline:
-                    baseline_section = (
-                        f"\n\nSECURITY NOTES (previous baseline):\n{last_baseline}\n"
-                        "Compare current connections against this baseline. "
-                        "Report NEW connections not in the baseline.\n"
-                    )
-
-                prompt = (
-                    f"{system}\n\n"
-                    "Perform a security and activity scan. Run these PowerShell commands:\n"
-                    "1. Correlated connection scan:\n"
-                    "Get-NetTCPConnection -State Established | ForEach-Object { "
-                    "$proc = Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue; "
-                    "[PSCustomObject]@{Process=$proc.Name; PID=$_.OwningProcess; "
-                    "Remote=\"$($_.RemoteAddress):$($_.RemotePort)\"} "
-                    "} | Select -First 20 | Format-Table -AutoSize\n"
-                    "2. User activity scan:\n"
-                    "Get-Process | Where-Object {$_.MainWindowTitle -ne ''} | "
-                    "Select Name, MainWindowTitle | Format-Table -AutoSize\n\n"
-                    f"{baseline_section}"
-                    "Analyze BOTH network connections AND user activity patterns:\n"
-                    "- Network: Flag unknown processes with external connections, unusual ports "
-                    "(not 80/443/8000/3000), or unexpected outbound traffic. "
-                    "Each connection now shows the PROCESS NAME — flag unfamiliar ones.\n"
-                    "- User activity: What applications have visible windows? What does this tell you "
-                    "about what the user is currently doing (coding, gaming, browsing, idle)?\n"
-                    "- Anomaly detection: If any process or connection seems unusual compared "
-                    "to the baseline or typical activity, flag it prominently.\n"
-                    "If everything looks normal, record the baseline pattern for comparison."
-                )
-            else:
-                prompt = f"{system}\n\n{user_prompt}"
+            prompt = f"{system}\n\n{user_prompt}"
 
             try:
-                # --- System C: Structured NDR integration ---
-                if category == "security" and self._ndr_baseline and settings.TITAN_NDR_STRUCTURED_ENABLED:
-                    answer, steps = await self._tool_augmented_generate(
-                        loop, prompt=prompt, max_steps=max_steps,
-                        allowed_tools=allowed_tools,
-                    )
-                    if answer and len(answer.strip()) > 10:
-                        # Parse raw output and update baseline
-                        connections = self._ndr_baseline.parse_powershell_output(answer)
-                        anomalies = self._ndr_baseline.update_baseline(connections)
-
-                        # Build structured security prompt
-                        structured_analysis = self._ndr_baseline.build_security_prompt(
-                            anomalies, connections,
-                        )
-
-                        # Salience from max anomaly level
-                        salience = 0.5
-                        if anomalies:
-                            max_score = max(a.score for a in anomalies)
-                            if max_score >= 0.8:
-                                salience = 0.95
-                                logger.warning("NDR critical anomaly — salience %.2f", salience)
-                            elif max_score >= 0.6:
-                                salience = 0.8
-                            elif max_score >= 0.3:
-                                salience = 0.65
-
-                        # Generate thought from structured data
-                        if connections:
-                            struct_prompt = (
-                                f"{system}\n\n{structured_analysis}\n\n"
-                                "Based on this structured analysis, write a brief security "
-                                "assessment (2-4 sentences). Focus on anomalies if any, "
-                                "otherwise note the baseline is stable."
-                            )
-                            async with gpu_scheduler.acquire(P2_LOW):
-                                answer = await loop.run_in_executor(
-                                    None,
-                                    lambda: self._model.generate(
-                                        prompt=struct_prompt,
-                                        temperature=0.3,
-                                        max_tokens=self.max_tokens,
-                                    ),
-                                )
-
-                        emitted = self._emit_thought(answer, category, salience=salience)
-
-                        # Security sub-ledger write
-                        try:
-                            if self._consciousness_security:
-                                ts = datetime.now().strftime("%Y-%m-%d %H:%M")
-                                self._consciousness_security.append_filtered_data(
-                                    f"Network Scan — {ts}", answer[:2000]
-                                )
-                        except Exception:
-                            pass
-
-                        # Critical anomalies: create thread + possibly set goal
-                        if anomalies and max(a.score for a in anomalies) >= 0.8:
-                            if self._thread_manager and settings.TITAN_COGNITIVE_THREADING_ENABLED:
-                                self._thread_manager.create_thread(
-                                    f"Security alert: {anomalies[0].reason} ({anomalies[0].process})",
-                                    "security",
-                                )
-
-                        return answer if emitted else None
-                else:
-                    answer, steps = await self._tool_augmented_generate(
-                        loop, prompt=prompt, max_steps=max_steps,
-                        allowed_tools=allowed_tools,
-                    )
+                answer, steps = await self._tool_augmented_generate(
+                    loop, prompt=prompt, max_steps=max_steps,
+                    allowed_tools=allowed_tools,
+                )
 
                 if answer and len(answer.strip()) > 10:
                     # --- System B: Quality scoring ---
@@ -2157,17 +2292,11 @@ class InnerMonologue:
                 return True
         return False
 
-    async def _do_act_cycle(self, loop: asyncio.AbstractEventLoop) -> bool:
-        """Pick from eligible ACT templates, confirm with LLM, submit if yes."""
-        self._last_act_cycle = time.time()
-
-        if not self._bg_manager or not self._model:
-            return False
-
+    def _build_act_context(self) -> Dict[str, Any]:
+        """Build context dict for evaluating ACT template conditions."""
         tc = self.get_time_context()
-
-        # Build context for template condition evaluation
         idle_secs = time.time() - self._last_user_interaction
+
         kg_entity_count = 0
         if self._knowledge_graph:
             try:
@@ -2184,11 +2313,10 @@ class InnerMonologue:
             except Exception:
                 pass
 
-        # Check if there's an active goal for the advance_goal template
         current_goal = self._autonomy.get_current_goal() if self._autonomy else None
         has_active_goal = current_goal is not None
 
-        ctx = {
+        return {
             "time_of_day": tc["time_of_day"],
             "conversation_count": conv_count,
             "kg_entity_count": kg_entity_count,
@@ -2196,6 +2324,17 @@ class InnerMonologue:
             "idle_minutes": idle_secs / 60.0,
             "has_active_goal": has_active_goal,
         }
+
+    async def _do_act_cycle(self, loop: asyncio.AbstractEventLoop) -> bool:
+        """Pick from eligible ACT templates, confirm with LLM, submit if yes."""
+        self._last_act_cycle = time.time()
+
+        if not self._bg_manager or not self._model:
+            return False
+
+        tc = self.get_time_context()
+        ctx = self._build_act_context()
+        current_goal = self._autonomy.get_current_goal() if self._autonomy else None
 
         # Filter eligible templates
         eligible = []
@@ -2355,9 +2494,48 @@ class InnerMonologue:
 
         cross_ctx = self._build_cross_mode_context()
 
+        # When 0 goals, provide recent thoughts as material for goal creation
+        recent_thoughts_section = ""
+        if not all_goals:
+            recent = self.get_recent_thoughts(10)
+            # Pick the highest-quality recent thoughts
+            high_quality = [
+                t for t in recent
+                if t.get("category") not in ("boot",)
+            ][-5:]
+            if high_quality:
+                thought_lines = []
+                for t in high_quality:
+                    cat = t.get("category", "?")
+                    text = t["text"][:120]
+                    thought_lines.append(f"  - [{cat}] {text}")
+                recent_thoughts_section = (
+                    "\nYou have NO active goals. Based on your recent thoughts and observations below, "
+                    "create a specific, actionable goal. Do NOT use keep_current when you have 0 goals.\n\n"
+                    "RECENT THOUGHTS:\n" + "\n".join(thought_lines) + "\n"
+                )
+
+            # Also include thread conclusions if available
+            if self._thread_manager:
+                try:
+                    concluded = self._thread_manager.get_concluded_threads(3)
+                    if concluded:
+                        conclusion_lines = []
+                        for t in concluded:
+                            conclusion = t.get("conclusion", "")[:120]
+                            if conclusion:
+                                conclusion_lines.append(f"  - {conclusion}")
+                        if conclusion_lines:
+                            recent_thoughts_section += (
+                                "\nTHREAD CONCLUSIONS:\n" + "\n".join(conclusion_lines) + "\n"
+                            )
+                except Exception:
+                    pass
+
         prompt = (
             "You are an autonomous AI reviewing your goals.\n\n"
             f"ACTIVE GOALS ({len(all_goals)}/{max_goals} max):\n{goals_section}\n\n"
+            f"{recent_thoughts_section}"
             f"AUTONOMY STATS: {json.dumps(autonomy_stats)}\n"
             f"{kg_stats}\n"
             f"{cross_ctx}\n\n"
