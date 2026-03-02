@@ -1770,6 +1770,46 @@ class TitanAPIServer:
             events = self._security_event_log.get_events(level=level, limit=limit)
             return {"events": [e.to_frontend_format() for e in events]}
 
+        @app.post("/v1/security/scan")
+        async def trigger_security_scan():
+            """Manually trigger a security scan and return a structured report."""
+            if not self.inner_monologue:
+                raise HTTPException(status_code=503, detail="Consciousness not available")
+            report = await self.inner_monologue.run_manual_scan()
+            return report
+
+        @app.get("/v1/security/report")
+        async def security_report():
+            """Get a comprehensive security report with event history and baseline stats."""
+            events = []
+            if self._security_event_log:
+                events = self._security_event_log.get_events(limit=50)
+
+            baseline_stats = {}
+            if self.inner_monologue and self.inner_monologue._ndr_baseline:
+                ndr = self.inner_monologue._ndr_baseline
+                baseline_stats = {
+                    "baseline_size": len(ndr._reputations),
+                    "scan_count": ndr._scan_count,
+                    "last_scan": ndr._last_scan,
+                }
+
+            critical_count = sum(1 for e in events if e.level == "critical")
+            concerning_count = sum(1 for e in events if e.level == "concerning")
+
+            return {
+                "generated_at": time.time(),
+                "threat_level": "critical" if critical_count > 0 else ("elevated" if concerning_count > 0 else "normal"),
+                "events": [e.to_frontend_format() for e in events],
+                "event_summary": {
+                    "total": len(events),
+                    "critical": critical_count,
+                    "concerning": concerning_count,
+                    "notable": sum(1 for e in events if e.level == "notable"),
+                },
+                "baseline": baseline_stats,
+            }
+
         @app.get("/v1/consciousness/health")
         async def consciousness_health():
             """Get metacognitive health metrics, Thompson stats, temporal patterns."""

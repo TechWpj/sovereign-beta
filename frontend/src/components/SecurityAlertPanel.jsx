@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
-import { Shield, AlertTriangle, XCircle, Info, RefreshCw } from 'lucide-react';
-import { getSecurityEvents } from '../api/client';
+import { Shield, AlertTriangle, XCircle, Info, RefreshCw, Scan, ChevronDown, ChevronUp } from 'lucide-react';
+import { getSecurityEvents, triggerSecurityScan } from '../api/client';
 
 const SEVERITY_CONFIG = {
   notable: {
@@ -26,6 +26,12 @@ const SEVERITY_CONFIG = {
   },
 };
 
+const THREAT_COLORS = {
+  normal: 'text-green-400',
+  elevated: 'text-orange-400',
+  critical: 'text-red-400',
+};
+
 function formatTimestamp(ts) {
   if (!ts) return '';
   const d = typeof ts === 'number' ? new Date(ts * 1000) : new Date(ts);
@@ -48,6 +54,9 @@ export default function SecurityAlertPanel({ liveAlerts = [] }) {
   const [persistedEvents, setPersistedEvents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [filterLevel, setFilterLevel] = useState('all');
+  const [scanning, setScanning] = useState(false);
+  const [scanReport, setScanReport] = useState(null);
+  const [reportExpanded, setReportExpanded] = useState(true);
 
   async function fetchEvents() {
     setLoading(true);
@@ -58,6 +67,22 @@ export default function SecurityAlertPanel({ liveAlerts = [] }) {
       // Silently handle fetch errors; persisted list remains as-is
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function handleScanNow() {
+    setScanning(true);
+    setScanReport(null);
+    try {
+      const report = await triggerSecurityScan();
+      setScanReport(report);
+      setReportExpanded(true);
+      // Refresh events after scan completes
+      await fetchEvents();
+    } catch {
+      setScanReport({ error: 'Scan failed. Is consciousness running?' });
+    } finally {
+      setScanning(false);
     }
   }
 
@@ -114,15 +139,87 @@ export default function SecurityAlertPanel({ liveAlerts = [] }) {
             {criticalRecentCount} critical
           </span>
         )}
-        <button
-          onClick={fetchEvents}
-          disabled={loading}
-          className="ml-auto rounded-md p-1.5 text-titan-text-muted hover:text-titan-text hover:bg-titan-surface/80 transition-colors disabled:opacity-40"
-          title="Refresh events"
-        >
-          <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
-        </button>
+        <div className="ml-auto flex items-center gap-1">
+          <button
+            onClick={handleScanNow}
+            disabled={scanning}
+            className="rounded-md px-2 py-1 text-[11px] font-medium bg-titan-accent/15 text-titan-accent hover:bg-titan-accent/25 transition-colors disabled:opacity-40 flex items-center gap-1"
+            title="Run manual security scan"
+          >
+            <Scan size={12} className={scanning ? 'animate-spin' : ''} />
+            {scanning ? 'Scanning...' : 'Scan Now'}
+          </button>
+          <button
+            onClick={fetchEvents}
+            disabled={loading}
+            className="rounded-md p-1.5 text-titan-text-muted hover:text-titan-text hover:bg-titan-surface/80 transition-colors disabled:opacity-40"
+            title="Refresh events"
+          >
+            <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
+          </button>
+        </div>
       </div>
+
+      {/* Scan Report (collapsible) */}
+      {scanReport && (
+        <div className="border-b border-titan-border">
+          <button
+            onClick={() => setReportExpanded(!reportExpanded)}
+            className="flex items-center gap-2 w-full px-4 py-2 text-left hover:bg-titan-surface/80 transition-colors"
+          >
+            <Shield size={14} className="text-titan-accent" />
+            <span className="text-[11px] font-semibold text-titan-accent">Scan Report</span>
+            {scanReport.anomalies && (
+              <span className={`text-[10px] font-mono ${scanReport.anomalies.length > 0 ? 'text-orange-400' : 'text-green-400'}`}>
+                {scanReport.anomalies.length} anomalies
+              </span>
+            )}
+            <span className="ml-auto">
+              {reportExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+            </span>
+          </button>
+          {reportExpanded && (
+            <div className="px-4 pb-3 space-y-2">
+              {scanReport.error ? (
+                <p className="text-[11px] text-red-400">{scanReport.error}</p>
+              ) : (
+                <>
+                  <div className="flex items-center gap-3 text-[11px]">
+                    <span className="text-titan-text-muted">
+                      Connections: <span className="font-mono text-titan-text">{scanReport.connections ?? 0}</span>
+                    </span>
+                    <span className="text-titan-text-muted">
+                      Baseline: <span className="font-mono text-titan-text">{scanReport.baseline_size ?? 0}</span> processes
+                    </span>
+                    <span className="text-titan-text-muted">
+                      Scanned: <span className="font-mono text-titan-text">{formatTimestamp(scanReport.timestamp)}</span>
+                    </span>
+                  </div>
+
+                  {scanReport.anomalies && scanReport.anomalies.length > 0 && (
+                    <div className="space-y-1">
+                      {scanReport.anomalies.map((a, i) => (
+                        <div key={i} className="rounded-md bg-orange-500/5 border-l-2 border-orange-500 px-2 py-1 text-[11px]">
+                          <span className="font-mono text-orange-400">{a.process}</span>
+                          <span className="text-titan-text-muted mx-1">{a.remote}:{a.port}</span>
+                          <span className="text-titan-text-muted/70">score: {a.score}</span>
+                          {a.reason && <span className="text-titan-text-muted/60 ml-1">({a.reason})</span>}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {scanReport.summary && (
+                    <p className="text-[11px] leading-relaxed text-titan-text-muted/80 italic">
+                      {scanReport.summary}
+                    </p>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Filter buttons */}
       <div className="flex gap-1 px-4 py-2 border-b border-titan-border">

@@ -7,8 +7,8 @@
       "properties": {
         "created_at": 1772396259.843298
       },
-      "created_at": 1772448762.400919,
-      "updated_at": 1772448762.400919
+      "created_at": 1772450928.5675795,
+      "updated_at": 1772450928.5675795
     },
     "ent_14e2602b87d8": {
       "id": "ent_14e2602b87d8",
@@ -18,8 +18,8 @@
         "last_referenced": 1772396259.845807,
         "created_at": 1772396259.845807
       },
-      "created_at": 1772448762.400919,
-      "updated_at": 1772448762.400919
+      "created_at": 1772450928.5675795,
+      "updated_at": 1772450928.5675795
     },
     "ent_b4c54517047a": {
       "id": "ent_b4c54517047a",
@@ -29,8 +29,8 @@
         "last_referenced": 1772396259.848348,
         "created_at": 1772396259.848348
       },
-      "created_at": 1772448762.400919,
-      "updated_at": 1772448762.400919
+      "created_at": 1772450928.5675795,
+      "updated_at": 1772450928.5675795
     },
     "ent_11c976c9e36e": {
       "id": "ent_11c976c9e36e",
@@ -40,19 +40,19 @@
         "last_referenced": 1772396259.8494842,
         "created_at": 1772396259.8494842
       },
-      "created_at": 1772448762.400919,
-      "updated_at": 1772448762.400919
+      "created_at": 1772450928.5675795,
+      "updated_at": 1772450928.5675795
     },
     "ent_eacbe7cf883d": {
       "id": "ent_eacbe7cf883d",
-      "name": "Qwen2.5-14B-Instruct via HIP/ROCm",
+      "name": "3 specialist GGUF models via HIP/ROCm",
       "type": "concept",
       "properties": {
-        "last_referenced": 1772450562.5427117,
-        "created_at": 1772396259.8525708
+        "last_referenced": 1772450942.679441,
+        "created_at": 1772450942.679441
       },
-      "created_at": 1772448762.400919,
-      "updated_at": 1772448762.400919
+      "created_at": 1772450942.679441,
+      "updated_at": 1772450942.679441
     },
     "ent_4f44eefbbb79": {
       "id": "ent_4f44eefbbb79",
@@ -61,8 +61,8 @@
       "properties": {
         "created_at": 1772397075.4452212
       },
-      "created_at": 1772448762.400919,
-      "updated_at": 1772448762.400919
+      "created_at": 1772450928.5675795,
+      "updated_at": 1772450928.5675795
     },
     "ent_1db625b026bd": {
       "id": "ent_1db625b026bd",
@@ -71,8 +71,8 @@
       "properties": {
         "created_at": 1772397075.4545002
       },
-      "created_at": 1772448762.400919,
-      "updated_at": 1772448762.400919
+      "created_at": 1772450928.5675795,
+      "updated_at": 1772450928.5675795
     },
     "ent_38c66b824d57": {
       "id": "ent_38c66b824d57",
@@ -81,8 +81,8 @@
       "properties": {
         "created_at": 1772433452.3141344
       },
-      "created_at": 1772448762.400919,
-      "updated_at": 1772448762.400919
+      "created_at": 1772450928.5675795,
+      "updated_at": 1772450928.5675795
     },
     "ent_425e660c9e5e": {
       "id": "ent_425e660c9e5e",
@@ -91,8 +91,8 @@
       "properties": {
         "created_at": 1772433452.3167408
       },
-      "created_at": 1772448762.400919,
-      "updated_at": 1772448762.400919
+      "created_at": 1772450928.5675795,
+      "updated_at": 1772450928.5675795
     },
     "ent_de2539074471": {
       "id": "ent_de2539074471",
@@ -101,19 +101,19 @@
       "properties": {
         "created_at": 1772433452.3177764
       },
-      "created_at": 1772448762.400919,
-      "updated_at": 1772448762.400919
+      "created_at": 1772450928.5675795,
+      "updated_at": 1772450928.5675795
     },
     "ent_54a5d4cb4416": {
       "id": "ent_54a5d4cb4416",
-      "name": "30 registered tools in ToolRegistry",
+      "name": "30 registered tools",
       "type": "concept",
       "properties": {
-        "last_referenced": 1772450562.5427117,
-        "created_at": 1772448778.1093707
+        "last_referenced": 1772450942.682489,
+        "created_at": 1772450942.682489
       },
-      "created_at": 1772448778.1093707,
-      "updated_at": 1772448778.1093707
+      "created_at": 1772450942.682489,
+      "updated_at": 1772450942.682489
     },
     "ent_api_endpoint": {
       "id": "ent_api_endpoint",
@@ -123,8 +123,8 @@
         "created_at": 1772450562.5427117,
         "last_referenced": 1772450562.5427117
       },
-      "created_at": 1772450562.5427117,
-      "updated_at": 1772450562.5427117
+      "created_at": 1772450928.5675795,
+      "updated_at": 1772450928.5675795
     },
     "ent_api_completions": {
       "id": "ent_api_completions",
@@ -134,8 +134,8 @@
         "created_at": 1772450562.5427117,
         "last_referenced": 1772450562.5427117
       },
-      "created_at": 1772450562.5427117,
-      "updated_at": 1772450562.5427117
+      "created_at": 1772450928.5675795,
+      "updated_at": 1772450928.5675795
     },
     "ent_api_events": {
       "id": "ent_api_events",
@@ -145,8 +145,8 @@
         "created_at": 1772450562.5427117,
         "last_referenced": 1772450562.5427117
       },
-      "created_at": 1772450562.5427117,
-      "updated_at": 1772450562.5427117
+      "created_at": 1772450928.5675795,
+      "updated_at": 1772450928.5675795
     },
     "ent_api_security": {
       "id": "ent_api_security",
@@ -156,8 +156,8 @@
         "created_at": 1772450562.5427117,
         "last_referenced": 1772450562.5427117
       },
-      "created_at": 1772450562.5427117,
-      "updated_at": 1772450562.5427117
+      "created_at": 1772450928.5675795,
+      "updated_at": 1772450928.5675795
     },
     "ent_api_health": {
       "id": "ent_api_health",
@@ -167,8 +167,8 @@
         "created_at": 1772450562.5427117,
         "last_referenced": 1772450562.5427117
       },
-      "created_at": 1772450562.5427117,
-      "updated_at": 1772450562.5427117
+      "created_at": 1772450928.5675795,
+      "updated_at": 1772450928.5675795
     },
     "ent_os_win11": {
       "id": "ent_os_win11",
@@ -178,8 +178,8 @@
         "created_at": 1772450562.5427117,
         "last_referenced": 1772450562.5427117
       },
-      "created_at": 1772450562.5427117,
-      "updated_at": 1772450562.5427117
+      "created_at": 1772450928.5675795,
+      "updated_at": 1772450928.5675795
     },
     "ent_repo_github": {
       "id": "ent_repo_github",
@@ -189,8 +189,8 @@
         "created_at": 1772450562.5427117,
         "last_referenced": 1772450562.5427117
       },
-      "created_at": 1772450562.5427117,
-      "updated_at": 1772450562.5427117
+      "created_at": 1772450928.5675795,
+      "updated_at": 1772450928.5675795
     },
     "ent_project_root": {
       "id": "ent_project_root",
@@ -200,8 +200,8 @@
         "created_at": 1772450562.5427117,
         "last_referenced": 1772450562.5427117
       },
-      "created_at": 1772450562.5427117,
-      "updated_at": 1772450562.5427117
+      "created_at": 1772450928.5675795,
+      "updated_at": 1772450928.5675795
     },
     "ent_package_path": {
       "id": "ent_package_path",
@@ -211,8 +211,8 @@
         "created_at": 1772450562.5427117,
         "last_referenced": 1772450562.5427117
       },
-      "created_at": 1772450562.5427117,
-      "updated_at": 1772450562.5427117
+      "created_at": 1772450928.5675795,
+      "updated_at": 1772450928.5675795
     },
     "ent_test_count": {
       "id": "ent_test_count",
@@ -222,8 +222,8 @@
         "created_at": 1772450562.5427117,
         "last_referenced": 1772450562.5427117
       },
-      "created_at": 1772450562.5427117,
-      "updated_at": 1772450562.5427117
+      "created_at": 1772450928.5675795,
+      "updated_at": 1772450928.5675795
     },
     "ent_inference_backend": {
       "id": "ent_inference_backend",
@@ -233,8 +233,8 @@
         "created_at": 1772450562.5427117,
         "last_referenced": 1772450562.5427117
       },
-      "created_at": 1772450562.5427117,
-      "updated_at": 1772450562.5427117
+      "created_at": 1772450928.5675795,
+      "updated_at": 1772450928.5675795
     },
     "ent_7_consciousness_modes": {
       "id": "ent_7_consciousness_modes",
@@ -244,8 +244,8 @@
         "created_at": 1772450562.5427117,
         "last_referenced": 1772450562.5427117
       },
-      "created_at": 1772450562.5427117,
-      "updated_at": 1772450562.5427117
+      "created_at": 1772450928.5675795,
+      "updated_at": 1772450928.5675795
     }
   },
   "relations": {
@@ -314,7 +314,7 @@
       "weight": 1.0
     },
     "rel_sovereign_has_endpoint_api": {
-      "id": "rel_sovereign_has_endpoint_api",
+      "id": "rel_ent_self_sovereign_has_endpoint_ent_api_endpoint",
       "source": "ent_self_sovereign",
       "relation": "has_endpoint",
       "target": "ent_api_endpoint",
@@ -322,7 +322,7 @@
       "weight": 1.0
     },
     "rel_sovereign_has_endpoint_completions": {
-      "id": "rel_sovereign_has_endpoint_completions",
+      "id": "rel_ent_self_sovereign_has_endpoint_ent_api_completions",
       "source": "ent_self_sovereign",
       "relation": "has_endpoint",
       "target": "ent_api_completions",
@@ -330,7 +330,7 @@
       "weight": 1.0
     },
     "rel_sovereign_has_endpoint_events": {
-      "id": "rel_sovereign_has_endpoint_events",
+      "id": "rel_ent_self_sovereign_has_endpoint_ent_api_events",
       "source": "ent_self_sovereign",
       "relation": "has_endpoint",
       "target": "ent_api_events",
@@ -338,7 +338,7 @@
       "weight": 1.0
     },
     "rel_sovereign_has_endpoint_security": {
-      "id": "rel_sovereign_has_endpoint_security",
+      "id": "rel_ent_self_sovereign_has_endpoint_ent_api_security",
       "source": "ent_self_sovereign",
       "relation": "has_endpoint",
       "target": "ent_api_security",
@@ -346,7 +346,7 @@
       "weight": 1.0
     },
     "rel_sovereign_has_endpoint_health": {
-      "id": "rel_sovereign_has_endpoint_health",
+      "id": "rel_ent_self_sovereign_has_endpoint_ent_api_health",
       "source": "ent_self_sovereign",
       "relation": "has_endpoint",
       "target": "ent_api_health",
@@ -354,7 +354,7 @@
       "weight": 1.0
     },
     "rel_sovereign_runs_on_os": {
-      "id": "rel_sovereign_runs_on_os",
+      "id": "rel_ent_self_sovereign_runs_on_ent_os_win11",
       "source": "ent_self_sovereign",
       "relation": "runs_on",
       "target": "ent_os_win11",
@@ -362,7 +362,7 @@
       "weight": 1.0
     },
     "rel_sovereign_hosted_at_github": {
-      "id": "rel_sovereign_hosted_at_github",
+      "id": "rel_ent_self_sovereign_hosted_at_ent_repo_github",
       "source": "ent_self_sovereign",
       "relation": "hosted_at",
       "target": "ent_repo_github",
@@ -370,7 +370,7 @@
       "weight": 1.0
     },
     "rel_sovereign_located_at_path": {
-      "id": "rel_sovereign_located_at_path",
+      "id": "rel_ent_self_sovereign_located_at_ent_project_root",
       "source": "ent_self_sovereign",
       "relation": "located_at",
       "target": "ent_project_root",
@@ -378,7 +378,7 @@
       "weight": 1.0
     },
     "rel_sovereign_has_package": {
-      "id": "rel_sovereign_has_package",
+      "id": "rel_ent_self_sovereign_has_structure_ent_package_path",
       "source": "ent_self_sovereign",
       "relation": "has_structure",
       "target": "ent_package_path",
@@ -386,7 +386,7 @@
       "weight": 1.0
     },
     "rel_sovereign_has_tests": {
-      "id": "rel_sovereign_has_tests",
+      "id": "rel_ent_self_sovereign_has_capability_ent_test_count",
       "source": "ent_self_sovereign",
       "relation": "has_capability",
       "target": "ent_test_count",
@@ -394,7 +394,7 @@
       "weight": 1.0
     },
     "rel_sovereign_uses_backend": {
-      "id": "rel_sovereign_uses_backend",
+      "id": "rel_ent_self_sovereign_uses_ent_inference_backend",
       "source": "ent_self_sovereign",
       "relation": "uses",
       "target": "ent_inference_backend",
@@ -402,7 +402,7 @@
       "weight": 1.0
     },
     "rel_sovereign_has_consciousness": {
-      "id": "rel_sovereign_has_consciousness",
+      "id": "rel_ent_self_sovereign_has_capability_ent_7_consciousness_modes",
       "source": "ent_self_sovereign",
       "relation": "has_capability",
       "target": "ent_7_consciousness_modes",

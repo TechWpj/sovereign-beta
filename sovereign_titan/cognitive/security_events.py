@@ -57,18 +57,17 @@ class SecurityEvent:
         }
 
     def to_frontend_format(self) -> Dict[str, Any]:
-        """Return a UI-friendly dict with a human-readable timestamp."""
-        dt = datetime.fromtimestamp(self.timestamp)
+        """Return a UI-friendly dict matching frontend field expectations."""
         return {
             "id": self.id,
-            "time": dt.strftime("%Y-%m-%d %H:%M:%S"),
+            "timestamp": self.timestamp,
             "level": self.level,
             "event_type": self.event_type,
-            "process": self.process,
-            "remote": self.remote,
-            "port": self.port,
+            "process_name": self.process,
+            "remote_ip": self.remote,
+            "remote_port": self.port,
             "anomaly_score": round(self.anomaly_score, 4),
-            "action_taken": self.action_taken,
+            "action": self.action_taken,
             "details": self.details,
         }
 

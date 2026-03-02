@@ -1548,22 +1548,16 @@ class InnerMonologue:
         return dot / (norm_a * norm_b)
 
     # ------------------------------------------------------------------
-    # Security: direct subprocess scan
+    # Security: data gathering helper
     # ------------------------------------------------------------------
 
-    async def _run_security_scan(
-        self,
-        loop: asyncio.AbstractEventLoop,
-        system_prompt: str,
-    ) -> Optional[str]:
-        """Run security scan via subprocess and feed results to model for analysis.
+    async def _gather_scan_data(
+        self, loop: asyncio.AbstractEventLoop,
+    ) -> Tuple[str, str]:
+        """Run PowerShell commands to gather network connections and window data.
 
-        Returns the emitted thought text, or None if scan failed / was suppressed.
+        Returns (conn_output, window_output) — raw PowerShell text.
         """
-        if not self._model:
-            return None
-
-        # Run PowerShell commands directly
         conn_cmd = (
             "Get-NetTCPConnection -State Established | ForEach-Object { "
             "$proc = Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue; "
@@ -1597,6 +1591,123 @@ class InnerMonologue:
                     window_output = output
             except Exception as exc:
                 logger.debug("Security scan '%s' subprocess failed: %s", label, exc)
+
+        return conn_output, window_output
+
+    # ------------------------------------------------------------------
+    # Security: manual scan + report
+    # ------------------------------------------------------------------
+
+    async def run_manual_scan(self) -> Dict[str, Any]:
+        """Run an on-demand security scan and return a structured report."""
+        loop = asyncio.get_event_loop()
+
+        # 1. Gather data (same PowerShell commands as _run_security_scan)
+        conn_output, window_output = await self._gather_scan_data(loop)
+
+        # 2. NDR analysis
+        connections: list = []
+        anomalies: list = []
+        if self._ndr_baseline and settings.TITAN_NDR_STRUCTURED_ENABLED:
+            connections = self._ndr_baseline.parse_powershell_output(conn_output)
+            anomalies = self._ndr_baseline.update_baseline(connections)
+
+        # 3. Active security response
+        security_events: list = []
+        if anomalies and self._security_response and settings.TITAN_SECURITY_RESPONSE_ENABLED:
+            try:
+                security_events = await self._security_response.handle_anomalies(anomalies, loop)
+                for ev in security_events:
+                    self._broadcast_security_event(ev.to_frontend_format())
+            except Exception as exc:
+                logger.error("Manual scan — security response error: %s", exc)
+
+        # 4. Model analysis (optional — generate a natural-language summary)
+        summary = await self._generate_scan_summary(conn_output, window_output, anomalies, loop)
+
+        # 5. Build report
+        return {
+            "timestamp": time.time(),
+            "connections": len(connections),
+            "anomalies": [
+                {
+                    "process": a.process,
+                    "remote": a.remote,
+                    "port": a.port,
+                    "score": round(a.score, 4),
+                    "reason": a.reason,
+                }
+                for a in anomalies
+            ],
+            "security_events": [e.to_frontend_format() for e in security_events],
+            "active_windows": window_output,
+            "summary": summary,
+            "baseline_size": len(self._ndr_baseline._reputations) if self._ndr_baseline else 0,
+        }
+
+    async def _generate_scan_summary(
+        self,
+        conn_output: str,
+        window_output: str,
+        anomalies: list,
+        loop: asyncio.AbstractEventLoop,
+    ) -> str:
+        """Generate a natural-language summary of scan results using the model."""
+        if not self._model:
+            if anomalies:
+                return f"Scan complete. {len(anomalies)} anomalies detected."
+            return "Scan complete. No anomalies detected."
+
+        anomaly_text = ""
+        if anomalies:
+            anomaly_text = "ANOMALIES DETECTED:\n" + "\n".join(
+                f"- {a.process} → {a.remote}:{a.port} (score: {a.score:.2f}, reason: {a.reason})"
+                for a in anomalies
+            )
+
+        prompt = (
+            "You are a security analyst. Summarize the following scan results in 2-3 sentences.\n\n"
+            f"=== ACTIVE CONNECTIONS ===\n{conn_output or '(no data)'}\n\n"
+            f"=== VISIBLE WINDOWS ===\n{window_output or '(no data)'}\n\n"
+            f"{anomaly_text}\n\n"
+            "Write a brief security assessment. Focus on anomalies if any, "
+            "otherwise note the system appears normal."
+        )
+
+        try:
+            async with gpu_scheduler.acquire(P2_LOW):
+                answer: str = await loop.run_in_executor(
+                    None,
+                    lambda: self._model.generate(
+                        prompt=prompt,
+                        temperature=0.3,
+                        max_tokens=200,
+                    ),
+                )
+            return self._clean_thought(answer) or "Scan complete."
+        except Exception as exc:
+            logger.debug("Scan summary generation failed: %s", exc)
+            if anomalies:
+                return f"Scan complete. {len(anomalies)} anomalies detected."
+            return "Scan complete. No anomalies detected."
+
+    # ------------------------------------------------------------------
+    # Security: direct subprocess scan
+    # ------------------------------------------------------------------
+
+    async def _run_security_scan(
+        self,
+        loop: asyncio.AbstractEventLoop,
+        system_prompt: str,
+    ) -> Optional[str]:
+        """Run security scan via subprocess and feed results to model for analysis.
+
+        Returns the emitted thought text, or None if scan failed / was suppressed.
+        """
+        if not self._model:
+            return None
+
+        conn_output, window_output = await self._gather_scan_data(loop)
 
         if not conn_output and not window_output:
             return None  # Both failed — fall back to tool-augmented path

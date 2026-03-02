@@ -260,6 +260,23 @@ export async function getSecurityEvents(level = null, limit = 100) {
   return res.json();
 }
 
+// --- Security scan/report ---
+
+export async function triggerSecurityScan() {
+  const res = await fetch('/v1/security/scan', {
+    method: 'POST',
+    headers: headers(),
+  });
+  if (!res.ok) throw new Error(`Security scan failed: ${res.status}`);
+  return res.json();
+}
+
+export async function getSecurityReport() {
+  const res = await fetch('/v1/security/report', { headers: headers() });
+  if (!res.ok) throw new Error(`Security report failed: ${res.status}`);
+  return res.json();
+}
+
 // --- Chat streaming ---
 
 export async function* chatStream(messages, model, signal) {

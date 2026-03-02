@@ -63,15 +63,34 @@ class TestSecurityEvent:
         assert restored.process == original.process
         assert restored.anomaly_score == round(original.anomaly_score, 4)
 
-    def test_to_frontend_format_has_formatted_time(self):
-        """to_frontend_format() includes a human-readable 'time' string."""
-        evt = SecurityEvent(timestamp=1700000000.0)
+    def test_to_frontend_format_field_names(self):
+        """to_frontend_format() returns fields matching frontend expectations."""
+        evt = SecurityEvent(
+            timestamp=1700000000.0,
+            process="chrome",
+            remote="142.250.80.46",
+            port=443,
+            action_taken="logged",
+        )
         frontend = evt.to_frontend_format()
-        assert "time" in frontend
-        # The formatted string should look like "YYYY-MM-DD HH:MM:SS"
-        assert len(frontend["time"]) == 19
-        assert frontend["time"][4] == "-"
-        assert "timestamp" not in frontend  # replaced by 'time'
+        # Must use frontend-expected field names
+        assert "timestamp" in frontend
+        assert isinstance(frontend["timestamp"], float)
+        assert frontend["timestamp"] == 1700000000.0
+        assert "process_name" in frontend
+        assert frontend["process_name"] == "chrome"
+        assert "remote_ip" in frontend
+        assert frontend["remote_ip"] == "142.250.80.46"
+        assert "remote_port" in frontend
+        assert frontend["remote_port"] == 443
+        assert "action" in frontend
+        assert frontend["action"] == "logged"
+        # Old field names must NOT be present
+        assert "time" not in frontend
+        assert "process" not in frontend
+        assert "remote" not in frontend
+        assert "port" not in frontend
+        assert "action_taken" not in frontend
 
     def test_all_severity_levels(self):
         """All three severity levels are accepted without error."""
@@ -378,9 +397,113 @@ class TestFeatureFlags:
         assert payload["type"] == "security_alert"
         assert "event" in payload
         event_data = payload["event"]
-        # Should be the frontend format dict
-        assert "time" in event_data
+        # Should be the frontend format dict with updated field names
+        assert "timestamp" in event_data
+        assert isinstance(event_data["timestamp"], float)
         assert "level" in event_data
         assert event_data["level"] == "concerning"
-        assert "process" in event_data
+        assert "process_name" in event_data
         assert "anomaly_score" in event_data
+        assert "action" in event_data
+
+
+# ===================================================================
+# 5. Manual scan tests
+# ===================================================================
+
+class TestManualScan:
+    """Tests for InnerMonologue.run_manual_scan()."""
+
+    @pytest.fixture()
+    def monologue(self, tmp_path):
+        """Return a minimal InnerMonologue with NDR and security response wired."""
+        from sovereign_titan.cognitive.inner_monologue import InnerMonologue
+        from sovereign_titan.cognitive.ndr_baseline import NDRBaseline
+
+        im = InnerMonologue()
+        event_log = _make_event_log(tmp_path)
+        ndr = NDRBaseline(persist_path=str(tmp_path / "ndr.json"))
+        response_eng = SecurityResponseEngine(event_log=event_log)
+        im.wire_subsystems(
+            ndr_baseline=ndr,
+            security_event_log=event_log,
+            security_response=response_eng,
+        )
+        return im
+
+    @patch("sovereign_titan.cognitive.inner_monologue.subprocess")
+    def test_run_manual_scan_returns_report(self, mock_subprocess, monologue, monkeypatch):
+        """run_manual_scan returns a structured report dict."""
+        monkeypatch.setattr(
+            "sovereign_titan.cognitive.inner_monologue.settings.TITAN_NDR_STRUCTURED_ENABLED",
+            True,
+        )
+        monkeypatch.setattr(
+            "sovereign_titan.cognitive.inner_monologue.settings.TITAN_SECURITY_RESPONSE_ENABLED",
+            True,
+        )
+        # Mock PowerShell to return some connections
+        mock_run = MagicMock()
+        mock_run.stdout = "chrome   1234  142.250.80.46:443\nfirefox  5678  93.184.216.34:80"
+        mock_run.returncode = 0
+        mock_subprocess.run.return_value = mock_run
+
+        loop = asyncio.new_event_loop()
+        try:
+            report = loop.run_until_complete(monologue.run_manual_scan())
+        finally:
+            loop.close()
+
+        assert "timestamp" in report
+        assert isinstance(report["timestamp"], float)
+        assert "connections" in report
+        assert "anomalies" in report
+        assert isinstance(report["anomalies"], list)
+        assert "security_events" in report
+        assert "summary" in report
+        assert isinstance(report["summary"], str)
+        assert "baseline_size" in report
+
+    @patch("sovereign_titan.cognitive.inner_monologue.subprocess")
+    def test_run_manual_scan_no_data(self, mock_subprocess, monologue, monkeypatch):
+        """run_manual_scan handles empty PowerShell output gracefully."""
+        monkeypatch.setattr(
+            "sovereign_titan.cognitive.inner_monologue.settings.TITAN_NDR_STRUCTURED_ENABLED",
+            False,
+        )
+        mock_run = MagicMock()
+        mock_run.stdout = ""
+        mock_run.returncode = 0
+        mock_subprocess.run.return_value = mock_run
+
+        loop = asyncio.new_event_loop()
+        try:
+            report = loop.run_until_complete(monologue.run_manual_scan())
+        finally:
+            loop.close()
+
+        assert report["connections"] == 0
+        assert report["anomalies"] == []
+        assert report["security_events"] == []
+
+    def test_to_frontend_format_complete_fields(self):
+        """to_frontend_format returns all expected frontend fields."""
+        evt = SecurityEvent(
+            level="critical",
+            event_type="connection_killed",
+            process="malware.exe",
+            remote="10.0.0.1",
+            port=8080,
+            anomaly_score=0.95,
+            action_taken="firewall_blocked",
+            details="suspicious outbound traffic",
+        )
+        fmt = evt.to_frontend_format()
+        expected_keys = {"id", "timestamp", "level", "event_type", "process_name",
+                         "remote_ip", "remote_port", "anomaly_score", "action", "details"}
+        assert set(fmt.keys()) == expected_keys
+        assert fmt["level"] == "critical"
+        assert fmt["process_name"] == "malware.exe"
+        assert fmt["remote_ip"] == "10.0.0.1"
+        assert fmt["remote_port"] == 8080
+        assert fmt["action"] == "firewall_blocked"
