@@ -426,3 +426,72 @@ TITAN_VOICE_INPUT_DEVICE: str = os.environ.get("TITAN_VOICE_INPUT_DEVICE", "3")
 
 TITAN_VOICE_ENERGY_THRESHOLD: float = float(os.environ.get("TITAN_VOICE_ENERGY_THRESHOLD", "80"))
 """RMS energy threshold for voice activity detection. Chunks below this are silence."""
+
+# ---------------------------------------------------------------------------
+# Active Security Response (Consciousness Overhaul)
+# ---------------------------------------------------------------------------
+TITAN_SECURITY_RESPONSE_ENABLED: bool = _bool(os.environ.get("TITAN_SECURITY_RESPONSE_ENABLED", "true"))
+"""Enable active security response ladder (notable → concerning → critical)."""
+
+TITAN_SECURITY_AUTO_KILL_ENABLED: bool = _bool(os.environ.get("TITAN_SECURITY_AUTO_KILL_ENABLED", "true"))
+"""Enable auto-block (firewall rule) for critical anomalies."""
+
+TITAN_SECURITY_EVENT_LOG_PATH: str = os.environ.get("TITAN_SECURITY_EVENT_LOG_PATH", "./workspace/security/events.json")
+"""Persistent security event log (JSON)."""
+
+TITAN_SECURITY_SAFE_PROCESSES: str = os.environ.get("TITAN_SECURITY_SAFE_PROCESSES", "")
+"""Comma-separated list of additional never-kill safe process names."""
+
+# ---------------------------------------------------------------------------
+# Thompson Sampling Mode Selection (Consciousness Overhaul)
+# ---------------------------------------------------------------------------
+TITAN_THOMPSON_SAMPLING_ENABLED: bool = _bool(os.environ.get("TITAN_THOMPSON_SAMPLING_ENABLED", "false"))
+"""Enable Thompson Sampling for consciousness mode selection (replaces deterministic rules)."""
+
+TITAN_THOMPSON_PERSIST_PATH: str = os.environ.get("TITAN_THOMPSON_PERSIST_PATH", "./titan_thompson.json")
+"""File path for Thompson Sampling state persistence."""
+
+# ---------------------------------------------------------------------------
+# Working Memory Buffer (Consciousness Overhaul)
+# ---------------------------------------------------------------------------
+TITAN_WORKING_MEMORY_ENABLED: bool = _bool(os.environ.get("TITAN_WORKING_MEMORY_ENABLED", "true"))
+"""Enable cross-cycle working memory buffer for consciousness."""
+
+TITAN_WORKING_MEMORY_SIZE: int = int(os.environ.get("TITAN_WORKING_MEMORY_SIZE", "7"))
+"""Maximum items in working memory buffer."""
+
+TITAN_WORKING_MEMORY_STALE_SECONDS: int = int(os.environ.get("TITAN_WORKING_MEMORY_STALE_SECONDS", "1800"))
+"""Eviction age in seconds for stale working memory items."""
+
+# ---------------------------------------------------------------------------
+# Temporal Patterns (Consciousness Overhaul)
+# ---------------------------------------------------------------------------
+TITAN_TEMPORAL_PATTERNS_ENABLED: bool = _bool(os.environ.get("TITAN_TEMPORAL_PATTERNS_ENABLED", "true"))
+"""Enable temporal pattern learning from user interactions."""
+
+TITAN_TEMPORAL_PERSIST_PATH: str = os.environ.get("TITAN_TEMPORAL_PERSIST_PATH", "./titan_temporal.json")
+"""File path for temporal pattern data persistence."""
+
+# ---------------------------------------------------------------------------
+# Metacognitive Self-Monitoring (Consciousness Overhaul)
+# ---------------------------------------------------------------------------
+TITAN_METACOGNITIVE_ENABLED: bool = _bool(os.environ.get("TITAN_METACOGNITIVE_ENABLED", "true"))
+"""Enable metacognitive self-monitoring (repetition, loop, stagnation detection)."""
+
+# ---------------------------------------------------------------------------
+# Proactive Self-Improvement (Consciousness Overhaul)
+# ---------------------------------------------------------------------------
+TITAN_PROACTIVE_SELF_IMPROVE: bool = _bool(os.environ.get("TITAN_PROACTIVE_SELF_IMPROVE", "true"))
+"""Scan REFLECT outputs for actionable improvement ideas."""
+
+TITAN_SELF_IMPROVE_VERIFY_TESTS: bool = _bool(os.environ.get("TITAN_SELF_IMPROVE_VERIFY_TESTS", "true"))
+"""Run full test suite to verify self-improvement proposals."""
+
+TITAN_SELF_IMPROVE_MIN_TEST_COUNT: int = int(os.environ.get("TITAN_SELF_IMPROVE_MIN_TEST_COUNT", "960"))
+"""Minimum passing tests required for a proposal to be accepted."""
+
+# ---------------------------------------------------------------------------
+# Consciousness Response Priming (Consciousness Overhaul)
+# ---------------------------------------------------------------------------
+TITAN_CONSCIOUSNESS_PRIMING_ENABLED: bool = _bool(os.environ.get("TITAN_CONSCIOUSNESS_PRIMING_ENABLED", "true"))
+"""Enable consciousness-driven response priming (injects working memory, alerts, threads into context)."""

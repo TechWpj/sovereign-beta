@@ -711,6 +711,66 @@ def create_enhanced_titan(config: Optional[Dict] = None):
             import logging
             logging.getLogger("entry").debug("NDRBaseline init failed: %s", exc)
 
+    # ---------------------------------------------------------------
+    # Consciousness Overhaul Subsystems
+    # ---------------------------------------------------------------
+    titan._security_event_log = None
+    titan._security_response = None
+    titan._thompson_sampler = None
+    titan._working_memory = None
+    titan._metacognitive = None
+    titan._temporal_patterns = None
+
+    if settings.TITAN_SECURITY_RESPONSE_ENABLED:
+        try:
+            from sovereign_titan.cognitive.security_events import SecurityEventLog
+            from sovereign_titan.cognitive.security_response import SecurityResponseEngine
+            titan._security_event_log = SecurityEventLog(
+                persist_path=settings.TITAN_SECURITY_EVENT_LOG_PATH,
+            )
+            titan._security_response = SecurityResponseEngine(
+                event_log=titan._security_event_log,
+            )
+        except Exception as exc:
+            import logging
+            logging.getLogger("entry").debug("SecurityResponse init failed: %s", exc)
+
+    if settings.TITAN_THOMPSON_SAMPLING_ENABLED:
+        try:
+            from sovereign_titan.cognitive.thompson_sampling import ThompsonSampler
+            titan._thompson_sampler = ThompsonSampler(
+                persist_path=settings.TITAN_THOMPSON_PERSIST_PATH,
+            )
+        except Exception as exc:
+            import logging
+            logging.getLogger("entry").debug("ThompsonSampler init failed: %s", exc)
+
+    if settings.TITAN_WORKING_MEMORY_ENABLED:
+        try:
+            from sovereign_titan.cognitive.working_memory import WorkingMemory
+            titan._working_memory = WorkingMemory()
+        except Exception as exc:
+            import logging
+            logging.getLogger("entry").debug("WorkingMemory init failed: %s", exc)
+
+    if settings.TITAN_METACOGNITIVE_ENABLED:
+        try:
+            from sovereign_titan.cognitive.metacognitive import MetacognitiveMonitor
+            titan._metacognitive = MetacognitiveMonitor()
+        except Exception as exc:
+            import logging
+            logging.getLogger("entry").debug("MetacognitiveMonitor init failed: %s", exc)
+
+    if settings.TITAN_TEMPORAL_PATTERNS_ENABLED:
+        try:
+            from sovereign_titan.cognitive.temporal_patterns import TemporalPatternStore
+            titan._temporal_patterns = TemporalPatternStore(
+                persist_path=settings.TITAN_TEMPORAL_PERSIST_PATH,
+            )
+        except Exception as exc:
+            import logging
+            logging.getLogger("entry").debug("TemporalPatternStore init failed: %s", exc)
+
     # Wire subsystems into consciousness
     if titan.inner_monologue:
         titan.inner_monologue.wire_subsystems(
@@ -724,6 +784,12 @@ def create_enhanced_titan(config: Optional[Dict] = None):
             thought_quality=titan._thought_quality,
             thread_manager=titan._thread_manager,
             ndr_baseline=titan._ndr_baseline,
+            security_event_log=titan._security_event_log,
+            security_response=titan._security_response,
+            thompson_sampler=titan._thompson_sampler,
+            working_memory=titan._working_memory,
+            metacognitive=titan._metacognitive,
+            temporal_patterns=titan._temporal_patterns,
         )
 
     return titan

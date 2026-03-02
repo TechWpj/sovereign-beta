@@ -6,6 +6,7 @@ export function useEventStream() {
   const [thoughts, setThoughts] = useState([]);
   const [tasks, setTasks] = useState([]);
   const [timeContext, setTimeContext] = useState(null);
+  const [securityAlerts, setSecurityAlerts] = useState([]);
   const esRef = useRef(null);
   const reconnectTimer = useRef(null);
   const seenThoughtIds = useRef(new Set());
@@ -130,6 +131,13 @@ export function useEventStream() {
         } catch {}
       });
 
+      es.addEventListener('security_alert', (e) => {
+        try {
+          const alert = JSON.parse(e.data);
+          setSecurityAlerts((prev) => [alert, ...prev.slice(-99)]);
+        } catch {}
+      });
+
       es.addEventListener('heartbeat', (e) => {
         try {
           const ctx = JSON.parse(e.data);
@@ -168,5 +176,5 @@ export function useEventStream() {
     );
   }, []);
 
-  return { thoughts, tasks, timeContext, submitTask, cancelTask };
+  return { thoughts, tasks, timeContext, securityAlerts, submitTask, cancelTask };
 }

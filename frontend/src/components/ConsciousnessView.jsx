@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Brain, Shield, Target, BookOpen, User, BarChart3, Clock, RefreshCw } from 'lucide-react';
 import { getThoughts, getConsciousnessLedgers, getConsciousnessModes } from '../api/client';
+import SecurityAlertPanel from './SecurityAlertPanel';
 
 const SUB_TABS = [
   { id: 'all',       label: 'All Thoughts', icon: Brain },
@@ -156,7 +157,7 @@ function ModesView({ modeWeights, modeHistory }) {
   );
 }
 
-export default function ConsciousnessView({ thoughts: liveThoughts }) {
+export default function ConsciousnessView({ thoughts: liveThoughts, securityAlerts = [] }) {
   const [activeSubTab, setActiveSubTab] = useState('all');
   const [allThoughts, setAllThoughts] = useState([]);
   const [ledgers, setLedgers] = useState({});
@@ -264,7 +265,7 @@ export default function ConsciousnessView({ thoughts: liveThoughts }) {
         )}
 
         {activeSubTab === 'security' && (
-          <LedgerView content={ledgers.security} emptyMessage="No security scans yet" />
+          <SecurityAlertPanel liveAlerts={securityAlerts} />
         )}
 
         {activeSubTab === 'modes' && (

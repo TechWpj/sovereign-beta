@@ -248,6 +248,18 @@ export async function listAutomations() {
   return res.json();
 }
 
+// --- Security Events ---
+
+export async function getSecurityEvents(level = null, limit = 100) {
+  const params = new URLSearchParams();
+  if (level) params.set('level', level);
+  if (limit) params.set('limit', String(limit));
+  const qs = params.toString();
+  const res = await fetch(`/v1/security/events${qs ? '?' + qs : ''}`, { headers: headers() });
+  if (!res.ok) return { events: [] };
+  return res.json();
+}
+
 // --- Chat streaming ---
 
 export async function* chatStream(messages, model, signal) {

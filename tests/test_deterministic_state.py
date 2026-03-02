@@ -57,6 +57,15 @@ def monologue():
     m._total_scored_thoughts = 0
     m._last_growth_journal = 0.0
     m._research_queue = []
+    # Consciousness Overhaul subsystems
+    m._thompson_sampler = None
+    m._metacognitive = None
+    m._temporal_patterns = None
+    m._working_memory = None
+    m._security_event_log = None
+    m._security_response = None
+    m._security_broadcast_callbacks = []
+    m._latest_improvement_idea = None
     return m
 
 

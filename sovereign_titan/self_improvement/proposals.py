@@ -41,6 +41,8 @@ class Proposal:
     files_changed: List[str] = field(default_factory=list)
     created_at: float = 0.0
     resolved_at: float = 0.0
+    verification_result: Dict[str, Any] = field(default_factory=dict)
+    baseline_test_count: int = 0
 
     def __post_init__(self) -> None:
         if not self.id:

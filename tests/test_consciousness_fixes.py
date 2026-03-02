@@ -74,6 +74,15 @@ def monologue():
     m._hardware_summary = ""
     m._capabilities_summary = ""
     m._recent_act_descriptions = deque(maxlen=20)
+    # Consciousness Overhaul subsystems
+    m._security_event_log = None
+    m._security_response = None
+    m._thompson_sampler = None
+    m._working_memory = None
+    m._metacognitive = None
+    m._temporal_patterns = None
+    m._security_broadcast_callbacks = []
+    m._latest_improvement_idea = None
     m._mode_history = deque(maxlen=100)
     m._pause_until = 0.0
     m.idle_interval = 90

@@ -234,6 +234,9 @@ class TitanAPIServer:
         self.inner_monologue: Optional[InnerMonologue] = getattr(titan, "inner_monologue", None)
         self.bg_manager: Optional[BackgroundTaskManager] = getattr(titan, "bg_manager", None)
 
+        # Security event log (Consciousness Overhaul)
+        self._security_event_log = getattr(titan, '_security_event_log', None)
+
         # Proposal manager for Claude Code self-improvement
         self.proposal_manager: Optional[ProposalManager] = getattr(titan, "proposal_manager", None)
         if self.proposal_manager is None:
@@ -1413,9 +1416,13 @@ class TitanAPIServer:
                     "data": bg_task.to_dict(),
                 })
 
+            def on_security_event(event):
+                queue.put_nowait({"event": "security_alert", "data": event})
+
             # Register callbacks
             if self.inner_monologue:
                 self.inner_monologue.register_broadcast(on_thought)
+                self.inner_monologue.register_security_broadcast(on_security_event)
             if self.bg_manager:
                 self.bg_manager.register_progress_callback(on_task_progress)
                 self.bg_manager.register_completion_callback(on_task_complete)
@@ -1440,6 +1447,11 @@ class TitanAPIServer:
                         try:
                             with self.inner_monologue._broadcast_lock:
                                 self.inner_monologue._broadcast_callbacks.remove(on_thought)
+                        except (ValueError, AttributeError):
+                            pass
+                        try:
+                            with self.inner_monologue._broadcast_lock:
+                                self.inner_monologue._security_broadcast_callbacks.remove(on_security_event)
                         except (ValueError, AttributeError):
                             pass
                     if self.bg_manager:
@@ -1749,6 +1761,21 @@ class TitanAPIServer:
                 "goal_related": self.inner_monologue._goal_related_thoughts,
                 "total_scored": self.inner_monologue._total_scored_thoughts,
             }
+
+        @app.get("/v1/security/events")
+        async def security_events(level: str = None, limit: int = 100):
+            """Get filtered security event log."""
+            if not self._security_event_log:
+                return {"events": []}
+            events = self._security_event_log.get_events(level=level, limit=limit)
+            return {"events": [e.to_frontend_format() for e in events]}
+
+        @app.get("/v1/consciousness/health")
+        async def consciousness_health():
+            """Get metacognitive health metrics, Thompson stats, temporal patterns."""
+            if not self.inner_monologue:
+                return {"metacognitive": {}, "thompson": {}, "temporal": {}, "working_memory": {}}
+            return self.inner_monologue.get_consciousness_health()
 
         @app.get("/v1/knowledge/stats")
         async def knowledge_stats():

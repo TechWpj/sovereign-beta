@@ -47,6 +47,12 @@ if TYPE_CHECKING:
     from sovereign_titan.cognitive.thought_quality import ThoughtQualityScorer
     from sovereign_titan.cognitive.cognitive_threading import CognitiveThreadManager
     from sovereign_titan.cognitive.ndr_baseline import NDRBaseline
+    from sovereign_titan.cognitive.security_events import SecurityEventLog
+    from sovereign_titan.cognitive.security_response import SecurityResponseEngine
+    from sovereign_titan.cognitive.thompson_sampling import ThompsonSampler
+    from sovereign_titan.cognitive.working_memory import WorkingMemory
+    from sovereign_titan.cognitive.metacognitive import MetacognitiveMonitor
+    from sovereign_titan.cognitive.temporal_patterns import TemporalPatternStore
 
 logger = logging.getLogger("InnerMonologue")
 
@@ -137,8 +143,9 @@ ACT_TEMPLATES = [
         "id": "self_improve",
         "description": "Propose a self-improvement: {improvement_idea}",
         "condition": lambda ctx: (
-            ctx.get("idle_minutes", 0) > 15
-            and ctx.get("has_recent_improvement_idea", False)
+            ctx.get("has_recent_improvement_idea", False)
+            if ctx.get("proactive_self_improve", False)
+            else (ctx.get("idle_minutes", 0) > 15 and ctx.get("has_recent_improvement_idea", False))
         ),
         "weight": 2.0,
         "direct": True,
@@ -352,6 +359,18 @@ class InnerMonologue:
         self._thread_manager: Optional[CognitiveThreadManager] = None
         self._ndr_baseline: Optional[NDRBaseline] = None
 
+        # --- Consciousness Overhaul subsystems ---
+        self._security_event_log: Optional[SecurityEventLog] = None
+        self._security_response: Optional[SecurityResponseEngine] = None
+        self._thompson_sampler: Optional[ThompsonSampler] = None
+        self._working_memory: Optional[WorkingMemory] = None
+        self._metacognitive: Optional[MetacognitiveMonitor] = None
+        self._temporal_patterns: Optional[TemporalPatternStore] = None
+        self._security_broadcast_callbacks: List[Callable] = []
+
+        # --- Proactive self-improvement tracking ---
+        self._latest_improvement_idea: Optional[Dict[str, Any]] = None
+
         # --- Goal engagement tracking (System D) ---
         self._goal_related_thoughts: int = 0
         self._total_scored_thoughts: int = 0
@@ -389,6 +408,12 @@ class InnerMonologue:
         thought_quality: Optional[ThoughtQualityScorer] = None,
         thread_manager: Optional[CognitiveThreadManager] = None,
         ndr_baseline: Optional[NDRBaseline] = None,
+        security_event_log: Optional[SecurityEventLog] = None,
+        security_response: Optional[SecurityResponseEngine] = None,
+        thompson_sampler: Optional[ThompsonSampler] = None,
+        working_memory: Optional[WorkingMemory] = None,
+        metacognitive: Optional[MetacognitiveMonitor] = None,
+        temporal_patterns: Optional[TemporalPatternStore] = None,
     ) -> None:
         """Wire subsystem references so consciousness can drive them."""
         self._knowledge_graph = knowledge_graph
@@ -402,6 +427,14 @@ class InnerMonologue:
         self._thought_quality = thought_quality
         self._thread_manager = thread_manager
         self._ndr_baseline = ndr_baseline
+
+        # Consciousness overhaul subsystems
+        self._security_event_log = security_event_log
+        self._security_response = security_response
+        self._thompson_sampler = thompson_sampler
+        self._working_memory = working_memory
+        self._metacognitive = metacognitive
+        self._temporal_patterns = temporal_patterns
 
         # Initialize consciousness sub-ledgers from workspace
         if ledger_workspace is not None:
@@ -429,6 +462,12 @@ class InnerMonologue:
                 ("ThoughtQuality", thought_quality),
                 ("CognitiveThreading", thread_manager),
                 ("NDRBaseline", ndr_baseline),
+                ("SecurityEventLog", security_event_log),
+                ("SecurityResponse", security_response),
+                ("ThompsonSampler", thompson_sampler),
+                ("WorkingMemory", working_memory),
+                ("Metacognitive", metacognitive),
+                ("TemporalPatterns", temporal_patterns),
             ] if ref is not None
         ]
         logger.info("Subsystems wired: %s", ", ".join(wired) if wired else "none")
@@ -475,6 +514,26 @@ class InnerMonologue:
         """Called when the user sends a message; pauses consciousness."""
         self._last_user_interaction = time.time()
         self._pause_until = time.time() + 10  # 10s cooldown
+        # Record temporal interaction pattern
+        if self._temporal_patterns and settings.TITAN_TEMPORAL_PATTERNS_ENABLED:
+            try:
+                self._temporal_patterns.record_interaction()
+            except Exception:
+                pass
+
+    def register_security_broadcast(self, callback: Callable) -> None:
+        """Register a callback for security event broadcasts (SSE push)."""
+        with self._broadcast_lock:
+            self._security_broadcast_callbacks.append(callback)
+
+    def _broadcast_security_event(self, event) -> None:
+        """Push a security event to all registered security broadcast callbacks."""
+        with self._broadcast_lock:
+            for cb in list(self._security_broadcast_callbacks):
+                try:
+                    cb(event)
+                except Exception:
+                    pass
 
     def get_time_context(self) -> Dict[str, str]:
         """Return current time-awareness dict for prompt injection."""
@@ -592,6 +651,65 @@ class InnerMonologue:
                 used += len(thoughts_text) + 6
         except Exception:
             pass
+
+        # 6. Consciousness priming: working memory, security alerts, threads, persona
+        if settings.TITAN_CONSCIOUSNESS_PRIMING_ENABLED:
+            # Working memory block
+            if self._working_memory and settings.TITAN_WORKING_MEMORY_ENABLED:
+                try:
+                    wm_block = self._working_memory.get_prompt_block()
+                    if wm_block and used + len(wm_block) + 5 <= max_chars:
+                        parts.append(wm_block.strip())
+                        used += len(wm_block)
+                except Exception:
+                    pass
+
+            # Recent critical security alerts (last 10 min)
+            if self._security_event_log:
+                try:
+                    since = time.time() - 600
+                    critical = self._security_event_log.get_events(
+                        level="critical", since=since, limit=3,
+                    )
+                    if critical:
+                        alerts_text = ";".join(
+                            f"{e.process}→{e.remote}({e.action_taken})"
+                            for e in critical
+                        )[:200]
+                        token = f"sec_alert:{alerts_text}"
+                        if used + len(token) <= max_chars:
+                            parts.append(token)
+                            used += len(token)
+                except Exception:
+                    pass
+
+            # Active cognitive thread summaries
+            if self._thread_manager and settings.TITAN_COGNITIVE_THREADING_ENABLED:
+                try:
+                    active = self._thread_manager.get_active_threads()
+                    if active:
+                        summaries = ";".join(
+                            t.get("topic", "")[:40] for t in active[:3]
+                        )
+                        token = f"threads:{summaries}"
+                        if used + len(token) <= max_chars:
+                            parts.append(token)
+                            used += len(token)
+                except Exception:
+                    pass
+
+            # Persona preferences
+            if self._consciousness_persona:
+                try:
+                    persona_content = self._consciousness_persona.get_all_content()
+                    if persona_content:
+                        snippet = persona_content[:120].strip()
+                        token = f"persona:{snippet}"
+                        if used + len(token) <= max_chars:
+                            parts.append(token)
+                            used += len(token)
+                except Exception:
+                    pass
 
         if not parts:
             return ""
@@ -813,6 +931,23 @@ class InnerMonologue:
                 else:
                     self._record_efficiency(mode, 0.02)
 
+                # Metacognitive check: detect loops, repetition, stagnation
+                if self._metacognitive and settings.TITAN_METACOGNITIVE_ENABLED:
+                    try:
+                        recent = self.get_recent_thoughts(1)
+                        if recent:
+                            meta = self._metacognitive.check_thought(recent[-1].get("text", ""))
+                            rec = meta.get("recommendation")
+                            if rec == "force_mode_change":
+                                logger.info("Metacognitive: forcing mode change (loop detected)")
+                            elif rec == "randomize_mode":
+                                logger.info("Metacognitive: recommending mode randomization")
+                    except Exception:
+                        pass
+
+                # Growth journal check (System D)
+                self._maybe_write_growth_journal(loop)
+
             except asyncio.CancelledError:
                 break
             except Exception as exc:
@@ -887,6 +1022,28 @@ class InnerMonologue:
             if uptime > 600 and not self._has_any_active_goal():
                 logger.debug("Deterministic mode: PLAN (goalless, uptime > 10min)")
                 return ConsciousnessMode.PLAN
+
+        # --- Thompson Sampling (when enabled) ---
+        if self._thompson_sampler and settings.TITAN_THOMPSON_SAMPLING_ENABLED:
+            eligible = [ConsciousnessMode.THINK]  # THINK always eligible
+            if learn_ready:
+                eligible.append(ConsciousnessMode.LEARN)
+            if reflect_ready:
+                eligible.append(ConsciousnessMode.REFLECT)
+            if act_ready:
+                eligible.append(ConsciousnessMode.ACT)
+            if plan_ready:
+                eligible.append(ConsciousnessMode.PLAN)
+            if consolidate_ready:
+                eligible.append(ConsciousnessMode.CONSOLIDATE)
+            if research_ready:
+                eligible.append(ConsciousnessMode.RESEARCH)
+            eligible_names = [m.value for m in eligible]
+            self._thompson_sampler.ensure_modes(eligible_names)
+            selected_name = self._thompson_sampler.select(eligible_names)
+            selected = ConsciousnessMode(selected_name)
+            logger.debug("Thompson mode: %s (from %d eligible)", selected.value, len(eligible))
+            return selected
 
         # --- Default: THINK (ambient processing) ---
         logger.debug("Deterministic mode: THINK (default)")
@@ -1015,6 +1172,35 @@ class InnerMonologue:
         if self._total_scored_thoughts == 0:
             return 0.0
         return self._goal_related_thoughts / self._total_scored_thoughts
+
+    def get_consciousness_health(self) -> Dict[str, Any]:
+        """Return metacognitive health metrics and Thompson stats."""
+        result: Dict[str, Any] = {"metacognitive": {}, "thompson": {}, "temporal": {}, "working_memory": {}}
+        if self._metacognitive and settings.TITAN_METACOGNITIVE_ENABLED:
+            try:
+                result["metacognitive"] = self._metacognitive.get_health()
+            except Exception:
+                pass
+        if self._thompson_sampler and settings.TITAN_THOMPSON_SAMPLING_ENABLED:
+            try:
+                result["thompson"] = self._thompson_sampler.get_stats()
+            except Exception:
+                pass
+        if self._temporal_patterns and settings.TITAN_TEMPORAL_PATTERNS_ENABLED:
+            try:
+                result["temporal"] = self._temporal_patterns.get_stats()
+            except Exception:
+                pass
+        if self._working_memory and settings.TITAN_WORKING_MEMORY_ENABLED:
+            try:
+                items = self._working_memory.get_items()
+                result["working_memory"] = {
+                    "count": len(items),
+                    "items": [{"content": i.content, "source": i.source, "importance": i.importance} for i in items],
+                }
+            except Exception:
+                pass
+        return result
 
     def _maybe_write_growth_journal(self, loop) -> None:
         """Write weekly growth journal to goals sub-ledger (System D)."""
@@ -1300,6 +1486,15 @@ class InnerMonologue:
             except Exception as exc:
                 logger.debug("ConsciousnessEngine workspace error: %s", exc)
 
+        # Auto-add high-salience thoughts to working memory
+        if self._working_memory and settings.TITAN_WORKING_MEMORY_ENABLED:
+            try:
+                _sal = salience if salience is not None else 0.5
+                if _sal >= 0.8:
+                    self._working_memory.add(text[:200], category, importance=_sal)
+            except Exception:
+                pass
+
         # Broadcast to SSE listeners etc. (snapshot under lock to prevent race)
         with self._broadcast_lock:
             callbacks = list(self._broadcast_callbacks)
@@ -1467,6 +1662,31 @@ class InnerMonologue:
                 salience = 0.8
             elif max_score >= 0.3:
                 salience = 0.65
+
+        # --- Active Security Response (Consciousness Overhaul) ---
+        if (anomalies and self._security_response
+                and settings.TITAN_SECURITY_RESPONSE_ENABLED):
+            try:
+                security_events = await self._security_response.handle_anomalies(
+                    anomalies, loop,
+                )
+                for ev in security_events:
+                    if ev.level == "critical":
+                        logger.critical(
+                            "SECURITY: Critical response — %s on %s:%s (action: %s)",
+                            ev.process, ev.remote, ev.port, ev.action_taken,
+                        )
+                    # Broadcast to SSE listeners
+                    self._broadcast_security_event(ev.to_frontend_format())
+                    # Add to working memory for prompt priming
+                    if self._working_memory and settings.TITAN_WORKING_MEMORY_ENABLED:
+                        self._working_memory.add(
+                            f"Security {ev.level}: {ev.process} → {ev.remote}:{ev.port} ({ev.action_taken})",
+                            "security",
+                            importance=0.9 if ev.level == "critical" else 0.7,
+                        )
+            except Exception as exc:
+                logger.error("Security response engine error: %s", exc)
 
         async with gpu_scheduler.acquire(P2_LOW):
             answer: str = await loop.run_in_executor(
@@ -2271,6 +2491,23 @@ class InnerMonologue:
                         pass
                 self._emit_thought(reflection, "reflect")
                 self._try_extract_self_fact(reflection)
+
+                # Proactive self-improvement: scan for actionable ideas
+                if settings.TITAN_PROACTIVE_SELF_IMPROVE:
+                    _markers = (
+                        "should add", "need to fix", "could improve",
+                        "should implement", "should create", "needs to be",
+                        "should refactor", "could optimize", "should handle",
+                        "should use", "need to add", "could add",
+                    )
+                    reflection_lower = reflection.lower()
+                    if any(m in reflection_lower for m in _markers):
+                        self._latest_improvement_idea = {
+                            "text": reflection[:300],
+                            "timestamp": time.time(),
+                        }
+                        logger.info("REFLECT: captured improvement idea: %s", reflection[:80])
+
                 return True
             return False
         except Exception as exc:
@@ -2337,23 +2574,32 @@ class InnerMonologue:
         }
         improvement_idea = ""
         has_recent_improvement_idea = False
-        recent_thoughts = list(self._thoughts)[-20:]
-        for t in reversed(recent_thoughts):
-            content = ""
-            if isinstance(t, dict):
-                mode = t.get("mode", "")
-                content = t.get("content", "")
-            elif isinstance(t, str):
-                mode = ""
-                content = t
-            else:
-                continue
-            if mode in ("reflect", "learn", "") and any(
-                kw in content.lower() for kw in _IMPROVE_KEYWORDS
-            ):
-                improvement_idea = content[:200]
-                has_recent_improvement_idea = True
-                break
+
+        # Check proactive improvement idea from REFLECT scanning first
+        if (self._latest_improvement_idea
+                and settings.TITAN_PROACTIVE_SELF_IMPROVE
+                and time.time() - self._latest_improvement_idea.get("timestamp", 0) < 3600):
+            improvement_idea = self._latest_improvement_idea["text"][:200]
+            has_recent_improvement_idea = True
+        else:
+            # Fallback: scan recent thoughts
+            recent_thoughts = list(self._thoughts)[-20:]
+            for t in reversed(recent_thoughts):
+                content = ""
+                if isinstance(t, dict):
+                    mode = t.get("mode", "")
+                    content = t.get("content", "")
+                elif isinstance(t, str):
+                    mode = ""
+                    content = t
+                else:
+                    continue
+                if mode in ("reflect", "learn", "") and any(
+                    kw in content.lower() for kw in _IMPROVE_KEYWORDS
+                ):
+                    improvement_idea = content[:200]
+                    has_recent_improvement_idea = True
+                    break
 
         return {
             "time_of_day": tc["time_of_day"],
@@ -2364,6 +2610,7 @@ class InnerMonologue:
             "has_active_goal": has_active_goal,
             "has_recent_improvement_idea": has_recent_improvement_idea,
             "improvement_idea": improvement_idea,
+            "proactive_self_improve": settings.TITAN_PROACTIVE_SELF_IMPROVE,
         }
 
     async def _do_act_cycle(self, loop: asyncio.AbstractEventLoop) -> bool:
@@ -2564,11 +2811,52 @@ class InnerMonologue:
 
             if result.success:
                 proposal_id = result.metadata.get("proposal_id", "unknown")
+                test_results = result.metadata.get("test_results", {})
+
+                # Strict test verification gate
+                if settings.TITAN_SELF_IMPROVE_VERIFY_TESTS and test_results:
+                    verification = self._verify_proposal(test_results, proposal_id)
+                    if not verification["passed"]:
+                        # Auto-reject the proposal
+                        logger.warning(
+                            "ACT self_improve: proposal %s REJECTED — %s",
+                            proposal_id, verification["reason"],
+                        )
+                        try:
+                            from sovereign_titan.self_improvement.proposals import ProposalManager
+                            pm = ProposalManager()
+                            p = pm.get(proposal_id)
+                            if p:
+                                p.verification_result = verification
+                                pm.reject(proposal_id)
+                        except Exception as exc:
+                            logger.debug("Auto-reject persistence failed: %s", exc)
+                        self._emit_thought(
+                            f"Rejected self-improvement proposal {proposal_id}: "
+                            f"{verification['reason']}",
+                            "act",
+                        )
+                        return False
+
+                    # Verification passed — record on proposal
+                    try:
+                        from sovereign_titan.self_improvement.proposals import ProposalManager
+                        pm = ProposalManager()
+                        p = pm.get(proposal_id)
+                        if p:
+                            p.verification_result = verification
+                            p.baseline_test_count = verification["details"].get("passed", 0)
+                            pm._save(p)
+                    except Exception:
+                        pass
+
                 self._emit_thought(
                     f"I autonomously proposed a self-improvement (proposal {proposal_id}): "
                     f"{refined[:100]}",
                     "act",
                 )
+                # Clear the improvement idea after successful proposal
+                self._latest_improvement_idea = None
                 return True
             else:
                 logger.info("ACT self_improve: claude_code failed — %s", result.error)
@@ -2577,6 +2865,49 @@ class InnerMonologue:
         except Exception as exc:
             logger.error("ACT self_improve error: %s", exc)
             return False
+
+    def _verify_proposal(
+        self,
+        test_results: Dict[str, Any],
+        proposal_id: str,
+    ) -> Dict[str, Any]:
+        """Strict verification gates for self-improvement proposals.
+
+        ALL gates must pass or the proposal is auto-rejected:
+        1. Tests must have actually run (ran: true)
+        2. Zero test failures (failed: 0)
+        3. Passing count >= TITAN_SELF_IMPROVE_MIN_TEST_COUNT
+        4. Exit code == 0
+        """
+        ran = test_results.get("ran", False)
+        failed = test_results.get("failed", -1)
+        passed = test_results.get("passed", 0)
+        exit_code = test_results.get("exit_code", -1)
+        min_tests = settings.TITAN_SELF_IMPROVE_MIN_TEST_COUNT
+
+        details = {
+            "ran": ran,
+            "failed": failed,
+            "passed": passed,
+            "exit_code": exit_code,
+            "min_required": min_tests,
+            "proposal_id": proposal_id,
+        }
+
+        if not ran:
+            return {"passed": False, "reason": "Tests did not run", "details": details}
+        if failed != 0:
+            return {"passed": False, "reason": f"Tests had {failed} failure(s)", "details": details}
+        if passed < min_tests:
+            return {
+                "passed": False,
+                "reason": f"Only {passed} tests passed (minimum {min_tests})",
+                "details": details,
+            }
+        if exit_code != 0:
+            return {"passed": False, "reason": f"Non-zero exit code: {exit_code}", "details": details}
+
+        return {"passed": True, "reason": "All verification gates passed", "details": details}
 
     # ------------------------------------------------------------------
     # Mode: PLAN — set/review goals via AutonomyEngine (overhauled)
@@ -3103,6 +3434,27 @@ class InnerMonologue:
         if self._cycle_count % self._adjustment_interval == 0:
             self._adjust_mode_weights()
 
+        # Thompson Sampling update
+        if self._thompson_sampler and settings.TITAN_THOMPSON_SAMPLING_ENABLED:
+            try:
+                self._thompson_sampler.update(mode.value, success)
+            except Exception:
+                pass
+
+        # Temporal pattern mode outcome
+        if self._temporal_patterns and settings.TITAN_TEMPORAL_PATTERNS_ENABLED:
+            try:
+                self._temporal_patterns.record_mode_outcome(mode.value, success)
+            except Exception:
+                pass
+
+        # Metacognitive mode tracking
+        if self._metacognitive and settings.TITAN_METACOGNITIVE_ENABLED:
+            try:
+                self._metacognitive.record_mode(mode.value)
+            except Exception:
+                pass
+
     def _record_efficiency(self, mode: ConsciousnessMode, efficiency: float) -> None:
         """Record a prompt efficiency score for a mode."""
         self._mode_efficiency[mode].append(efficiency)  # deque(maxlen=20) auto-trims
@@ -3371,7 +3723,7 @@ class InnerMonologue:
             except Exception:
                 pass
 
-        return self.THOUGHT_PROMPT.format(
+        prompt = self.THOUGHT_PROMPT.format(
             system_identity=system_identity,
             current_time=tc["current_time"],
             time_of_day=tc["time_of_day"],
@@ -3392,6 +3744,17 @@ class InnerMonologue:
             goal_context=goal_context,
             category_instruction=category_instruction,
         )
+
+        # Inject working memory block if enabled
+        if self._working_memory and settings.TITAN_WORKING_MEMORY_ENABLED:
+            try:
+                wm_block = self._working_memory.get_prompt_block()
+                if wm_block:
+                    prompt = wm_block + "\n\n" + prompt
+            except Exception:
+                pass
+
+        return prompt
 
     def _build_hardware_summary(self) -> str:
         """Build a static hardware summary string from hardware map."""
