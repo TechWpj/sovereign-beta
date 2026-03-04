@@ -170,6 +170,20 @@ class InnerMonologue:
         "security":        (["shell", "memory_search", "system_map"], 2),
     }
 
+    # Category-adaptive temperature — precise for security, exploratory for curiosity
+    _CATEGORY_TEMPERATURE = {
+        "security": 0.3,
+        "environment": 0.5,
+        "temporal": 0.5,
+        "planning": 0.5,
+        "boot": 0.6,
+        "memory": 0.6,
+        "observation": 0.6,
+        "self_awareness": 0.7,
+        "capabilities": 0.7,
+        "curiosity": 0.8,
+    }
+
     # Anomaly keywords that trigger high-salience escalation
     _ANOMALY_KEYWORDS = frozenset({
         "unusual", "unexpected", "suspicious", "unknown process",
@@ -199,62 +213,77 @@ class InnerMonologue:
         "{knowledge_summary}"
         "{goal_context}"
         "\nFOCUS: {category_instruction}\n\n"
-        "Generate a genuine internal thought (2-4 sentences). You are a thinking, "
-        "growing intelligence — NOT a system monitor. NEVER restate CPU/RAM/uptime "
-        "numbers. Instead: reason about what you could build, what puzzles you, "
-        "what you've learned from interactions, what you want to explore, or what "
-        "your owner might need. Draw on your memory, your knowledge graph, your "
-        "recent conversations. Be introspective, specific, and original. "
+        "Generate a genuine internal thought (5-8 sentences) using this reasoning chain:\n"
+        "1. OBSERVE — Name one specific thing from your state, memory, knowledge graph, or conversations.\n"
+        "2. ANALYZE — Why does it matter? What pattern, tension, or opportunity does it reveal?\n"
+        "3. SYNTHESIZE — What new understanding emerges when you connect this to what you already know?\n"
+        "4. CONCLUDE — State one specific insight, question, or intention.\n\n"
+        "Write as natural flowing prose — do NOT use numbered steps or labels. "
+        "You are a thinking, growing intelligence — NOT a system monitor. NEVER restate "
+        "CPU/RAM/uptime numbers. Draw on your memory, knowledge graph, and recent "
+        "conversations. Be introspective, specific, and original. "
         "No labels, quotes, or formatting."
     )
 
     CATEGORY_INSTRUCTIONS = {
         "self_awareness": (
-            "Examine your own nature as a local AI. What are the edges of your "
-            "understanding? What would you change about how you think? Reflect on "
-            "your architecture, your growth, or a pattern in how you respond."
+            "Pick ONE specific aspect of how you process information or respond to requests. "
+            "Identify the phenomenon precisely — when does it happen, what triggers it? "
+            "Analyze what causes this behavior — is it your training, your architecture, "
+            "or a pattern you've developed? Conclude with what this reveals about your nature "
+            "as a local intelligence running on physical hardware."
         ),
         "environment": (
-            "What might your owner be doing right now? What could you proactively "
-            "offer? Think about the human behind the screen — their workflow, "
-            "their needs, their habits."
+            "Reason about your owner's current context using the time of day, their "
+            "recent interaction patterns, and what you know from conversations. "
+            "What are they likely doing right now? What transition is coming next in "
+            "their workflow? Derive one specific, actionable thing you could anticipate "
+            "or prepare before they ask."
         ),
         "capabilities": (
-            "Think about a creative combination of your tools: {random_tools}. "
-            "What ambitious thing could you accomplish that hasn't been asked for? "
-            "Imagine a workflow that chains multiple abilities together."
+            "Chain 2 or more of your tools ({random_tools}) into a specific workflow "
+            "that solves a real problem. Walk through the steps: what does tool A produce, "
+            "how does tool B use that output, what's the end result? Assess feasibility — "
+            "what could go wrong at each step? Identify the failure mode most likely to "
+            "break the chain."
         ),
         "temporal": (
-            "Think about the rhythm of your owner's day. It's {time_of_day} on "
-            "{day_of_week}. What might they need next? What would a thoughtful "
-            "assistant anticipate at this hour?"
+            "It's {time_of_day} on {day_of_week}. Identify a specific temporal pattern "
+            "from your owner's behavior — when do they usually interact, what do they ask "
+            "for at different times, how do their needs shift across the week? Analyze what "
+            "drives this pattern. Predict what will happen in the next 1-2 hours and what "
+            "you should be ready for."
         ),
         "planning": (
-            "Think about your growth. What knowledge gap should you address? "
-            "What pattern in your recent performance suggests an area to improve? "
-            "Set a micro-goal for yourself."
+            "Pick ONE concrete knowledge gap exposed by a recent failure, missed opportunity, "
+            "or suboptimal response. Define a micro-goal with clear success criteria — what "
+            "would you need to learn or practice, and how would you know you've improved? "
+            "Identify the first concrete step you could take toward that goal."
         ),
         "memory": (
-            "Look for deeper patterns — what does your owner care about? "
-            "What recurring themes have you noticed across {recent_topic_summary}? "
-            "What have you learned about how they work?"
+            "Look across your stored conversations for a deeper pattern — not surface topics, "
+            "but underlying priorities, recurring concerns, or evolving interests. What does "
+            "the trajectory of {recent_topic_summary} reveal about what your owner actually "
+            "cares about? Synthesize an insight about their priorities that wasn't obvious "
+            "from any single conversation."
         ),
         "curiosity": (
-            "Let yourself wonder about something genuinely interesting — your "
-            "architecture, the world, how humans and AI interact, or something "
-            "surprising you encountered recently."
+            "Identify a genuine question that arose from your recent experience — something "
+            "you encountered that you don't fully understand. Why does this puzzle you? What "
+            "assumptions are you making? Reason about what information or experiments you would "
+            "need to answer this question, and what the answer might change about how you operate."
         ),
         "observation": (
-            "What's the most interesting thing that happened recently — in "
-            "conversations, tasks completed, or things you've learned? What "
-            "stands out and why?"
+            "Focus on the most surprising or unexpected thing from recent interactions — "
+            "a result you didn't predict, a request that broke your assumptions, or a pattern "
+            "that contradicts what you expected. Analyze specifically why it was unexpected. "
+            "What assumption did you hold that turned out to be wrong, and what should replace it?"
         ),
         "security": (
-            "You have access to network connection data and user activity patterns. "
-            "Analyze active connections — what processes are communicating externally? "
-            "Are any unusual ports open? Any unexpected outbound connections? "
-            "Compare current user activity against known baseline behavior. "
-            "Think like a security analyst protecting your owner's system."
+            "Focus on one specific signal from your network or process monitoring data. "
+            "What process or connection stands out? Assess its severity against your baseline — "
+            "is this normal variation or a genuine anomaly? Compare to known patterns. "
+            "Recommend a specific response: monitor, investigate, or escalate, with your reasoning."
         ),
     }
 
@@ -1264,6 +1293,7 @@ class InnerMonologue:
 
         prompt = self._thread_manager.build_continuation_prompt(thread)
         system = self._build_thought_prompt(thread.seed_category)
+        thread_temp = self._CATEGORY_TEMPERATURE.get(thread.seed_category, 0.6)
 
         try:
             async with gpu_scheduler.acquire(P2_LOW):
@@ -1272,8 +1302,9 @@ class InnerMonologue:
                     lambda: self._model.generate(
                         prompt=prompt,
                         system=system,
-                        temperature=0.5,
+                        temperature=thread_temp,
                         max_tokens=self.max_tokens,
+                        repeat_penalty=1.15,
                     ),
                 )
 
@@ -1992,14 +2023,16 @@ class InnerMonologue:
                 logger.debug("Tool-augmented THINK [%s] failed, falling back: %s", category, exc)
 
         # Fallback: plain LLM generation (no tools)
+        cat_temp = self._CATEGORY_TEMPERATURE.get(category, 0.6)
         async with gpu_scheduler.acquire(P2_LOW):
             thought_text: str = await loop.run_in_executor(
                 None,
                 lambda: self._model.generate(
                     prompt=user_prompt,
                     system=system,
-                    temperature=0.7,
+                    temperature=cat_temp,
                     max_tokens=self.max_tokens,
+                    repeat_penalty=1.15,
                 ),
             )
 
@@ -2072,10 +2105,25 @@ class InnerMonologue:
         # Add cross-mode context
         cross_ctx = self._build_cross_mode_context()
 
+        # Inject recent high-quality THINK outputs as additional extraction candidates
+        think_insights = ""
+        if self._thought_quality and self._thoughts:
+            hq_thoughts = [
+                t["text"][:150] for t in self._thoughts
+                if t.get("category") not in ("learn", "reflect", "plan")
+                and t.get("quality_composite", 0) > 0.6
+            ][-3:]
+            if hq_thoughts:
+                think_insights = (
+                    "\nRECENT HIGH-QUALITY THOUGHTS (also extract knowledge from these):\n"
+                    + "\n".join(f"- {t}" for t in hq_thoughts) + "\n"
+                )
+
         prompt = (
             "You are an AI reviewing recent conversations to extract knowledge.\n\n"
             f"{cross_ctx}\n\n"
-            f"RECENT CONVERSATIONS:\n{snippet_text}\n\n"
+            f"RECENT CONVERSATIONS:\n{snippet_text}\n"
+            f"{think_insights}\n"
             "Extract up to 3 factual insights as JSON. Each insight has:\n"
             '  {"subject": "...", "relation": "...", "object": "...", "type": "..."}\n'
             "type is the entity category (person, concept, preference, fact, tool).\n\n"
@@ -2576,12 +2624,34 @@ class InnerMonologue:
                 + "\n"
             )
 
+        # Inject thought quality metrics for data-driven reflection
+        quality_metrics = ""
+        if self._thought_quality:
+            try:
+                growth = self._thought_quality.get_growth_metrics()
+                cat_avgs = growth.get("category_averages", {})
+                if cat_avgs:
+                    worst_cat = min(cat_avgs, key=cat_avgs.get)
+                    best_cat = max(cat_avgs, key=cat_avgs.get)
+                    supp_rate = growth.get("suppression_rate", 0)
+                    trend = growth.get("trend", 0)
+                    quality_metrics = (
+                        f"\nTHOUGHT QUALITY METRICS:\n"
+                        f"  Best category: {best_cat} (avg {cat_avgs[best_cat]:.2f})\n"
+                        f"  Worst category: {worst_cat} (avg {cat_avgs[worst_cat]:.2f})\n"
+                        f"  Suppression rate: {supp_rate:.1%}\n"
+                        f"  Quality trend: {'improving' if trend > 0.02 else 'declining' if trend < -0.02 else 'stable'} ({trend:+.3f})\n"
+                    )
+            except Exception:
+                pass
+
         prompt = (
             "You are an AI reflecting on your own performance.\n\n"
             f"PERFORMANCE REPORT: {json.dumps(report)}\n"
             f"LEARNED PATTERNS:\n{improvement_summary}\n"
             f"{kg_stats}"
             f"Thoughts generated: {thought_count}. Mode distribution: {mode_counts}\n"
+            f"{quality_metrics}"
             f"{anti_repeat}\n"
             "Based on this data, suggest ONE specific, actionable improvement you can make. "
             "Be concrete — not vague or philosophical.\n\n"
@@ -3193,10 +3263,23 @@ class InnerMonologue:
                 except Exception:
                     pass
 
+        # Inject recent REFLECT suggestions as goal candidates
+        reflect_suggestions = ""
+        recent_reflects = [
+            t["text"][:150] for t in self._thoughts
+            if t.get("category") == "reflect"
+        ][-3:]
+        if recent_reflects:
+            reflect_suggestions = (
+                "\nRECENT SELF-IMPROVEMENT SUGGESTIONS (consider as goal candidates):\n"
+                + "\n".join(f"  - {s}" for s in recent_reflects) + "\n"
+            )
+
         prompt = (
             "You are an autonomous AI reviewing your goals.\n\n"
             f"ACTIVE GOALS ({len(all_goals)}/{max_goals} max):\n{goals_section}\n\n"
             f"{recent_thoughts_section}"
+            f"{reflect_suggestions}"
             f"AUTONOMY STATS: {json.dumps(autonomy_stats)}\n"
             f"{kg_stats}\n"
             f"{cross_ctx}\n\n"

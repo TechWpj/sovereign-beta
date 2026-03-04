@@ -180,7 +180,7 @@ class CognitiveThreadManager:
         return active[0]
 
     def build_continuation_prompt(self, thread: CognitiveThread) -> str:
-        """Build a prompt that continues an existing thread."""
+        """Build a prompt that continues an existing thread with 3-phase depth."""
         chain_lines = []
         for entry in thread.chain:
             cat = entry.get("category", "?")
@@ -192,15 +192,28 @@ class CognitiveThreadManager:
         remaining = thread.max_depth - depth
 
         if remaining <= 1:
+            # Final step: synthesize
             instruction = (
-                "This is the FINAL step of this thread. Synthesize all previous "
-                "thoughts into a clear conclusion or actionable insight."
+                "SYNTHESIZE — This is the FINAL step. Distill the core insight that "
+                "emerges across all previous steps. What is the one conclusion that "
+                "none of the individual steps could have reached alone? State it as "
+                "a clear, specific finding or actionable principle."
+            )
+        elif remaining == 2:
+            # Penultimate step: challenge
+            instruction = (
+                f"CHALLENGE (step {depth + 1}/{thread.max_depth}) — Stress-test your "
+                "reasoning so far. What assumption might be wrong? What evidence would "
+                "disprove your current line of thinking? Find the weakest link in the "
+                "chain and examine it honestly."
             )
         else:
+            # Early/middle steps: deepen
             instruction = (
-                f"Continue this line of reasoning (step {depth + 1}/{thread.max_depth}). "
-                "Build on previous thoughts — go deeper, challenge assumptions, "
-                "or find a concrete next step."
+                f"DEEPEN (step {depth + 1}/{thread.max_depth}) — Find a connection, "
+                "tension, or implication that the previous step couldn't see. Go one "
+                "layer deeper: what does this mean for something beyond the immediate topic? "
+                "Discover something the chain hasn't considered yet."
             )
 
         return (
@@ -208,8 +221,8 @@ class CognitiveThreadManager:
             f"You've been developing this line of thinking across multiple cycles:\n\n"
             f"{chain_text}\n\n"
             f"{instruction}\n\n"
-            "Generate the next thought in this chain (2-4 sentences). "
-            "No labels, quotes, or formatting."
+            "Generate the next thought in this chain (4-6 sentences). "
+            "Write as natural prose, no labels or formatting."
         )
 
     def add_to_thread(
@@ -322,9 +335,20 @@ class CognitiveThreadManager:
     # ------------------------------------------------------------------
 
     def _auto_conclude(self, thread: CognitiveThread) -> None:
-        """Auto-conclude a thread at max depth by synthesizing chain."""
-        chain_texts = [e["text"][:100] for e in thread.chain]
-        synthesis = f"Thread reached max depth. Chain: {' -> '.join(chain_texts[:3])}"
+        """Auto-conclude a thread at max depth using the final chain entry as synthesis."""
+        # The final entry was generated with synthesis instructions — use it directly
+        if thread.chain:
+            final_entry = thread.chain[-1]
+            final_text = final_entry.get("text", "")
+            if len(final_text) > 20:
+                synthesis = final_text
+            else:
+                # Fallback: summarize chain
+                chain_texts = [e["text"][:100] for e in thread.chain]
+                synthesis = f"Thread synthesis: {' -> '.join(chain_texts[-3:])}"
+        else:
+            synthesis = "Thread concluded with no entries."
+
         thread.status = "concluded"
         thread.conclusion = synthesis
         logger.info("[THREAD] Auto-concluded %s at max depth", thread.id)

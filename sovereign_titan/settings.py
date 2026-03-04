@@ -65,8 +65,11 @@ TITAN_MODEL_FILE: str = os.environ.get(
 TITAN_GPU_LAYERS: int = int(os.environ.get("TITAN_GPU_LAYERS", "-1"))
 """Number of layers to offload to GPU (-1 = all)."""
 
-TITAN_CONTEXT_LENGTH: int = int(os.environ.get("TITAN_CONTEXT_LENGTH", "32768"))
-"""Context window size for the model (default 32K)."""
+TITAN_CONTEXT_LENGTH: int = int(os.environ.get("TITAN_CONTEXT_LENGTH", "131072"))
+"""Context window size for the model (default 131K — Qwen2.5-14B max)."""
+
+TITAN_SESSION_CONTEXT_CHARS: int = int(os.environ.get("TITAN_SESSION_CONTEXT_CHARS", "6000"))
+"""Hard cap in characters for the conversation session context block."""
 
 # ---------------------------------------------------------------------------
 # Fleet: Legacy Multi-Model Mode (disabled by default)
@@ -231,7 +234,7 @@ TITAN_CONSCIOUSNESS_RESEARCH_COOLDOWN: int = int(os.environ.get("TITAN_CONSCIOUS
 TITAN_THOUGHT_QUALITY_ENABLED: bool = _bool(os.environ.get("TITAN_THOUGHT_QUALITY_ENABLED", "true"))
 """Enable thought quality scoring and suppression gate."""
 
-TITAN_THOUGHT_QUALITY_THRESHOLD: float = float(os.environ.get("TITAN_THOUGHT_QUALITY_THRESHOLD", "0.3"))
+TITAN_THOUGHT_QUALITY_THRESHOLD: float = float(os.environ.get("TITAN_THOUGHT_QUALITY_THRESHOLD", "0.4"))
 """Minimum composite quality score to emit a thought (0.0-1.0)."""
 
 TITAN_THOUGHT_QUALITY_PERSIST_PATH: str = os.environ.get("TITAN_THOUGHT_QUALITY_PERSIST_PATH", "./titan_thought_quality.json")
@@ -249,7 +252,7 @@ TITAN_COGNITIVE_THREADS_PERSIST_PATH: str = os.environ.get("TITAN_COGNITIVE_THRE
 TITAN_COGNITIVE_THREAD_MAX_ACTIVE: int = int(os.environ.get("TITAN_COGNITIVE_THREAD_MAX_ACTIVE", "4"))
 """Maximum number of active cognitive threads."""
 
-TITAN_COGNITIVE_THREAD_MAX_DEPTH: int = int(os.environ.get("TITAN_COGNITIVE_THREAD_MAX_DEPTH", "5"))
+TITAN_COGNITIVE_THREAD_MAX_DEPTH: int = int(os.environ.get("TITAN_COGNITIVE_THREAD_MAX_DEPTH", "7"))
 """Maximum chain depth per cognitive thread before auto-conclusion."""
 
 # ---------------------------------------------------------------------------
@@ -495,3 +498,9 @@ TITAN_SELF_IMPROVE_MIN_TEST_COUNT: int = int(os.environ.get("TITAN_SELF_IMPROVE_
 # ---------------------------------------------------------------------------
 TITAN_CONSCIOUSNESS_PRIMING_ENABLED: bool = _bool(os.environ.get("TITAN_CONSCIOUSNESS_PRIMING_ENABLED", "true"))
 """Enable consciousness-driven response priming (injects working memory, alerts, threads into context)."""
+
+# ---------------------------------------------------------------------------
+# Consciousness Token Budget
+# ---------------------------------------------------------------------------
+TITAN_CONSCIOUSNESS_MAX_TOKENS: int = int(os.environ.get("TITAN_CONSCIOUSNESS_MAX_TOKENS", "600"))
+"""Maximum tokens for consciousness thought generation (default 600)."""

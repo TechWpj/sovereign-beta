@@ -317,7 +317,7 @@ class ModelNexus:
         self._formatter = get_formatter(template_name)
 
         # Context management
-        self.context_buffer: Deque[Dict[str, str]] = deque(maxlen=100)
+        self.context_buffer: Deque[Dict[str, str]] = deque(maxlen=200)
         self.max_context = settings.TITAN_CONTEXT_LENGTH
 
         # Inference cache (wired in entry.py or set manually)

@@ -261,26 +261,35 @@ Generates autonomous thoughts during idle periods. 7 consciousness modes:
 
 | Mode | Weight | Description |
 |------|--------|-------------|
-| **THINK** | 40% | Ambient introspection across 8 categories |
-| **LEARN** | 15% | Extract insights from conversations → KnowledgeGraph |
-| **REFLECT** | 10% | Review performance via SelfImprovementEngine |
+| **THINK** | 40% | Ambient introspection across 9 categories with 4-step reasoning chain (OBSERVE→ANALYZE→SYNTHESIZE→CONCLUDE) |
+| **LEARN** | 15% | Extract insights from conversations + high-quality THINK outputs → KnowledgeGraph |
+| **REFLECT** | 10% | Review performance via SelfImprovementEngine + thought quality metrics |
 | **ACT** | 15% | Proactively execute background tasks (8 templates) |
-| **PLAN** | 10% | Set/review goals via AutonomyEngine |
+| **PLAN** | 10% | Set/review goals via AutonomyEngine, informed by REFLECT suggestions |
 | **CONSOLIDATE** | 5% | Consolidate scattered memory entries |
 | **RESEARCH** | 5% | Web research for new knowledge |
+
+**Key features:**
+- Token budget: `TITAN_CONSCIOUSNESS_MAX_TOKENS` (default 600)
+- Category-adaptive temperature: security=0.3 → curiosity=0.8
+- Cross-mode data flywheel: THINK discovers → LEARN extracts → REFLECT evaluates → PLAN sets goals
+- 9 THINK categories each have domain-specific cognitive reasoning frameworks
 
 ### 7.2 Thought Quality (`cognitive/thought_quality.py`)
 
 Suppression gate that filters low-value thoughts:
-- Scores: clarity, relevance, originality, grounding, temporal_awareness
-- Threshold: `TITAN_THOUGHT_QUALITY_THRESHOLD` (default 0.3)
+- 4 axes: novelty (0.25), depth (0.35), actionability (0.20), grounding (0.20)
+- Calibration-anchored scoring prompt (0.2/0.5/0.8 examples per axis)
+- Threshold: `TITAN_THOUGHT_QUALITY_THRESHOLD` (default 0.4)
 - Persists quality history to track trends
 
 ### 7.3 Cognitive Threading (`cognitive/cognitive_threading.py`)
 
 Persistent reasoning threads that build across cycles:
 - Max 4 active threads (`TITAN_COGNITIVE_THREAD_MAX_ACTIVE`)
-- Max depth 5 before auto-conclusion (`TITAN_COGNITIVE_THREAD_MAX_DEPTH`)
+- Max depth 7 before auto-conclusion (`TITAN_COGNITIVE_THREAD_MAX_DEPTH`)
+- 3-phase depth system: DEEPEN (early) → CHALLENGE (penultimate) → SYNTHESIZE (final)
+- Auto-conclude uses final chain entry (generated with synthesis instruction) as conclusion
 
 ### 7.4 Consciousness Engine (`cognitive/consciousness.py`)
 
@@ -664,3 +673,38 @@ ANSWER → ConversationMemory.add_turn() → return to user
 - Improved: GBNF compilation failure log message in grammar.py
 - Added: Section 5.1.1 (Prose Tool-Call Detection & Recovery) to architecture doc
 - Files: agents/react.py, agents/prompts.py, cognitive/grammar.py, tests/test_prose_detection.py
+
+### [2026-03-03] 10x Consciousness Quality Upgrade
+- Rewritten: THOUGHT_PROMPT with 4-step reasoning chain (OBSERVE→ANALYZE→SYNTHESIZE→CONCLUDE), 5-8 sentences
+- Rewritten: All 9 CATEGORY_INSTRUCTIONS with domain-specific cognitive reasoning frameworks
+- Added: Category-adaptive temperature map (security=0.3 → curiosity=0.8)
+- Added: `TITAN_CONSCIOUSNESS_MAX_TOKENS` setting (default 600, was hardcoded 300)
+- Upgraded: Quality scoring prompt with calibration anchors (0.2/0.5/0.8 per axis), rebalanced weights (depth=0.35)
+- Raised: `TITAN_THOUGHT_QUALITY_THRESHOLD` default 0.3 → 0.4
+- Raised: `TITAN_COGNITIVE_THREAD_MAX_DEPTH` default 5 → 7
+- Upgraded: Cognitive thread continuation with 3-phase depth (DEEPEN→CHALLENGE→SYNTHESIZE)
+- Upgraded: `_auto_conclude` uses final synthesis entry instead of mechanical concatenation
+- Added: Cross-mode data flywheel — LEARN ingests high-quality THINK outputs, REFLECT sees quality metrics, PLAN sees REFLECT suggestions
+- Files: cognitive/inner_monologue.py, cognitive/thought_quality.py, cognitive/cognitive_threading.py, settings.py, cli/entry.py
+
+### [2026-03-04] Conversational improvements — 6 large upgrades
+- Expanded: Context window 32K → 131K (`TITAN_CONTEXT_LENGTH`), context_buffer maxlen 100 → 200
+- Added: `TITAN_SESSION_CONTEXT_CHARS` setting (default 6000) for configurable session context cap
+- Expanded: Conversation session — window 6→12 turns, relevance_k 3→5, min 0.45→0.35, snippets 100→200/80→150 chars
+- Added: Adaptive response temperature — `_classify_temperature()` with 5 query types (factual=0.2, technical=0.25, general=0.3, conversation=0.5, creative=0.7)
+- Added: Tone detection — `_detect_tone()` with 5 emotional patterns (frustrated/excited/confused/urgent/casual), directive injected into system prompt
+- Added: Anti-repetition post-processing — `_deduplicate_answer()` with Jaccard sentence dedup + repeated phrase removal, chained into `_sanitize_answer()`
+- Added: Response quality gate — `_check_answer_quality()` checks length, duplicates, filler ratio; max 1 retry via `quality_retried` flag in both `run()` and `run_streaming()`
+- Files: settings.py, cognitive/model_nexus.py, memory/session.py, agents/react.py
+- Tests: tests/test_conversational_v2.py (30+ tests covering all 6 improvements)
+
+### [2026-03-04] Response quality — web search triggering + structured formatting
+- Expanded: `_CURRENT_INFO_RE` with forward-looking/geopolitical patterns (what's going to happen, future of, situation in, conflict in, etc.)
+- Expanded: `_SEARCH_BENEFICIAL_RE` with analysis patterns (what will happen, pros and cons, impact of, what's happening in, etc.)
+- Fixed: `_pre_search_current_info()` now synthesizes structured answers for complex current-info queries instead of returning None
+- Upgraded: Assistant verbosity mode scales response depth with question complexity (analysis questions get markdown headers, bullets, specifics)
+- Added: ANSWER FORMATTING section to REACT_SYSTEM_PROMPT (headers, bold, bullets for complex topics)
+- Added: 3 new web search directives for predictions, geopolitical situations, and real-world analysis
+- Upgraded: `_synthesize_search_answer()` non-concise mode uses structured markdown format, max_tokens 250→600
+- Expanded: `_REFUSAL_RE` catches "without real-time data", "as an AI system...cannot", "predictive algorithms"
+- Files: agents/react.py

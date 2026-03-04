@@ -19,10 +19,9 @@ from typing import Any, Deque, Dict, List, Optional, Tuple
 logger = logging.getLogger("ConversationSession")
 
 # Defaults
-_DEFAULT_WINDOW_SIZE = 6       # Keep last 6 turns in the sliding window
-_DEFAULT_RELEVANCE_K = 3       # Retrieve 3 semantically relevant prior turns
-_DEFAULT_RELEVANCE_MIN = 0.45  # Minimum similarity score to include
-_MAX_CONTEXT_CHARS = 2000      # Hard cap on the generated context block
+_DEFAULT_WINDOW_SIZE = 12      # Keep last 12 turns in the sliding window
+_DEFAULT_RELEVANCE_K = 5       # Retrieve 5 semantically relevant prior turns
+_DEFAULT_RELEVANCE_MIN = 0.35  # Minimum similarity score to include
 
 
 class ConversationSession:
@@ -94,7 +93,7 @@ class ConversationSession:
             turn_parts = []
             for t in recent:
                 prefix = "U" if t["role"] == "user" else "A"
-                snippet = t["content"][:100].replace("\n", " ")
+                snippet = t["content"][:200].replace("\n", " ")
                 turn_parts.append(f"{prefix}:{snippet}")
             parts.append(" | ".join(turn_parts))
 
@@ -103,7 +102,7 @@ class ConversationSession:
         if relevant:
             rel_parts = []
             for text, score in relevant:
-                rel_parts.append(f"[{score:.1f}]{text[:80]}")
+                rel_parts.append(f"[{score:.1f}]{text[:150]}")
             parts.append("rel:" + ";".join(rel_parts))
 
         # 3. Entity context for pronoun resolution
@@ -116,9 +115,11 @@ class ConversationSession:
 
         context = "HIST: " + " | ".join(parts)
 
-        # Hard cap
-        if len(context) > _MAX_CONTEXT_CHARS:
-            context = context[:_MAX_CONTEXT_CHARS - 3] + "..."
+        # Hard cap — use configurable setting
+        from sovereign_titan import settings as _settings
+        _cap = getattr(_settings, "TITAN_SESSION_CONTEXT_CHARS", 6000)
+        if len(context) > _cap:
+            context = context[:_cap - 3] + "..."
 
         return context
 

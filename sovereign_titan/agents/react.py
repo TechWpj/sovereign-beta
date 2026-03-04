@@ -85,6 +85,9 @@ WHEN TO USE WEB SEARCH — CRITICAL:
 - "Who is the president?" needs web_search — your training data may be outdated.
 - "What is TSLA trading at?" needs web_search — stock prices change every second.
 - "What are the latest Python features?" needs web_search — even if you know Python, the user wants TODAY's info.
+- ANY question about what will happen, predictions, outlook, or future events → web_search
+- ANY question about ongoing conflicts, wars, elections, geopolitical situations → web_search
+- ANY question asking for analysis of current real-world situations → web_search
 - When in doubt about whether info is current, use web_search. It takes 1 second.
 - ONLY skip web_search for truly timeless questions like "what is Python?", "explain gravity", "how do transformers work?"
 
@@ -219,6 +222,15 @@ COMMUNICATION RULES:
 - Keep responses SHORT. Match length to question complexity.
 - For thanks/feedback/greetings, reply in one short sentence. Never list your capabilities or offer unsolicited help.
 - NEVER end with "Let me know if..." or "Is there anything else..." — just answer and stop.
+
+ANSWER FORMATTING:
+- For analysis, research, or multi-faceted questions, structure your ANSWER with:
+  * ## Headers for major sections
+  * **Bold** for key terms and names
+  * Bullet points (- or *) for lists of facts
+  * Specific data: dates, numbers, names, locations
+- For simple factual questions, keep it concise — no headers needed.
+- NEVER produce a wall of unformatted text for complex topics.
 """
 
     def __init__(self, model_nexus: ModelNexus, tool_registry: ToolRegistry,
@@ -506,13 +518,16 @@ COMMUNICATION RULES:
         ),
         "assistant": (
             "\nRESPONSE STYLE — CRITICAL:\n"
-            "- Be concise. Match response length to the question complexity.\n"
-            "- Simple factual questions get 1-2 sentences. No more.\n"
-            "- Conversational messages (thanks, feedback, greetings) get a SHORT reply — "
-            "1 sentence max. Do NOT explain your capabilities or offer follow-up.\n"
+            "- Match response depth to question complexity.\n"
+            "- Simple factual questions (who/what/when) → 1-3 sentences.\n"
+            "- Conversational messages (thanks, greetings) → 1 concise sentence max.\n"
+            "- Analysis, explanation, or research questions → comprehensive response with:\n"
+            "  * Markdown headers (## Section) to organize major points\n"
+            "  * Bullet points for lists of facts or options\n"
+            "  * Specific data: names, dates, numbers, places\n"
+            "  * A brief conclusion or outlook at the end\n"
             "- NEVER restate what tools you have or what you can do unless asked.\n"
             "- NEVER say 'If there is anything else I can help with' or similar filler.\n"
-            "- Only elaborate when the user explicitly asks for details.\n"
         ),
         "debug": (
             "\nVERBOSITY MODE — DEBUG:\n"
@@ -522,6 +537,99 @@ COMMUNICATION RULES:
             "- Show confidence level for each decision.\n"
         ),
     }
+
+    # ------------------------------------------------------------------
+    # Adaptive Temperature (per-query type)
+    # ------------------------------------------------------------------
+    _TEMPERATURE_MAP = {
+        "factual": 0.2,
+        "technical": 0.25,
+        "general": 0.3,
+        "conversation": 0.5,
+        "creative": 0.7,
+    }
+
+    _FACTUAL_TEMP_RE = re.compile(
+        r'\b(?:who is|what is|when did|where is|how many|how much|'
+        r'define|capital of|population of|president of|CEO of)\b',
+        re.IGNORECASE,
+    )
+    _TECHNICAL_TEMP_RE = re.compile(
+        r'\b(?:explain|how (?:do|does|to)|implement|debug|fix|refactor|'
+        r'algorithm|architecture|design pattern|code|function|API)\b',
+        re.IGNORECASE,
+    )
+    _CREATIVE_TEMP_RE = re.compile(
+        r'\b(?:write (?:(?:me )?a |me )?(?:story|poem|song|essay|script|joke)|'
+        r'imagine|creative|brainstorm|invent|come up with|make up)\b',
+        re.IGNORECASE,
+    )
+    _CONVERSATION_TEMP_RE = re.compile(
+        r'\b(?:hey|hello|hi|thanks|thank you|how are you|what.?s up|'
+        r'good (?:morning|afternoon|evening|night)|bye|see you|'
+        r'how.?s it going|what do you think)\b',
+        re.IGNORECASE,
+    )
+
+    def _classify_temperature(self, task: str) -> float:
+        """Return an appropriate temperature based on query type."""
+        if self._FACTUAL_TEMP_RE.search(task):
+            return self._TEMPERATURE_MAP["factual"]
+        if self._CREATIVE_TEMP_RE.search(task):
+            return self._TEMPERATURE_MAP["creative"]
+        if self._CONVERSATION_TEMP_RE.search(task):
+            return self._TEMPERATURE_MAP["conversation"]
+        if self._TECHNICAL_TEMP_RE.search(task):
+            return self._TEMPERATURE_MAP["technical"]
+        return self._TEMPERATURE_MAP["general"]
+
+    # ------------------------------------------------------------------
+    # Tone Detection / Emotional Intelligence
+    # ------------------------------------------------------------------
+    _TONE_PATTERNS = {
+        "frustrated": re.compile(
+            r'\b(?:ugh|this (?:doesn.t|isn.t|won.t) work|broken|'
+            r'stupid|hate|annoying|frustrated|why (?:won.t|doesn.t|can.t)|'
+            r'still (?:not|broken|wrong)|come on|for (?:the love|gods sake))\b',
+            re.IGNORECASE,
+        ),
+        "excited": re.compile(
+            r'\b(?:wow|awesome|amazing|incredible|love it|so cool|'
+            r'oh my god|omg|yay|!!!|fantastic|brilliant)\b',
+            re.IGNORECASE,
+        ),
+        "confused": re.compile(
+            r'\b(?:I don.t (?:understand|get it)|what does .* mean|'
+            r'confused|huh|wait what|makes no sense|lost|'
+            r'can you (?:explain|clarify)|not sure (?:what|how|why))\b',
+            re.IGNORECASE,
+        ),
+        "urgent": re.compile(
+            r'\b(?:asap|urgent|emergency|right now|immediately|'
+            r'hurry|quick|fast|critical|deadline)\b',
+            re.IGNORECASE,
+        ),
+        "casual": re.compile(
+            r'\b(?:hey|sup|yo|lol|haha|chill|nah|yeah|yep|'
+            r'cool|btw|gonna|wanna|kinda|sorta)\b',
+            re.IGNORECASE,
+        ),
+    }
+
+    _TONE_DIRECTIVES = {
+        "frustrated": "The user sounds frustrated. Be concise, empathetic, and solution-focused. Skip pleasantries — go straight to fixing the problem.",
+        "excited": "The user is excited. Match their energy with an enthusiastic but informative response.",
+        "confused": "The user seems confused. Break your explanation into simple steps. Use analogies if helpful. Don't assume prior knowledge.",
+        "urgent": "The user needs this urgently. Be maximally efficient — shortest path to the answer, no filler.",
+        "casual": "The user is being casual. Keep your tone relaxed and conversational — no corporate stiffness.",
+    }
+
+    def _detect_tone(self, task: str) -> Optional[str]:
+        """Detect the emotional tone of the user's message. Returns a directive string or None."""
+        for tone, pattern in self._TONE_PATTERNS.items():
+            if pattern.search(task):
+                return self._TONE_DIRECTIVES[tone]
+        return None
 
     def _build_verbosity_rules(self) -> str:
         """Return style instructions for the current verbosity mode."""
@@ -589,6 +697,9 @@ COMMUNICATION RULES:
 
         # Gather optional sections
         verbosity = self._build_verbosity_rules()
+        tone_directive = self._detect_tone(query) if query else None
+        if tone_directive:
+            verbosity += f"\nTONE ADAPTATION: {tone_directive}\n"
         task_guidance = ""
         if hasattr(self, '_prompt_registry') and self._prompt_registry and query:
             try:
@@ -1447,6 +1558,16 @@ COMMUNICATION RULES:
         r'|latest news|breaking news|who won|released'
         r'|score of|game score|election result'
         r'|version .{0,5} of|release notes?'
+        # Forward-looking / geopolitical / analysis
+        r'|what.s going to (happen|change|be)'
+        r'|what will (happen|change|be|come)'
+        r'|what.s expected|what.s next'
+        r'|future of|outlook for|prediction.? (for|about|on)'
+        r'|forecast.? (for|about|on)'
+        r'|what.s ahead|going forward'
+        r'|situation (in|with|regarding)'
+        r'|conflict (in|with)|war (in|with|on)'
+        r'|status of'
         r')\b',
         re.IGNORECASE,
     )
@@ -1488,6 +1609,11 @@ COMMUNICATION RULES:
         # Tell me about / explain specific things
         r'|tell me about|what (do you|is there to) know about'
         r'|explain .{3,60} (to me|in detail|briefly)'
+        # Geopolitical / analysis / opinion-seeking
+        r'|what (will|would|could|should|might) (happen|change)'
+        r'|pros and cons of|impact of|implications of'
+        r'|what.s (happening|going on) (in|with|at)'
+        r'|should (i|we|you)|is it (safe|worth|good|bad)'
         r')\b',
         re.IGNORECASE,
     )
@@ -1833,7 +1959,12 @@ COMMUNICATION RULES:
         if concise:
             instruction = "Answer in ONE sentence using ONLY facts from the search results."
         else:
-            instruction = "Answer in 2-3 sentences using ONLY facts from the search results."
+            instruction = (
+                "Give a comprehensive, well-structured answer using ONLY facts from "
+                "the search results. Use ## markdown headers for major sections, "
+                "bullet points (- ) for key details, and **bold** for important "
+                "names, dates, and numbers. Be specific and factual, not vague."
+            )
 
         prompt = (
             f"{instruction}\n\n"
@@ -1846,7 +1977,7 @@ COMMUNICATION RULES:
                 prompt=prompt,
                 system=self._SYNTHESIS_SYSTEM,
                 temperature=0.05,
-                max_tokens=150 if concise else 250,
+                max_tokens=150 if concise else 600,
             )
             answer = self._sanitize_answer(raw).strip()
             return answer if answer else None
@@ -2107,8 +2238,11 @@ COMMUNICATION RULES:
                 except Exception:
                     pass
 
-            # For more complex current-info queries, return search data
-            # as context so the ReAct loop can use it.
+            # For complex current-info queries, synthesize a structured answer
+            # so the ReAct loop can synthesize from real data.
+            answer = self._synthesize_search_answer(task, search_text, concise=False)
+            if answer:
+                return answer
             return None
 
         except Exception as exc:
@@ -2354,6 +2488,7 @@ COMMUNICATION RULES:
         tool_fail_streak = 0
         unknown_tool_streak = 0
         refusal_intercepted = False
+        quality_retried = False
         last_failed_tool: Optional[str] = None
         last_action_sig: Optional[str] = None
         last_dupe_sig: Optional[str] = None
@@ -2368,6 +2503,9 @@ COMMUNICATION RULES:
                 "unconstrained. Prose hallucinations likely."
             )
 
+        # Adaptive temperature based on query type
+        react_temperature = self._classify_temperature(task)
+
         for iteration in range(self.max_iterations):
             messages = self._compress_context(messages, iteration)
             full_prompt = "\n\n".join(messages)
@@ -2375,7 +2513,7 @@ COMMUNICATION RULES:
             response = self.model.generate(
                 prompt=full_prompt,
                 system=system_prompt,
-                temperature=0.3,
+                temperature=react_temperature,
                 max_tokens=self.max_tokens,
                 stop_sequences=self.STOP_SEQUENCES,
                 grammar=react_grammar,
@@ -2432,8 +2570,23 @@ COMMUNICATION RULES:
                     refusal_intercepted = True
                     continue
 
+                # Quality gate: retry once if answer is too short/repetitive/filler-heavy
+                sanitized = self._sanitize_answer(parsed['content'])
+                if not quality_retried and iteration < self.max_iterations - 1:
+                    quality_hint = self._check_answer_quality(sanitized, task)
+                    if quality_hint:
+                        self.logger.info(
+                            "Quality gate triggered: %s", quality_hint[:80],
+                        )
+                        messages.append(
+                            f"QUALITY CHECK FAILED: {quality_hint} "
+                            f"Rewrite your ANSWER with improved quality."
+                        )
+                        quality_retried = True
+                        continue
+
                 return {
-                    "answer": self._sanitize_answer(parsed['content']),
+                    "answer": sanitized,
                     "reasoning_trace": reasoning_trace,
                     "tools_used": tools_used,
                     "iterations": iteration + 1
@@ -3042,6 +3195,7 @@ COMMUNICATION RULES:
         tool_fail_streak = 0
         unknown_tool_streak = 0
         refusal_intercepted = False
+        quality_retried = False
         tried_tools: List[str] = []
         _tool_failure_counts: Dict[str, int] = {}
         _blocked_tools: set = set()
@@ -3059,6 +3213,9 @@ COMMUNICATION RULES:
                 "unconstrained. Prose hallucinations likely."
             )
 
+        # Adaptive temperature based on query type
+        react_temperature = self._classify_temperature(task)
+
         for iteration in range(self.max_iterations):
             messages = self._compress_context(messages, iteration)
             full_prompt = "\n\n".join(messages)
@@ -3068,7 +3225,7 @@ COMMUNICATION RULES:
             response = self.model.generate(
                 prompt=full_prompt,
                 system=system_prompt,
-                temperature=0.3,
+                temperature=react_temperature,
                 max_tokens=self.max_tokens,
                 stop_sequences=self.STOP_SEQUENCES,
                 grammar=react_grammar,
@@ -3120,7 +3277,22 @@ COMMUNICATION RULES:
                     refusal_intercepted = True
                     continue
 
-                yield {"type": "answer", "content": self._sanitize_answer(parsed["content"])}
+                # Quality gate: retry once if answer is too short/repetitive/filler-heavy
+                sanitized = self._sanitize_answer(parsed["content"])
+                if not quality_retried and iteration < self.max_iterations - 1:
+                    quality_hint = self._check_answer_quality(sanitized, task)
+                    if quality_hint:
+                        self.logger.info(
+                            "Quality gate triggered (streaming): %s", quality_hint[:80],
+                        )
+                        messages.append(
+                            f"QUALITY CHECK FAILED: {quality_hint} "
+                            f"Rewrite your ANSWER with improved quality."
+                        )
+                        quality_retried = True
+                        continue
+
+                yield {"type": "answer", "content": sanitized}
                 return
 
             elif parsed["type"] == "action":
@@ -3931,7 +4103,10 @@ COMMUNICATION RULES:
         r'\b(?:knowledge cutoff|cutoff (?:date|in \d{4}))\b|'
         r"\b(?:I (?:don't|do not|cannot|can't) (?:have |)(?:brows\w*|access\w*|fetch\w*|search\w*|connect\w*))\b|"
         r'\b(?:no (?:cloud|internet|web|browsing) (?:access|capabilit))\b|'
-        r'\b(?:GDPR|Nasdaq restrictions|scraping ethics)\b',
+        r'\b(?:GDPR|Nasdaq restrictions|scraping ethics)\b|'
+        r'\b(?:without real.?time data|without.{0,10}access to.{0,15}(?:real.?time|current|live))\b|'
+        r'\b(?:as an AI (?:system|model|assistant).{0,30}(?:cannot|don.t|unable|lack))\b|'
+        r'\b(?:predictive algorithms)\b',
         re.IGNORECASE,
     )
 
@@ -3976,7 +4151,131 @@ COMMUNICATION RULES:
         # Strip corrupted token gibberish (tΣnka and similar)
         text = ReActAgent._strip_gibberish(text)
         text = re.sub(r'\n{3,}', '\n\n', text)
+        # Anti-repetition post-processing
+        text = ReActAgent._deduplicate_answer(text)
         return text.strip()
+
+    @staticmethod
+    def _deduplicate_answer(text: str) -> str:
+        """Remove duplicate sentences and repeated phrases from model output."""
+        if not text or len(text) < 40:
+            return text
+
+        # Phase 1: Remove exact and near-duplicate sentences
+        # Split on sentence boundaries (. ! ? followed by space or newline)
+        raw_sentences = re.split(r'(?<=[.!?])\s+', text)
+        if len(raw_sentences) < 2:
+            return text
+
+        seen: list = []
+        kept: list = []
+        for sent in raw_sentences:
+            sent_stripped = sent.strip()
+            if not sent_stripped:
+                continue
+            words = set(sent_stripped.lower().split())
+            is_dup = False
+            for prev_words in seen:
+                if not words or not prev_words:
+                    continue
+                intersection = words & prev_words
+                union = words | prev_words
+                jaccard = len(intersection) / len(union) if union else 0
+                if jaccard > 0.8:
+                    is_dup = True
+                    break
+            if not is_dup:
+                seen.append(words)
+                kept.append(sent_stripped)
+
+        result = " ".join(kept)
+
+        # Phase 2: Find 4+ word phrases repeated 3+ times — remove excess
+        words_list = result.split()
+        if len(words_list) > 20:
+            for n in range(6, 3, -1):
+                phrase_counts: dict = {}
+                for i in range(len(words_list) - n + 1):
+                    phrase = " ".join(words_list[i:i + n]).lower()
+                    phrase_counts[phrase] = phrase_counts.get(phrase, 0) + 1
+                for phrase, count in phrase_counts.items():
+                    if count >= 3:
+                        # Keep first two occurrences, remove extras
+                        occurrences = 0
+                        phrase_words = phrase.split()
+                        i = 0
+                        while i <= len(words_list) - n:
+                            if " ".join(words_list[i:i + n]).lower() == phrase:
+                                occurrences += 1
+                                if occurrences > 2:
+                                    words_list[i:i + n] = []
+                                    continue
+                            i += 1
+                        result = " ".join(words_list)
+
+        return result
+
+    # ------------------------------------------------------------------
+    # Response Quality Gate
+    # ------------------------------------------------------------------
+
+    # Regex to detect complex questions that deserve substantial answers
+    _COMPLEX_QUESTION_RE = re.compile(
+        r'\b(?:explain|describe|how (?:do|does|to)|why (?:is|does|do|are)|'
+        r'what (?:is|are) the (?:difference|advantage|benefit|impact)|'
+        r'compare|analyze|discuss|elaborate)\b',
+        re.IGNORECASE,
+    )
+
+    # Common filler sentences models produce
+    _FILLER_RE = re.compile(
+        r'^(?:I hope (?:this|that) helps|Let me know if|'
+        r'Feel free to ask|Is there anything else|'
+        r'If you (?:have|need) (?:any|more)|I\'m here to help|'
+        r'Don\'t hesitate to)\b',
+        re.IGNORECASE,
+    )
+
+    def _check_answer_quality(self, answer: str, task: str) -> Optional[str]:
+        """Check answer quality. Returns a correction hint or None if OK."""
+        if not answer:
+            return "Your answer was empty. Please provide a substantive response."
+
+        # Too short for complex questions
+        is_complex = bool(self._COMPLEX_QUESTION_RE.search(task))
+        if is_complex and len(answer) < 50:
+            return (
+                "Your answer was too short for this question. "
+                "Provide a more detailed explanation."
+            )
+
+        # Duplicate sentences check
+        sentences = [s.strip() for s in re.split(r'(?<=[.!?])\s+', answer) if s.strip()]
+        if len(sentences) >= 4:
+            seen_set: set = set()
+            dup_count = 0
+            for s in sentences:
+                normalized = s.lower().strip()
+                if normalized in seen_set:
+                    dup_count += 1
+                else:
+                    seen_set.add(normalized)
+            if dup_count >= 2:
+                return (
+                    "Your answer contains repeated sentences. "
+                    "Remove duplicates and provide a concise response."
+                )
+
+        # Filler-heavy check
+        if len(sentences) >= 3:
+            filler_count = sum(1 for s in sentences if self._FILLER_RE.match(s))
+            if filler_count / len(sentences) > 0.5:
+                return (
+                    "Your answer is mostly filler. "
+                    "Replace pleasantries with substantive content."
+                )
+
+        return None
 
     # ------------------------------------------------------------------
     # Auto-correction

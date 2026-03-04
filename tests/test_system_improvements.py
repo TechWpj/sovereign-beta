@@ -104,8 +104,11 @@ class TestConversationSession:
         assert ctx == ""
 
     def test_max_context_chars_respected(self):
-        """Context should be capped at the max chars limit."""
-        from sovereign_titan.memory.session import ConversationSession, _MAX_CONTEXT_CHARS
+        """Context should be capped at the configurable session context limit."""
+        from sovereign_titan.memory.session import ConversationSession
+        from sovereign_titan import settings
+
+        cap = settings.TITAN_SESSION_CONTEXT_CHARS
 
         session = ConversationSession()
         # Add many long turns
@@ -114,7 +117,7 @@ class TestConversationSession:
             session.record_turn("assistant", f"{'y' * 200} reply {i}")
 
         ctx = session.get_augmented_context("query")
-        assert len(ctx) <= _MAX_CONTEXT_CHARS + 10  # small tolerance
+        assert len(ctx) <= cap + 10  # small tolerance
 
     def test_session_wired_in_react_agent(self, react_agent):
         """ReAct agent should have a _session attribute."""

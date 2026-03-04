@@ -231,7 +231,7 @@ def create_enhanced_titan(config: Optional[Dict] = None):
         titan.inner_monologue = InnerMonologue(config={
             "idle_interval": settings.TITAN_CONSCIOUSNESS_INTERVAL,
             "min_interval": 60,
-            "max_tokens": 300,
+            "max_tokens": settings.TITAN_CONSCIOUSNESS_MAX_TOKENS,
         })
     else:
         titan.inner_monologue = None

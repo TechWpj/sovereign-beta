@@ -45,21 +45,33 @@ class ThoughtQualityScore:
         }
 
 
-# Axis weights for composite score
+# Axis weights for composite score (depth-weighted for reasoning quality)
 _WEIGHTS = {
-    "novelty": 0.30,
-    "depth": 0.25,
-    "actionability": 0.25,
+    "novelty": 0.25,
+    "depth": 0.35,
+    "actionability": 0.20,
     "grounding": 0.20,
 }
 
-# Scoring prompt — designed for ~30 token output at temp 0.1
+# Scoring prompt with calibration anchors for consistent grading
 _SCORE_PROMPT = (
-    "Rate this thought on 4 axes (0.0-1.0):\n"
-    "- novelty: genuinely new vs rehashing recent thoughts?\n"
-    "- depth: real reasoning vs surface observation?\n"
-    "- actionability: leads somewhere concrete?\n"
-    "- grounding: based on real data vs vague?\n\n"
+    "Rate this thought on 4 axes (0.0-1.0) using these calibration anchors:\n\n"
+    "NOVELTY (vs recent thoughts):\n"
+    "  0.2 = restates a recent thought with minor rewording\n"
+    "  0.5 = same topic as recent thoughts but adds a new angle or detail\n"
+    "  0.8 = explores a genuinely new topic, connection, or perspective\n\n"
+    "DEPTH (reasoning quality):\n"
+    "  0.2 = single surface observation with no reasoning\n"
+    "  0.5 = observation plus one layer of reasoning (because/therefore)\n"
+    "  0.8 = multi-step reasoning chain with synthesis or insight\n\n"
+    "ACTIONABILITY (leads somewhere):\n"
+    "  0.2 = purely abstract musing with no direction\n"
+    "  0.5 = identifies something to do but lacks specifics\n"
+    "  0.8 = proposes a concrete next step or testable hypothesis\n\n"
+    "GROUNDING (based on real data):\n"
+    "  0.2 = vague generalities with no specific references\n"
+    "  0.5 = references a real tool, event, or fact but loosely\n"
+    "  0.8 = cites specific data, names, timestamps, or tool outputs\n\n"
     "Recent thoughts for context:\n{recent_context}\n\n"
     "Thought to score:\n\"{thought_text}\"\n\n"
     "Reply ONLY with 4 numbers separated by spaces: novelty depth actionability grounding"
