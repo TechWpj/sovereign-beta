@@ -199,6 +199,31 @@ class _TokenBucket:
         return self.per / self.rate
 
 
+def _tokenize_preserving_format(text: str) -> list:
+    """Split text into streamable tokens that preserve markdown formatting.
+
+    Returns a list of strings where each token is either a word followed by
+    a space, or a newline character.  This keeps paragraph breaks, bullet
+    points, headers, and other markdown structure intact when streamed
+    word-by-word via SSE.
+    """
+    tokens: list = []
+    for line in text.split("\n"):
+        # Emit words on this line
+        words = line.split()
+        if words:
+            for w in words[:-1]:
+                tokens.append(w + " ")
+            # Last word on the line: no trailing space (newline follows)
+            tokens.append(words[-1])
+        # Emit the newline (even for blank lines — preserves paragraph breaks)
+        tokens.append("\n")
+    # Remove the trailing newline added after the last line
+    if tokens and tokens[-1] == "\n":
+        tokens.pop()
+    return tokens
+
+
 class TitanAPIServer:
     """
     REST API Server for Sovereign Titan.
@@ -2270,8 +2295,8 @@ class TitanAPIServer:
 
         # Stream the final answer as normal content deltas
         if answer_text:
-            words = answer_text.split()
-            for word in words:
+            tokens = _tokenize_preserving_format(answer_text)
+            for token in tokens:
                 chunk = {
                     "id": completion_id,
                     "object": "chat.completion.chunk",
@@ -2279,12 +2304,13 @@ class TitanAPIServer:
                     "model": model,
                     "choices": [{
                         "index": 0,
-                        "delta": {"content": word + " "},
+                        "delta": {"content": token},
                         "finish_reason": None,
                     }],
                 }
                 yield f"data: {json.dumps(chunk)}\n\n"
-                await asyncio.sleep(0.02)
+                if token != "\n":
+                    await asyncio.sleep(0.02)
 
         # Final stop chunk
         final_chunk = {
@@ -2406,8 +2432,8 @@ class TitanAPIServer:
 
         # Stream answer as word-level tokens
         if answer_text:
-            words = answer_text.split()
-            for word in words:
+            tokens = _tokenize_preserving_format(answer_text)
+            for token in tokens:
                 chunk = {
                     "id": completion_id,
                     "object": "chat.completion.chunk",
@@ -2415,12 +2441,13 @@ class TitanAPIServer:
                     "model": model,
                     "choices": [{
                         "index": 0,
-                        "delta": {"content": word + " "},
+                        "delta": {"content": token},
                         "finish_reason": None,
                     }],
                 }
                 yield f"data: {json.dumps(chunk)}\n\n"
-                await asyncio.sleep(0.02)
+                if token != "\n":
+                    await asyncio.sleep(0.02)
 
         # Final stop chunk
         final_chunk = {
@@ -2520,8 +2547,8 @@ class TitanAPIServer:
 
         # Stream the final answer as normal content deltas
         if answer_text:
-            words = answer_text.split()
-            for word in words:
+            tokens = _tokenize_preserving_format(answer_text)
+            for token in tokens:
                 chunk = {
                     "id": completion_id,
                     "object": "chat.completion.chunk",
@@ -2529,12 +2556,13 @@ class TitanAPIServer:
                     "model": model,
                     "choices": [{
                         "index": 0,
-                        "delta": {"content": word + " "},
+                        "delta": {"content": token},
                         "finish_reason": None,
                     }],
                 }
                 yield f"data: {json.dumps(chunk)}\n\n"
-                await asyncio.sleep(0.02)
+                if token != "\n":
+                    await asyncio.sleep(0.02)
 
         # Final stop chunk
         final_chunk = {
@@ -2553,9 +2581,9 @@ class TitanAPIServer:
 
     async def _stream_response(self, text: str, completion_id: str, model: str):
         """Stream response as SSE events."""
-        words = text.split()
+        tokens = _tokenize_preserving_format(text)
 
-        for word in words:
+        for token in tokens:
             chunk = {
                 "id": completion_id,
                 "object": "chat.completion.chunk",
@@ -2563,12 +2591,13 @@ class TitanAPIServer:
                 "model": model,
                 "choices": [{
                     "index": 0,
-                    "delta": {"content": word + " "},
+                    "delta": {"content": token},
                     "finish_reason": None,
                 }],
             }
             yield f"data: {json.dumps(chunk)}\n\n"
-            await asyncio.sleep(0.02)
+            if token != "\n":
+                await asyncio.sleep(0.02)
 
         final_chunk = {
             "id": completion_id,
