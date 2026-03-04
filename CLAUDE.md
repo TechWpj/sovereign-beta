@@ -27,9 +27,16 @@ pip install llama-cpp-python --force-reinstall --no-cache-dir \
 - **Architecture**: gfx1100 (RDNA 3, Navi 31)
 - Always specify `-DAMDGPU_TARGETS=gfx1100` when building HIP code
 
+### Flash Attention
+- `TITAN_FLASH_ATTN=true` works on gfx1100 with HIP + **f16 KV cache** (default)
+- **Do NOT** combine flash_attn with q8_0/q4_0 KV cache — llama.cpp requires flash_attn for quantized KV, but the quantized KV path crashes on Windows ROCm
+- rocWMMA headers cloned to `C:\Users\treyd\rocwmma_include\` for future WMMA testing
+- Performance: ~52 tokens/sec prompt eval, ~78 tokens/sec generation with flash_attn=true
+
 ### Important Rules
 - **NEVER** build or install llama-cpp-python with Vulkan backend
 - **NEVER** use `-DGGML_VULKAN=ON` — always use `-DGGML_HIP=ON`
+- **NEVER** combine `TITAN_FLASH_ATTN=true` with quantized KV cache (q8_0/q4_0) — crashes on Windows ROCm
 - If llama-cpp-python is missing `ggml-hip.dll`, it needs to be rebuilt with HIP
 - The presence of `ggml-vulkan.dll` without `ggml-hip.dll` means the wrong backend was used
 

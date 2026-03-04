@@ -101,8 +101,8 @@ TITAN_CODING_GPU_LAYERS: int = int(os.environ.get("TITAN_CODING_GPU_LAYERS", "-1
 # ---------------------------------------------------------------------------
 # KV Cache / Inference Tuning (Phase 1)
 # ---------------------------------------------------------------------------
-TITAN_FLASH_ATTN: bool = _bool(os.environ.get("TITAN_FLASH_ATTN", "false"))
-"""Enable flash attention (may not be available on all GPU architectures)."""
+TITAN_FLASH_ATTN: bool = _bool(os.environ.get("TITAN_FLASH_ATTN", "true"))
+"""Flash attention — reduces memory during inference on RDNA3 (gfx1100). Requires f16 KV cache."""
 
 TITAN_N_THREADS: int = int(os.environ.get("TITAN_N_THREADS", "0"))
 """Number of CPU threads for inference (0 = auto-detect)."""

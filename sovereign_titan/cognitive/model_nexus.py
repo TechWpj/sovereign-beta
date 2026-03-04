@@ -105,10 +105,16 @@ class LlamaCppBackend(InferenceBackend):
             extra_kv_kwargs["type_k"] = kv_type_map[kv_type]
             extra_kv_kwargs["type_v"] = kv_type_map[kv_type]
 
+        # Flash attention requires batch sizes padded to 16
+        n_batch = 2048
+        if settings.TITAN_FLASH_ATTN:
+            n_batch = (n_batch + 15) // 16 * 16  # Ensure multiple of 16
+
         self._llm = Llama(
             model_path=model_path,
             n_gpu_layers=n_gpu_layers,
             n_ctx=n_ctx,
+            n_batch=n_batch,
             n_threads=n_threads,
             n_threads_batch=n_threads_batch,
             offload_kqv=settings.TITAN_OFFLOAD_KQV,

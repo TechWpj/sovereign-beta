@@ -2170,26 +2170,47 @@ class TitanAPIServer:
         conv_ctx: str = "",
     ):
         """Stream ReAct agent steps as SSE events, then stream the final answer."""
+        import queue as _queue
+
         loop = asyncio.get_event_loop()
-        gen = self.react_agent.run_streaming(
-            task,
-            context=conv_ctx or None,
-            system_prompt_override=system_prompt,
-        )
+        step_queue: _queue.Queue = _queue.Queue()
+
+        def _run_agent():
+            """Run the synchronous generator in a thread, pushing steps to a queue."""
+            try:
+                gen = self.react_agent.run_streaming(
+                    task,
+                    context=conv_ctx or None,
+                    system_prompt_override=system_prompt,
+                )
+                for step in gen:
+                    step_queue.put(step)
+                step_queue.put(None)  # Sentinel: done
+            except Exception as exc:
+                step_queue.put({"type": "error", "content": str(exc)})
+                step_queue.put(None)
+
+        # Start agent in a background thread (no GPU scheduler lock needed —
+        # the synchronous generator manages its own blocking calls)
+        agent_future = loop.run_in_executor(None, _run_agent)
 
         answer_text = ""
 
-        def _next(g):
-            try:
-                return next(g)
-            except StopIteration:
-                return None
-
         try:
             while True:
-                async with gpu_scheduler.acquire(P0_CRITICAL):
-                    step = await loop.run_in_executor(None, _next, gen)
+                # Poll the queue without blocking the event loop
+                step = None
+                while step is None:
+                    try:
+                        step = step_queue.get_nowait()
+                    except _queue.Empty:
+                        await asyncio.sleep(0.05)
+
                 if step is None:
+                    break  # Sentinel — generator exhausted
+
+                if step["type"] == "error":
+                    answer_text = f"An error occurred during tool execution: {step['content']}"
                     break
 
                 if step["type"] == "answer":
@@ -2228,6 +2249,9 @@ class TitanAPIServer:
         except Exception as exc:
             self.logger.error(f"Agent streaming error: {exc}")
             answer_text = f"An error occurred during tool execution: {exc}"
+
+        # Ensure the thread finishes
+        await agent_future
 
         # Clean up answer text (strip <think> tags, ReAct markers, etc.)
         if answer_text:
