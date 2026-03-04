@@ -2249,32 +2249,50 @@ ANSWER FORMATTING:
             self.logger.debug("Pre-search current info failed: %s", exc)
             return None
 
-    def _auto_search_context(self, task: str) -> Optional[str]:
-        """Auto-search for knowledge-gap queries and return results as context.
+    # Queries that are clearly NOT search-worthy: greetings, commands, etc.
+    _NO_SEARCH_RE = re.compile(
+        r'^(?:please\s+)?('
+        r'hi\b|hello\b|hey\b|thanks\b|thank you|good (morning|afternoon|evening|night)'
+        r'|open\b|launch\b|start\b|run\b|play\b|close\b|kill\b|stop\b'
+        r'|set\b|turn\b|mute\b|unmute\b|install\b|uninstall\b|delete\b'
+        r'|create\b|write\b|read\b|move\b|copy\b|paste\b|click\b'
+        r'|scroll\b|type\b|press\b|take\b|capture\b|minimize\b|maximize\b'
+        r'|snap\b|focus\b|list windows'
+        r'|what time|what.s the time|current time|what.s the date'
+        r'|what.s on.*(screen|display)|describe.*(screen|desktop)'
+        r'|top.*(process|memory|cpu)|what.*(process|app).*(running|open)'
+        r'|what apps?.*(installed|have)'
+        r'|who are you|what are you|what.s your name'
+        r')',
+        re.IGNORECASE,
+    )
 
-        Unlike _pre_search_current_info (which returns a final answer),
-        this returns raw search context that gets injected into the
-        model's prompt so it can synthesize a better answer from real
-        data instead of relying on its limited training knowledge.
+    def _auto_search_context(self, task: str) -> Optional[str]:
+        """Auto-search for ANY informational query and inject results as context.
+
+        The local model's training data is limited and often stale.  Rather
+        than trying to enumerate every possible "search-worthy" query with
+        narrow regexes, we now DEFAULT to searching for any query that isn't
+        a command/action.  This ensures the model always has real data to
+        work with instead of hallucinating or refusing.
 
         Returns a context string or None.
         """
-        # Skip "do" tasks — they go through execution paths / tools
-        if self._DO_TASK_RE.search(task):
+        # Skip obvious non-search tasks (greetings, commands, system queries)
+        if self._NO_SEARCH_RE.search(task):
             return None
 
-        # Already handled by _pre_search_current_info (tier 1)
+        # Already handled by _pre_search_current_info (tier 1 fast-path)
         if self._CURRENT_INFO_RE.search(task):
             return None
-        # Implicit present-tense president-type queries also handled by tier 1
         if re.search(
             r'^who is the (president|prime minister|ceo|pope|king|queen)',
             task, re.IGNORECASE,
         ):
             return None
 
-        # Check if this query would benefit from search context
-        if not self._SEARCH_BENEFICIAL_RE.search(task):
+        # Very short queries (< 3 words) are likely commands, not searches
+        if len(task.split()) < 3:
             return None
 
         search_tool = self.tools.get("web_search")
@@ -2296,8 +2314,9 @@ ANSWER FORMATTING:
                 search_text = search_text[:2000]
 
             return (
-                f"[WEB SEARCH RESULTS for context — synthesize these "
-                f"into a clear, concise answer. Do NOT list raw results.]\n"
+                f"[WEB SEARCH RESULTS — use these to answer the user's query. "
+                f"You HAVE internet access through your web_search tool. "
+                f"Synthesize a helpful answer from these results.]\n"
                 f"{search_text}"
             )
 
@@ -4101,12 +4120,18 @@ ANSWER FORMATTING:
     _REFUSAL_RE = re.compile(
         r'\b(?:developed by (?:Microsoft|OpenAI|Google|Meta|Anthropic))\b|'
         r'\b(?:knowledge cutoff|cutoff (?:date|in \d{4}))\b|'
-        r"\b(?:I (?:don't|do not|cannot|can't) (?:have |)(?:brows\w*|access\w*|fetch\w*|search\w*|connect\w*))\b|"
-        r'\b(?:no (?:cloud|internet|web|browsing) (?:access|capabilit))\b|'
+        r"\b(?:I (?:don't|do not|cannot|can't) (?:have |)(?:brows\w*|access\w*|fetch\w*|search\w*|connect\w*|retriev\w*))\b|"
+        r'\b(?:no (?:cloud|internet|web|browsing|network) (?:access|capabilit))\b|'
         r'\b(?:GDPR|Nasdaq restrictions|scraping ethics)\b|'
         r'\b(?:without real.?time data|without.{0,10}access to.{0,15}(?:real.?time|current|live))\b|'
         r'\b(?:as an AI (?:system|model|assistant).{0,30}(?:cannot|don.t|unable|lack))\b|'
-        r'\b(?:predictive algorithms)\b',
+        r'\b(?:predictive algorithms)\b|'
+        r"\b(?:I (?:don't|do not|cannot|can't) (?:access|browse|search|connect to|reach) the (?:internet|web|network))\b|"
+        r'\b(?:(?:don.t|do not|lack|no) (?:have )?(?:direct |real.?time )?(?:access to|connection to) (?:the )?(?:internet|web))\b|'
+        r"\b(?:(?:I'm|I am) (?:not able|unable) to (?:access|browse|search|connect|fetch|retrieve))\b|"
+        r"\b(?:(?:I'm|I am) (?:a |an )?(?:offline|local) (?:AI|model|assistant|system))\b|"
+        r'\b(?:not connected to (?:the )?(?:internet|web|network))\b|'
+        r'\b(?:my (?:training )?data (?:only )?(?:goes|extends|covers) (?:up )?to)\b',
         re.IGNORECASE,
     )
 
