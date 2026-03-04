@@ -63,6 +63,7 @@ class LlamaCppBackend(InferenceBackend):
         self._llm: Any = None
         self._model_path: Optional[str] = None
         self._lock = threading.Lock()  # Prevent concurrent llama_decode calls
+        self._chat_waiting = threading.Event()  # Set when chat needs the model
         self.logger = logging.getLogger("LlamaCppBackend")
 
     @staticmethod
@@ -148,10 +149,21 @@ class LlamaCppBackend(InferenceBackend):
             self.logger.error(f"Download failed: {e}")
             return None
 
+    @property
+    def chat_waiting(self) -> bool:
+        """True when a chat request is queued and waiting for the model."""
+        return self._chat_waiting.is_set()
+
     def generate(self, prompt: str, max_tokens: int, temperature: float,
                  top_p: float, stop: Optional[List[str]],
                  repeat_penalty: float = 1.2,
-                 grammar: Optional[Any] = None) -> Dict[str, Any]:
+                 grammar: Optional[Any] = None,
+                 priority: str = "normal") -> Dict[str, Any]:
+        """Generate text.  *priority* can be ``"chat"`` (high) or ``"normal"`` (low).
+
+        When a chat-priority call arrives while a normal call holds the lock,
+        consciousness callers that check ``chat_waiting`` can choose to yield.
+        """
         call_kwargs: Dict[str, Any] = dict(
             max_tokens=max_tokens,
             temperature=temperature,
@@ -161,8 +173,19 @@ class LlamaCppBackend(InferenceBackend):
         )
         if grammar is not None:
             call_kwargs["grammar"] = grammar
-        with self._lock:
-            output = self._llm(prompt, **call_kwargs)
+
+        if priority == "chat":
+            # Signal consciousness that chat is waiting
+            self._chat_waiting.set()
+            try:
+                with self._lock:
+                    output = self._llm(prompt, **call_kwargs)
+            finally:
+                self._chat_waiting.clear()
+        else:
+            with self._lock:
+                output = self._llm(prompt, **call_kwargs)
+
         text = output["choices"][0]["text"]
         tokens = output["usage"]["completion_tokens"]
         return {"text": text, "tokens_generated": tokens}
@@ -429,19 +452,31 @@ class ModelNexus:
     # Generation
     # ------------------------------------------------------------------
 
+    @property
+    def chat_waiting(self) -> bool:
+        """True when a chat request is queued and waiting for the model."""
+        if self._backend and hasattr(self._backend, "chat_waiting"):
+            return self._backend.chat_waiting
+        return False
+
     def generate(self, prompt: str, temperature: float = 0.7,
                  max_tokens: int = 2048, system: Optional[str] = None,
                  top_p: float = 0.9, stop_sequences: Optional[List[str]] = None,
                  grammar: Optional[Any] = None,
-                 repeat_penalty: Optional[float] = None) -> str:
-        """Generate text. Returns generated string."""
+                 repeat_penalty: Optional[float] = None,
+                 priority: str = "normal") -> str:
+        """Generate text. Returns generated string.
+
+        *priority* ``"chat"`` signals that a user request is waiting
+        and consciousness should yield.
+        """
         # Check cache first
         if self._cache and self._cache.should_cache(system):
             cached = self._cache.get(prompt, system, temperature, max_tokens)
             if cached is not None:
                 return cached.get("text", "")
 
-        result = self._generate_internal(prompt, system, max_tokens, temperature, top_p, stop_sequences, grammar=grammar, repeat_penalty=repeat_penalty)
+        result = self._generate_internal(prompt, system, max_tokens, temperature, top_p, stop_sequences, grammar=grammar, repeat_penalty=repeat_penalty, priority=priority)
 
         # Store in cache
         if self._cache and self._cache.should_cache(system):
@@ -458,7 +493,8 @@ class ModelNexus:
                            top_p: float = 0.9,
                            stop_sequences: Optional[List[str]] = None,
                            grammar: Optional[Any] = None,
-                           repeat_penalty: Optional[float] = None) -> Dict[str, Any]:
+                           repeat_penalty: Optional[float] = None,
+                           priority: str = "normal") -> Dict[str, Any]:
         """Internal generation returning full result dict."""
         start_time = time.time()
         self.inference_count += 1
@@ -468,6 +504,17 @@ class ModelNexus:
 
         try:
             formatted = self._format_prompt(prompt, system_prompt)
+
+            # Safety: truncate prompt if it would exceed context window
+            # Conservative estimate: 1 token ≈ 3 chars (accounts for special tokens)
+            max_prompt_chars = int((self.max_context - max_tokens) * 3)
+            if max_prompt_chars > 0 and len(formatted) > max_prompt_chars:
+                self.logger.warning(
+                    "Prompt too large (%d chars > %d limit), truncating",
+                    len(formatted), max_prompt_chars,
+                )
+                formatted = formatted[:max_prompt_chars]
+
             backend_kwargs: Dict[str, Any] = dict(
                 max_tokens=max_tokens,
                 temperature=temperature,
@@ -478,6 +525,8 @@ class ModelNexus:
                 backend_kwargs["grammar"] = grammar
             if repeat_penalty is not None:
                 backend_kwargs["repeat_penalty"] = repeat_penalty
+            if priority != "normal":
+                backend_kwargs["priority"] = priority
             raw = self._backend.generate(formatted, **backend_kwargs)
 
             text = raw["text"]
@@ -502,7 +551,17 @@ class ModelNexus:
         except Exception as e:
             self.logger.error(f"Generation error: {e}")
             self._stats["errors"] += 1
-            return self._simulate_generation(prompt, system_prompt, max_tokens, temperature)
+            # Return empty result instead of simulation — simulation mode
+            # poisons all subsequent calls and produces garbage.
+            return {
+                "text": "",
+                "tokens_generated": 0,
+                "inference_time": time.time() - start_time,
+                "tokens_per_second": 0,
+                "model": self._backend.model_name if self._backend else "unknown",
+                "simulation": False,
+                "error": str(e),
+            }
 
     def _format_prompt(self, user_prompt: str, system_prompt: Optional[str] = None) -> str:
         """Format prompt for the loaded model using the template registry."""

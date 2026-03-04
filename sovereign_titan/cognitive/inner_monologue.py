@@ -911,6 +911,11 @@ class InnerMonologue:
                     logger.debug("Model busy, skipping consciousness cycle")
                     continue
 
+                # Yield to chat — skip cycle if a user request is waiting
+                if getattr(self._model, "chat_waiting", False) is True:
+                    logger.debug("Chat request waiting, skipping consciousness cycle")
+                    continue
+
                 # Skip if paused (user interaction cooldown)
                 if time.time() < self._pause_until:
                     logger.debug("Paused after user interaction, skipping")
@@ -2041,6 +2046,11 @@ class InnerMonologue:
     ) -> Optional[str]:
         """Acquire model lock, generate a thought, store and broadcast it."""
         if not self._model:
+            return None
+
+        # Yield to chat — don't start a thought if a user request is waiting
+        if getattr(self._model, "chat_waiting", False) is True:
+            logger.debug("Consciousness skipping thought — chat request waiting")
             return None
 
         system = self._build_thought_prompt(category)
@@ -3734,6 +3744,11 @@ class InnerMonologue:
         _I = re.IGNORECASE | re.DOTALL
 
         for step_i in range(max_steps):
+            # Yield to chat if a user request is waiting
+            if getattr(self._model, "chat_waiting", False) is True:
+                logger.debug("Consciousness yielding to chat request (step %d)", step_i)
+                return ("", steps)
+
             full_prompt = "\n\n".join(messages)
 
             async with gpu_scheduler.acquire(P2_LOW):

@@ -395,6 +395,7 @@ ANSWER FORMATTING:
                 system="Synthesize step results into a clear answer.",
                 temperature=0.3,
                 max_tokens=512,
+                priority="chat",
             )
         except Exception:
             answer = "\n".join(step_summaries)
@@ -684,6 +685,7 @@ ANSWER FORMATTING:
                 used += len(content)
 
         # Inject consciousness context (if workspace available)
+        # Capped at 2000 chars to avoid blowing the context window
         workspace = getattr(self, '_workspace', None)
         if workspace:
             try:
@@ -691,6 +693,8 @@ ANSWER FORMATTING:
                 if consciousness_ledger and consciousness_ledger.sections:
                     cs_summary = consciousness_ledger.get_summary()
                     if cs_summary:
+                        if len(cs_summary) > 2000:
+                            cs_summary = cs_summary[:2000] + "\n... (truncated)"
                         base += f"\n[Consciousness]:\n{cs_summary}\n"
             except Exception:
                 pass
@@ -819,6 +823,7 @@ ANSWER FORMATTING:
                 system=system_prompt,
                 temperature=0.2,
                 max_tokens=200,
+                priority="chat",
             )
             # Only keep it if it actually has numbered steps or chain notation
             if raw_plan and (re.search(r'\d+\.', raw_plan) or '>>' in raw_plan):
@@ -1738,6 +1743,7 @@ ANSWER FORMATTING:
                 ),
                 temperature=0.3,
                 max_tokens=500,
+                priority="chat",
             )
             if answer:
                 answer = self._sanitize_answer(answer).strip()
@@ -1978,6 +1984,7 @@ ANSWER FORMATTING:
                 system=self._SYNTHESIS_SYSTEM,
                 temperature=0.05,
                 max_tokens=150 if concise else 600,
+                priority="chat",
             )
             answer = self._sanitize_answer(raw).strip()
             return answer if answer else None
@@ -2172,6 +2179,7 @@ ANSWER FORMATTING:
                     prompt=synth_prompt,
                     temperature=0.7,
                     max_tokens=256,
+                    priority="chat",
                 )
             except Exception:
                 pass
@@ -2571,6 +2579,7 @@ ANSWER FORMATTING:
                 max_tokens=self.max_tokens,
                 stop_sequences=self.STOP_SEQUENCES,
                 grammar=react_grammar,
+                priority="chat",
             )
 
             parsed = self._parse_response(response)
@@ -3295,6 +3304,7 @@ ANSWER FORMATTING:
                 max_tokens=self.max_tokens,
                 stop_sequences=self.STOP_SEQUENCES,
                 grammar=react_grammar,
+                priority="chat",
             )
 
             parsed = self._parse_response(response)

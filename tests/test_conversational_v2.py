@@ -35,9 +35,9 @@ def _make_agent(**overrides):
 # ===================================================================
 
 class TestContextWindowExpansion:
-    def test_context_length_default_131k(self):
+    def test_context_length_default_32k(self):
         from sovereign_titan import settings
-        assert settings.TITAN_CONTEXT_LENGTH == 131072
+        assert settings.TITAN_CONTEXT_LENGTH == 32768
 
     def test_session_context_chars_setting_exists(self):
         from sovereign_titan import settings
