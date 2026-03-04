@@ -24,6 +24,11 @@ from sovereign_titan.tools.document import DocumentTool
 from sovereign_titan.tools.user_credentials import UserCredentialsTool
 from sovereign_titan.tools.claude_code import ClaudeCodeTool
 from sovereign_titan.tools.academic_search import AcademicSearchTool
+from sovereign_titan.tools.network_monitor import NetworkMonitorTool
+from sovereign_titan.tools.encrypted_traffic import EncryptedTrafficTool
+from sovereign_titan.tools.dns_intel import DNSIntelTool
+from sovereign_titan.tools.port_scanner import PortScannerTool
+from sovereign_titan.tools.ids_tool import IDSTool
 
 
 class ToolRegistry:
@@ -64,6 +69,11 @@ class ToolRegistry:
             UserCredentialsTool(),
             ClaudeCodeTool(),
             AcademicSearchTool(),
+            NetworkMonitorTool(),
+            EncryptedTrafficTool(),
+            DNSIntelTool(),
+            PortScannerTool(),
+            IDSTool(),
         ]
 
         for tool in default_tools:

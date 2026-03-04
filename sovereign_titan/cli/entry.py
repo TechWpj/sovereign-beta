@@ -780,6 +780,98 @@ def create_enhanced_titan(config: Optional[Dict] = None):
         logging.getLogger("entry").debug("SelfImprovementLog init failed: %s", exc)
         titan._self_improve_log = None
 
+    # ---------------------------------------------------------------
+    # Advanced Security Abilities (Phase 7)
+    # ---------------------------------------------------------------
+    titan._network_monitor = None
+    titan._encrypted_traffic_analyzer = None
+    titan._dns_intel_engine = None
+    titan._ids_engine = None
+
+    if settings.TITAN_SECURITY_NETWORK_MONITOR_ENABLED:
+        try:
+            from sovereign_titan.security.network_monitor import NetworkMonitor
+            titan._network_monitor = NetworkMonitor(
+                geoip_cache_ttl=settings.TITAN_SECURITY_GEOIP_CACHE_TTL,
+            )
+        except Exception as exc:
+            import logging
+            logging.getLogger("entry").debug("NetworkMonitor init failed: %s", exc)
+
+    if settings.TITAN_SECURITY_ENCRYPTED_TRAFFIC_ENABLED:
+        try:
+            from sovereign_titan.security.encrypted_traffic import EncryptedTrafficAnalyzer
+            titan._encrypted_traffic_analyzer = EncryptedTrafficAnalyzer(
+                cert_check_timeout=settings.TITAN_SECURITY_CERT_CHECK_TIMEOUT,
+            )
+        except Exception as exc:
+            import logging
+            logging.getLogger("entry").debug("EncryptedTrafficAnalyzer init failed: %s", exc)
+
+    if settings.TITAN_SECURITY_DNS_INTEL_ENABLED:
+        try:
+            from sovereign_titan.security.dns_intel import DNSIntelligenceEngine
+            titan._dns_intel_engine = DNSIntelligenceEngine(
+                threat_feed_path=settings.TITAN_SECURITY_THREAT_FEED_PATH,
+            )
+        except Exception as exc:
+            import logging
+            logging.getLogger("entry").debug("DNSIntelligenceEngine init failed: %s", exc)
+
+    if settings.TITAN_SECURITY_IDS_ENABLED:
+        try:
+            from sovereign_titan.security.ids_engine import IDSEngine
+            titan._ids_engine = IDSEngine()
+        except Exception as exc:
+            import logging
+            logging.getLogger("entry").debug("IDSEngine init failed: %s", exc)
+
+    # Wire security subsystem instances into tools (for shared state)
+    import logging as _logging_mod
+    _entry_log = _logging_mod.getLogger("entry")
+    try:
+        if titan.tool_registry:
+            nm_tool = titan.tool_registry.get("network_monitor")
+            if nm_tool and titan._network_monitor:
+                nm_tool._monitor = titan._network_monitor
+
+            et_tool = titan.tool_registry.get("encrypted_traffic")
+            if et_tool:
+                if titan._encrypted_traffic_analyzer:
+                    et_tool._analyzer = titan._encrypted_traffic_analyzer
+                if titan._network_monitor:
+                    et_tool._network_monitor = titan._network_monitor
+
+            dns_tool = titan.tool_registry.get("dns_intel")
+            if dns_tool:
+                if titan._dns_intel_engine:
+                    dns_tool._engine = titan._dns_intel_engine
+                if titan._network_monitor:
+                    dns_tool._network_monitor = titan._network_monitor
+
+            ps_tool = titan.tool_registry.get("port_scanner")
+            if ps_tool and settings.TITAN_SECURITY_PORT_SCANNER_ENABLED:
+                try:
+                    from sovereign_titan.security.port_scanner import PortScanner
+                    ps_tool._scanner = PortScanner(
+                        max_threads=settings.TITAN_SECURITY_PORT_SCANNER_MAX_THREADS,
+                        connect_timeout=settings.TITAN_SECURITY_PORT_SCANNER_TIMEOUT,
+                        baseline_path=settings.TITAN_SECURITY_PORT_BASELINE_PATH,
+                    )
+                except Exception as exc:
+                    _entry_log.debug("PortScanner init failed: %s", exc)
+
+            ids_tool = titan.tool_registry.get("ids_scan")
+            if ids_tool:
+                if titan._ids_engine:
+                    ids_tool._engine = titan._ids_engine
+                if titan._network_monitor:
+                    ids_tool._network_monitor = titan._network_monitor
+                if titan._dns_intel_engine:
+                    ids_tool._dns_engine = titan._dns_intel_engine
+    except Exception as exc:
+        _entry_log.debug("Security tool wiring failed: %s", exc)
+
     # Wire subsystems into consciousness
     if titan.inner_monologue:
         titan.inner_monologue.wire_subsystems(
@@ -800,6 +892,10 @@ def create_enhanced_titan(config: Optional[Dict] = None):
             metacognitive=titan._metacognitive,
             temporal_patterns=titan._temporal_patterns,
             self_improve_log=getattr(titan, '_self_improve_log', None),
+            network_monitor=titan._network_monitor,
+            encrypted_traffic_analyzer=titan._encrypted_traffic_analyzer,
+            dns_intel_engine=titan._dns_intel_engine,
+            ids_engine=titan._ids_engine,
         )
 
     return titan

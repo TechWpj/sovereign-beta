@@ -257,6 +257,11 @@ RESOURCE_BOUNDS: Dict[str, Dict[str, Any]] = {
     "external_ai": {"timeout": 120, "max_output_chars": 50000},
     "claude_code": {"timeout": 600, "max_output_chars": 50000},
     "academic_search": {"timeout": 15, "rate_limit_per_minute": 20},
+    "network_monitor": {"timeout": 15},
+    "encrypted_traffic": {"timeout": 30},
+    "dns_intel": {"timeout": 15},
+    "port_scanner": {"timeout": 60},
+    "ids_scan": {"timeout": 30},
 }
 
 # Rate limiting state

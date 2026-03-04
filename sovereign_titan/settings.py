@@ -446,6 +446,45 @@ TITAN_SECURITY_SAFE_PROCESSES: str = os.environ.get("TITAN_SECURITY_SAFE_PROCESS
 """Comma-separated list of additional never-kill safe process names."""
 
 # ---------------------------------------------------------------------------
+# Advanced Security Abilities (Phase 7)
+# ---------------------------------------------------------------------------
+TITAN_SECURITY_NETWORK_MONITOR_ENABLED: bool = _bool(os.environ.get("TITAN_SECURITY_NETWORK_MONITOR_ENABLED", "true"))
+"""Enable real-time network traffic monitor (replaces PowerShell gathering)."""
+
+TITAN_SECURITY_GEOIP_CACHE_TTL: int = int(os.environ.get("TITAN_SECURITY_GEOIP_CACHE_TTL", "3600"))
+"""GeoIP cache TTL in seconds."""
+
+TITAN_SECURITY_ENCRYPTED_TRAFFIC_ENABLED: bool = _bool(os.environ.get("TITAN_SECURITY_ENCRYPTED_TRAFFIC_ENABLED", "true"))
+"""Enable encrypted traffic analyzer (TLS/SSL pattern analysis)."""
+
+TITAN_SECURITY_CERT_CHECK_TIMEOUT: int = int(os.environ.get("TITAN_SECURITY_CERT_CHECK_TIMEOUT", "5"))
+"""Timeout in seconds for TLS certificate validation checks."""
+
+TITAN_SECURITY_DNS_INTEL_ENABLED: bool = _bool(os.environ.get("TITAN_SECURITY_DNS_INTEL_ENABLED", "true"))
+"""Enable DNS intelligence and threat detection."""
+
+TITAN_SECURITY_THREAT_FEED_PATH: str = os.environ.get("TITAN_SECURITY_THREAT_FEED_PATH", "./workspace/security/threat_domains.txt")
+"""Path to user-expandable threat domain list file."""
+
+TITAN_SECURITY_PORT_SCANNER_ENABLED: bool = _bool(os.environ.get("TITAN_SECURITY_PORT_SCANNER_ENABLED", "true"))
+"""Enable port scanner and service fingerprinting."""
+
+TITAN_SECURITY_PORT_BASELINE_PATH: str = os.environ.get("TITAN_SECURITY_PORT_BASELINE_PATH", "./workspace/security/port_baseline.json")
+"""Path for port scan baseline persistence."""
+
+TITAN_SECURITY_PORT_SCANNER_MAX_THREADS: int = int(os.environ.get("TITAN_SECURITY_PORT_SCANNER_MAX_THREADS", "50"))
+"""Maximum threads for remote port scanning."""
+
+TITAN_SECURITY_PORT_SCANNER_TIMEOUT: float = float(os.environ.get("TITAN_SECURITY_PORT_SCANNER_TIMEOUT", "2.0"))
+"""Per-port connect timeout in seconds for remote scanning."""
+
+TITAN_SECURITY_IDS_ENABLED: bool = _bool(os.environ.get("TITAN_SECURITY_IDS_ENABLED", "true"))
+"""Enable IDS rules engine (behavioral + signature intrusion detection)."""
+
+TITAN_SECURITY_IDS_RULES_PATH: str = os.environ.get("TITAN_SECURITY_IDS_RULES_PATH", "")
+"""Optional path to custom IDS rules file (JSON)."""
+
+# ---------------------------------------------------------------------------
 # Thompson Sampling Mode Selection (Consciousness Overhaul)
 # ---------------------------------------------------------------------------
 TITAN_THOMPSON_SAMPLING_ENABLED: bool = _bool(os.environ.get("TITAN_THOMPSON_SAMPLING_ENABLED", "false"))

@@ -345,6 +345,71 @@ class AcademicSearchParams(BaseModel):
         return v
 
 
+class NetworkMonitorParams(BaseModel):
+    """Parameters for network_monitor tool."""
+    action: Literal[
+        "snapshot", "connections", "bandwidth",
+        "process_connections", "geolookup", "summary",
+    ]
+    target: str = Field(default="", max_length=500)
+    filter_status: str = Field(default="", max_length=50)
+    filter_protocol: str = Field(default="", max_length=50)
+
+    class Config:
+        extra = "forbid"
+
+
+class EncryptedTrafficParams(BaseModel):
+    """Parameters for encrypted_traffic tool."""
+    action: Literal["analyze", "cert_check", "process_ratio", "summary"]
+    target: str = Field(default="", max_length=500)
+    port: int = Field(default=443, ge=1, le=65535)
+
+    class Config:
+        extra = "forbid"
+
+    @field_validator("port", mode="before")
+    @classmethod
+    def coerce_port(cls, v):
+        if isinstance(v, str):
+            try:
+                return int(v)
+            except ValueError:
+                return 443
+        return v
+
+
+class DNSIntelParams(BaseModel):
+    """Parameters for dns_intel tool."""
+    action: Literal["analyze", "cache", "check_domain", "domain_age", "summary"]
+    target: str = Field(default="", max_length=500)
+
+    class Config:
+        extra = "forbid"
+
+
+class PortScannerParams(BaseModel):
+    """Parameters for port_scanner tool."""
+    action: Literal["local_scan", "remote_scan", "save_baseline", "compare"]
+    target: str = Field(default="", max_length=500)
+    ports: str = Field(default="", max_length=500)
+
+    class Config:
+        extra = "forbid"
+
+
+class IDSParams(BaseModel):
+    """Parameters for ids_scan tool."""
+    action: Literal[
+        "analyze", "alerts", "rules",
+        "enable_rule", "disable_rule", "summary",
+    ]
+    target: str = Field(default="", max_length=200)
+
+    class Config:
+        extra = "forbid"
+
+
 class LedgerReadParams(BaseModel):
     """Parameters for ledger_read tool."""
     heading: str = Field(default="", max_length=200)
@@ -400,6 +465,11 @@ TOOL_SCHEMAS: Dict[str, type] = {
     "ledger_read": LedgerReadParams,
     "ledger_write": LedgerWriteParams,
     "academic_search": AcademicSearchParams,
+    "network_monitor": NetworkMonitorParams,
+    "encrypted_traffic": EncryptedTrafficParams,
+    "dns_intel": DNSIntelParams,
+    "port_scanner": PortScannerParams,
+    "ids_scan": IDSParams,
 }
 
 

@@ -84,6 +84,11 @@ def monologue():
     m._security_broadcast_callbacks = []
     m._latest_improvement_idea = None
     m._self_improve_log = None
+    # Advanced Security Abilities (Phase 7)
+    m._network_monitor = None
+    m._encrypted_traffic_analyzer = None
+    m._dns_intel_engine = None
+    m._ids_engine = None
     m._mode_history = deque(maxlen=100)
     m._pause_until = 0.0
     m.idle_interval = 90

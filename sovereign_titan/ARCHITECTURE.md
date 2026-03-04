@@ -247,6 +247,11 @@ ReAct agent selects tool → ToolRegistry.execute(name, **kwargs)
 | `academic_search` | Academic databases (Semantic Scholar, arXiv, PubMed) |
 | `ui_inspect` | Accessibility tree inspection (Phase 6) |
 | `verify_screen` | VLM-based screen verification (Phase 6) |
+| `network_monitor` | Real-time network traffic monitoring (Phase 7) |
+| `encrypted_traffic` | TLS/SSL traffic analysis and cert validation (Phase 7) |
+| `dns_intel` | DNS intelligence and threat detection (Phase 7) |
+| `port_scanner` | Port scanning and service fingerprinting (Phase 7) |
+| `ids_scan` | Intrusion detection system rules engine (Phase 7) |
 | `ledger_read_toc` | Read context ledger table of contents |
 | `ledger_read_section` | Read context ledger section by heading |
 | `ledger_write` | Append/update context ledger sections |
@@ -554,6 +559,7 @@ Configuration loaded from environment variables + `.env` file. Key groups:
 - Phase 4: `TITAN_SEMANTIC_ROUTING` (embedding-based tool matching)
 - Phase 5: `TITAN_DAG_ENABLED` (DAG decomposition), `TITAN_DAG_MAX_PARALLEL`
 - Phase 6: `TITAN_UI_AUTOMATION` (pywinauto + VLM), `TITAN_VLM_ENABLED`
+- Phase 7: `TITAN_SECURITY_NETWORK_MONITOR_ENABLED`, `TITAN_SECURITY_ENCRYPTED_TRAFFIC_ENABLED`, `TITAN_SECURITY_DNS_INTEL_ENABLED`, `TITAN_SECURITY_PORT_SCANNER_ENABLED`, `TITAN_SECURITY_IDS_ENABLED`
 
 ### Consciousness
 - `TITAN_CONSCIOUSNESS_ENABLED`, `TITAN_CONSCIOUSNESS_INTERVAL` (30s)
@@ -603,6 +609,7 @@ Located in `cli/entry.py`. Initialization order:
 5. **Semantic Routing** (Phase 4): SemanticToolMatcher, SemanticTaskClassifier → wired to ReAct agent
 6. **DAG Execution** (Phase 5): TaskPlanner, DAGExecutor → wired to ReAct agent
 7. **UI Automation** (Phase 6): UIInspectTool, VerifyScreenTool → registered in ToolRegistry
+7b. **Advanced Security** (Phase 7): NetworkMonitor, EncryptedTrafficAnalyzer, DNSIntelligenceEngine, IDSEngine → tools registered in ToolRegistry, instances wired into InnerMonologue consciousness pipeline
 8. **Memory Systems**: LedgerWorkspace, ContextLedger, ledger tools
 9. **Interfaces**: VisionEngine, VoiceInterface, ComputerUseInterface, MCPManager
 10. **Observability**: ObservabilityStack (metrics, logging, health)
@@ -640,6 +647,17 @@ ANSWER → ConversationMemory.add_turn() → return to user
 ### [YYYY-MM-DD HH:MM] Proposal {id}: {description}
 - Files: file1.py, file2.py
 -->
+
+### [2026-03-04 02:00] Phase 7: Advanced Security Abilities (5 new capabilities)
+- **Ability 1 — Real-Time Network Monitor**: `security/network_monitor.py` + `tools/network_monitor.py` — psutil-native connection tracking, bandwidth trending, protocol classification, GeoIP, replaces PowerShell gathering
+- **Ability 2 — Encrypted Traffic Analyzer**: `security/encrypted_traffic.py` + `tools/encrypted_traffic.py` — TLS/cleartext classification, cert validation, Shannon entropy, per-process encryption ratios, risk flags
+- **Ability 3 — DNS Intelligence**: `security/dns_intel.py` + `tools/dns_intel.py` — Windows DNS cache parsing, threat feed matching, DGA detection, DNS tunneling, DoH bypass detection
+- **Ability 4 — Port Scanner**: `security/port_scanner.py` + `tools/port_scanner.py` — local psutil LISTEN scan, remote TCP connect scan, banner grabbing, service fingerprinting, vulnerability check, baseline drift
+- **Ability 5 — IDS Engine**: `security/ids_engine.py` + `tools/ids_tool.py` — 6 built-in rules (port scan, brute force, exfiltration, rate spike, lateral movement, DNS signature), IDSAlert.to_anomaly() feeds SecurityResponseEngine
+- **Integration**: settings.py (12 new settings), tools/registry.py (+5 tools), tools/schemas.py (+5 param schemas), tools/preflight.py (+5 timeouts), cognitive/inner_monologue.py (enhanced _run_security_scan with full pipeline), cli/entry.py (instantiation + wiring)
+- **Tests**: 123 new tests across 5 test files (test_network_monitor.py, test_encrypted_traffic.py, test_dns_intel.py, test_port_scanner.py, test_ids_engine.py)
+- **Data flow**: NetworkMonitor.take_snapshot() → EncryptedTrafficAnalyzer.analyze() → DNSIntelligenceEngine.analyze() → IDSEngine.analyze() → NDRBaseline.update_baseline() → merge anomalies → SecurityResponseEngine.handle_anomalies()
+- Files: security/network_monitor.py, security/encrypted_traffic.py, security/dns_intel.py, security/port_scanner.py, security/ids_engine.py, tools/network_monitor.py, tools/encrypted_traffic.py, tools/dns_intel.py, tools/port_scanner.py, tools/ids_tool.py, tools/registry.py, tools/schemas.py, tools/preflight.py, settings.py, cognitive/inner_monologue.py, cli/entry.py, workspace/security/threat_domains.txt
 
 ### [2026-03-01] Initial architecture document created
 - Comprehensive documentation of all 39 packages, 28 tools, 7 consciousness modes

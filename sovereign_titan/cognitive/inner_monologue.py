@@ -397,6 +397,12 @@ class InnerMonologue:
         self._temporal_patterns: Optional[TemporalPatternStore] = None
         self._security_broadcast_callbacks: List[Callable] = []
 
+        # --- Advanced Security Abilities (Phase 7) ---
+        self._network_monitor = None
+        self._encrypted_traffic_analyzer = None
+        self._dns_intel_engine = None
+        self._ids_engine = None
+
         # --- Proactive self-improvement tracking ---
         self._latest_improvement_idea: Optional[Dict[str, Any]] = None
         self._self_improve_log = None  # Set in wire_subsystems
@@ -445,6 +451,11 @@ class InnerMonologue:
         metacognitive: Optional[MetacognitiveMonitor] = None,
         temporal_patterns: Optional[TemporalPatternStore] = None,
         self_improve_log=None,
+        network_monitor=None,
+        encrypted_traffic_analyzer=None,
+        dns_intel_engine=None,
+        ids_engine=None,
+        **kwargs,
     ) -> None:
         """Wire subsystem references so consciousness can drive them."""
         self._knowledge_graph = knowledge_graph
@@ -467,6 +478,12 @@ class InnerMonologue:
         self._metacognitive = metacognitive
         self._temporal_patterns = temporal_patterns
         self._self_improve_log = self_improve_log
+
+        # Advanced Security Abilities (Phase 7)
+        self._network_monitor = network_monitor
+        self._encrypted_traffic_analyzer = encrypted_traffic_analyzer
+        self._dns_intel_engine = dns_intel_engine
+        self._ids_engine = ids_engine
 
         # Initialize consciousness sub-ledgers from workspace
         if ledger_workspace is not None:
@@ -874,7 +891,8 @@ class InnerMonologue:
         try:
             await self._generate_thought(loop, category="boot")
         except Exception as exc:
-            logger.warning("Boot thought failed: %s", exc)
+            import traceback
+            logger.warning("Boot thought failed: %s\n%s", exc, traceback.format_exc())
 
         while self._running:
             try:
@@ -983,7 +1001,8 @@ class InnerMonologue:
             except asyncio.CancelledError:
                 break
             except Exception as exc:
-                logger.error("Consciousness loop error: %s", exc)
+                import traceback
+                logger.error("Consciousness loop error: %s\n%s", exc, traceback.format_exc())
                 await asyncio.sleep(30)
 
     def _select_mode(self) -> ConsciousnessMode:
@@ -1258,7 +1277,7 @@ class InnerMonologue:
             if concluded:
                 parts.append(f"Threads concluded: {len(concluded)}")
                 for t in concluded[:3]:
-                    conclusion = t.get("conclusion", "")[:80]
+                    conclusion = (t.get("conclusion") or "")[:80]
                     parts.append(f"  - {conclusion}")
 
         # Goal engagement
@@ -1778,23 +1797,114 @@ class InnerMonologue:
             "Write a brief security assessment (2-4 sentences). No tool calls needed."
         )
 
-        # --- System C: Structured NDR integration ---
+        # --- Phase 7: Enhanced security pipeline (NetworkMonitor-first) ---
         connections = []
         anomalies = []
+        ndr_connections = []
+        enhanced_sections = []
+
+        if self._network_monitor and settings.TITAN_SECURITY_NETWORK_MONITOR_ENABLED:
+            try:
+                snapshot = await loop.run_in_executor(
+                    None, self._network_monitor.take_snapshot,
+                )
+                ndr_connections = self._network_monitor.to_ndr_connections(snapshot)
+                enhanced_sections.append(snapshot.summary())
+
+                # Encrypted traffic analysis
+                if self._encrypted_traffic_analyzer and settings.TITAN_SECURITY_ENCRYPTED_TRAFFIC_ENABLED:
+                    try:
+                        enc_report = await loop.run_in_executor(
+                            None, self._encrypted_traffic_analyzer.analyze, snapshot.connections,
+                        )
+                        if enc_report.risk_flags:
+                            enhanced_sections.append(enc_report.summary())
+                            for rf in enc_report.risk_flags:
+                                from sovereign_titan.cognitive.ndr_baseline import Anomaly
+                                anomalies.append(Anomaly(
+                                    process=rf.get("description", "unknown"),
+                                    remote="", port=0, score=0.7,
+                                    reason=f"Encrypted traffic: {rf['description']}",
+                                    level="concerning",
+                                ))
+                    except Exception as exc:
+                        logger.debug("Encrypted traffic analysis error: %s", exc)
+
+                # DNS intelligence
+                if self._dns_intel_engine and settings.TITAN_SECURITY_DNS_INTEL_ENABLED:
+                    try:
+                        dns_report = await loop.run_in_executor(
+                            None,
+                            lambda: self._dns_intel_engine.analyze(connections=snapshot.connections),
+                        )
+                        if dns_report.threats:
+                            enhanced_sections.append(dns_report.summary())
+                            for threat in dns_report.threats:
+                                if threat.confidence >= 0.7:
+                                    from sovereign_titan.cognitive.ndr_baseline import Anomaly
+                                    anomalies.append(Anomaly(
+                                        process=threat.domain, remote="",
+                                        port=53, score=threat.confidence,
+                                        reason=f"DNS threat: {threat.description}",
+                                        level="concerning" if threat.confidence < 0.8 else "critical",
+                                    ))
+                    except Exception as exc:
+                        logger.debug("DNS intel analysis error: %s", exc)
+
+                # IDS engine
+                if self._ids_engine and settings.TITAN_SECURITY_IDS_ENABLED:
+                    try:
+                        dns_records = None
+                        if self._dns_intel_engine:
+                            try:
+                                dns_records = await loop.run_in_executor(
+                                    None, self._dns_intel_engine.dump_dns_cache,
+                                )
+                            except Exception:
+                                pass
+                        ids_report = await loop.run_in_executor(
+                            None,
+                            lambda: self._ids_engine.analyze(snapshot.connections, dns_records),
+                        )
+                        if ids_report.alerts:
+                            enhanced_sections.append(ids_report.summary())
+                            for alert in ids_report.alerts:
+                                anomalies.append(alert.to_anomaly())
+                    except Exception as exc:
+                        logger.debug("IDS analysis error: %s", exc)
+
+            except Exception as exc:
+                logger.debug("NetworkMonitor snapshot error: %s", exc)
+
+        # --- System C: Structured NDR integration ---
         if self._ndr_baseline and settings.TITAN_NDR_STRUCTURED_ENABLED:
-            connections = self._ndr_baseline.parse_powershell_output(conn_output)
-            anomalies = self._ndr_baseline.update_baseline(connections)
+            if ndr_connections:
+                connections = ndr_connections
+            else:
+                connections = self._ndr_baseline.parse_powershell_output(conn_output)
+            ndr_anomalies = self._ndr_baseline.update_baseline(connections)
+            anomalies.extend(ndr_anomalies)
 
             if connections:
                 structured_analysis = self._ndr_baseline.build_security_prompt(
                     anomalies, connections,
                 )
-                analysis_prompt = (
-                    f"{system_prompt}\n\n{structured_analysis}\n\n"
-                    "Based on this structured analysis, write a brief security "
-                    "assessment (2-4 sentences). Focus on anomalies if any, "
-                    "otherwise note the baseline is stable."
-                )
+                if enhanced_sections:
+                    enhanced_text = "\n\n".join(enhanced_sections)
+                    analysis_prompt = (
+                        f"{system_prompt}\n\n{structured_analysis}\n\n"
+                        f"ADVANCED SECURITY ANALYSIS:\n{enhanced_text}\n\n"
+                        "Based on this comprehensive analysis, write a brief security "
+                        "assessment (2-4 sentences). Focus on anomalies if any, "
+                        "otherwise note the baseline is stable."
+                    )
+                else:
+                    analysis_prompt = (
+                        f"{system_prompt}\n\n{structured_analysis}\n\n"
+                        "Based on this structured analysis, write a brief security "
+                        "assessment (2-4 sentences). Focus on anomalies if any, "
+                        "otherwise note the baseline is stable."
+                    )
 
         # Salience from anomaly level
         salience = 0.5
