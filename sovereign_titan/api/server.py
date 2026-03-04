@@ -687,61 +687,12 @@ class TitanAPIServer:
                 # Use classifier to decide routing for the default "agent" model
                 # and any request that hasn't been explicitly routed yet.
                 if not use_agent and not use_deep and not fleet_role and self.react_agent:
-                    from sovereign_titan.routing.classifier import TaskClassifier
-                    from sovereign_titan.agents.react import ReActAgent
-                    task_type = TaskClassifier.classify(last_user_msg)
-
-                    # Override: queries needing current info or where the
-                    # model's knowledge is insufficient MUST go through the
-                    # agent so they can auto-search and synthesize answers.
-                    _needs_agent = (
-                        ReActAgent._CURRENT_INFO_RE.search(last_user_msg)
-                        or ReActAgent._SEARCH_BENEFICIAL_RE.search(last_user_msg)
-                    )
-                    if not _needs_agent:
-                        # Also catch implicit "who is the president" style
-                        import re as _re
-                        _needs_agent = bool(_re.search(
-                            r'^who is the (president|prime minister|ceo|pope|king|queen)',
-                            last_user_msg, _re.IGNORECASE,
-                        ))
-
-                    # Product info queries MUST go through agent for identity
-                    # skill injection (otherwise model responds as Phi/Microsoft)
-                    if not _needs_agent:
-                        _needs_agent = bool(ReActAgent._PRODUCT_INFO_RE.search(last_user_msg))
-
-                    # Document creation queries need agent for execution paths
-                    if not _needs_agent:
-                        _needs_agent = task_type in ("document_creation", "product_info")
-
-                    if _needs_agent:
-                        use_agent = True
-                    elif task_type == "tool_use":
-                        use_agent = True
-                    elif task_type == "math":
-                        # Math → ReAct agent (has calculator tool) rather than
-                        # raw reasoning model which hallucinates numbers
-                        use_agent = True
-                    elif task_type == "external_ai":
-                        # External AI delegation → ReAct agent (has fast-path intercept)
-                        use_agent = True
-                    elif task_type == "creative":
-                        # Creative tasks use reasoning model with creative guidance
-                        # NEVER route creative to deep analysis
-                        if fleet:
-                            fleet_role = "reasoning"
-                        use_deep = False
-                    elif task_type == "opinion":
-                        # Opinion tasks use reasoning model directly
-                        # NEVER route opinion to deep analysis
-                        if fleet:
-                            fleet_role = "reasoning"
-                        use_deep = False
-                    elif task_type == "code" and fleet:
-                        fleet_role = "coding"
-                    elif task_type == "analysis" and fleet:
-                        fleet_role = "reasoning"
+                    # ALWAYS route through the ReAct agent by default.
+                    # The agent has auto-search, tool access, refusal interception,
+                    # and fast-paths for common queries.  Routing to the raw model
+                    # bypasses all of that and causes the model to hallucinate
+                    # (e.g. "I don't have internet access") because it has no tools.
+                    use_agent = True
 
                 # Apply per-request verbosity override
                 if request.verbosity and self.react_agent:
