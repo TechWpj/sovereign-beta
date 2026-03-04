@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import random
+import threading
 import time
 from abc import ABC, abstractmethod
 from collections import deque
@@ -61,6 +62,7 @@ class LlamaCppBackend(InferenceBackend):
     def __init__(self) -> None:
         self._llm: Any = None
         self._model_path: Optional[str] = None
+        self._lock = threading.Lock()  # Prevent concurrent llama_decode calls
         self.logger = logging.getLogger("LlamaCppBackend")
 
     @staticmethod
@@ -159,7 +161,8 @@ class LlamaCppBackend(InferenceBackend):
         )
         if grammar is not None:
             call_kwargs["grammar"] = grammar
-        output = self._llm(prompt, **call_kwargs)
+        with self._lock:
+            output = self._llm(prompt, **call_kwargs)
         text = output["choices"][0]["text"]
         tokens = output["usage"]["completion_tokens"]
         return {"text": text, "tokens_generated": tokens}
