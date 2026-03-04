@@ -65,8 +65,8 @@ TITAN_MODEL_FILE: str = os.environ.get(
 TITAN_GPU_LAYERS: int = int(os.environ.get("TITAN_GPU_LAYERS", "-1"))
 """Number of layers to offload to GPU (-1 = all)."""
 
-TITAN_CONTEXT_LENGTH: int = int(os.environ.get("TITAN_CONTEXT_LENGTH", "131072"))
-"""Context window size for the model (default 131K — Qwen2.5-14B max)."""
+TITAN_CONTEXT_LENGTH: int = int(os.environ.get("TITAN_CONTEXT_LENGTH", "32768"))
+"""Context window size for the model (default 32K — Qwen2.5-14B training context)."""
 
 TITAN_SESSION_CONTEXT_CHARS: int = int(os.environ.get("TITAN_SESSION_CONTEXT_CHARS", "6000"))
 """Hard cap in characters for the conversation session context block."""

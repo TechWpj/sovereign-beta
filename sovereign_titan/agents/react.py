@@ -2331,34 +2331,69 @@ ANSWER FORMATTING:
         wasting iterations.  For queries with deterministic answers we
         call the tool directly and return a formatted answer.
         """
+        result = self._try_fast_answer_detailed(task)
+        if result:
+            return result["answer"]
+        return None
+
+    def _try_fast_answer_detailed(self, task: str) -> Optional[Dict[str, str]]:
+        """Like _try_fast_answer but returns tool/thought metadata for streaming.
+
+        Returns dict with keys: answer, thought, tool, tool_input
+        """
         # Time queries
         if self._TIME_QUERY_RE.search(task):
             ctx = self._pre_call_clock()
             if ctx:
-                return ctx
+                return {
+                    "answer": ctx,
+                    "thought": "The user is asking about the current time. Let me check the clock.",
+                    "tool": "clock",
+                    "tool_input": "get_time",
+                }
 
         # Screen description queries
         if self._SCREEN_QUERY_RE.search(task):
             ctx = self._pre_call_screen()
             if ctx:
-                return ctx
+                return {
+                    "answer": ctx,
+                    "thought": "The user wants to know what's on the screen. Let me take a look.",
+                    "tool": "screen_interact",
+                    "tool_input": "look",
+                }
 
         # Process / memory queries
         if self._PROCESS_QUERY_RE.search(task):
             ctx = self._pre_call_processes()
             if ctx:
-                return ctx
+                return {
+                    "answer": ctx,
+                    "thought": "The user is asking about running processes. Let me check the system.",
+                    "tool": "system_map",
+                    "tool_input": "processes",
+                }
 
         # Installed apps queries
         if self._APP_INSTALLED_RE.search(task):
             ctx = self._pre_call_app_discovery()
             if ctx:
-                return ctx
+                return {
+                    "answer": ctx,
+                    "thought": "The user wants to know about installed applications. Let me check.",
+                    "tool": "app_discovery",
+                    "tool_input": "list",
+                }
 
         # Current info queries (president, stocks, weather, news)
         current = self._pre_search_current_info(task)
         if current:
-            return current
+            return {
+                "answer": current,
+                "thought": f"This question needs up-to-date information. Let me search the web for the latest data.",
+                "tool": "web_search",
+                "tool_input": task.strip().rstrip('?.'),
+            }
 
         return None
 
@@ -3167,10 +3202,22 @@ ANSWER FORMATTING:
             return
 
         # Fast path: deterministic answers without model involvement
-        fast = self._try_fast_answer(task)
-        if fast:
+        fast_detail = self._try_fast_answer_detailed(task)
+        if fast_detail:
             self.logger.info("Fast-path answer (streaming) for: %s", task[:60])
-            yield {"type": "answer", "content": fast}
+            yield {"type": "thought", "content": fast_detail.get("thought", "Processing query...")}
+            yield {
+                "type": "tool_call",
+                "tool": fast_detail.get("tool", "fast_answer"),
+                "input": {"query": fast_detail.get("tool_input", task)},
+            }
+            yield {
+                "type": "tool_result",
+                "tool": fast_detail.get("tool", "fast_answer"),
+                "output": fast_detail["answer"][:200],
+                "success": True,
+            }
+            yield {"type": "answer", "content": fast_detail["answer"]}
             return
 
         system_prompt = self._build_system_prompt(override=system_prompt_override, query=task)

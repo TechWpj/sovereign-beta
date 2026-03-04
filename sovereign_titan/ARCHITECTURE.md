@@ -139,7 +139,7 @@ The main agent loop (~7800 lines). Processes queries through a 5-tier routing pr
 1. **`_try_fast_launch()`** — "open Discord" → direct `system_control` via AppDiscovery
 2. **`_try_execution_path()`** — deterministic multi-step workflows (search+open, play media, open website, search-only)
 3. **`_try_dag_execution()`** — DAG decomposition for complex multi-step tasks (Phase 5)
-4. **`_try_fast_answer()`** — instant answers: time, screen, processes, installed apps
+4. **`_try_fast_answer()`** / **`_try_fast_answer_detailed()`** — instant answers with thought/tool metadata for streaming UI: time, screen, processes, installed apps, current info
 5. **Normal ReAct loop** — model-driven THOUGHT→ACTION→OBSERVATION cycle (max 15 iterations)
 
 Key subsystems wired into the agent:
@@ -725,4 +725,30 @@ ANSWER → ConversationMemory.add_turn() → return to user
 - Added: 3 new web search directives for predictions, geopolitical situations, and real-world analysis
 - Upgraded: `_synthesize_search_answer()` non-concise mode uses structured markdown format, max_tokens 250→600
 - Expanded: `_REFUSAL_RE` catches "without real-time data", "as an AI system...cannot", "predictive algorithms"
+- Files: agents/react.py
+
+### [2026-03-04] IDS false positive reduction + whitelisting
+- Added: `SAFE_PROCESS_STEMS`, `LOOPBACK_ADDRS`, `EPHEMERAL_PORT_MIN` constants to IDS engine
+- Added: `_is_loopback()`, `_is_safe_process()` static methods
+- Fixed: All 5 behavioral rules skip safe processes, loopback, ephemeral ports
+- Files: security/ids_engine.py, tests/test_ids_engine.py
+
+### [2026-03-04] SSE streaming markdown preservation
+- Fixed: `text.split()` destroyed newlines/formatting in streamed responses
+- Added: `_tokenize_preserving_format()` preserves markdown structure during SSE streaming
+- Files: api/server.py
+
+### [2026-03-04] Consciousness thought formatting upgrade
+- Changed: THOUGHT_PROMPT now encourages markdown (## headlines, **bold**, bullets, blockquotes)
+- Files: cognitive/inner_monologue.py
+
+### [2026-03-04] Auto-search inversion + forced ReAct routing
+- Inverted: `_auto_search_context` from narrow allowlist to broad blocklist (`_NO_SEARCH_RE`)
+- Fixed: server.py always routes through ReAct agent (removed TaskClassifier bypass to raw model)
+- Broadened: `_REFUSAL_RE` catches more refusal phrasings
+- Files: agents/react.py, api/server.py
+
+### [2026-03-04] Fast-path thought process in streaming UI
+- Added: `_try_fast_answer_detailed()` returns answer + thought/tool metadata
+- Fixed: Fast-path streaming now yields thought, tool_call, tool_result events before answer
 - Files: agents/react.py
