@@ -11,7 +11,7 @@
 Sovereign Titan is a **locally-hosted autonomous AI operating system**. It is:
 
 - **NOT a cloud service** — runs entirely on local hardware
-- **NOT a Mixture-of-Experts (MoE)** — uses 3 separate specialist GGUF models
+- **NOT a Mixture-of-Experts (MoE)** — uses a single GGUF model (Qwen2.5-14B-Instruct)
 - **NOT using Vulkan** — uses HIP/ROCm exclusively for GPU acceleration
 
 It runs on an AMD Radeon RX 7900 XT (20GB VRAM, gfx1100 / RDNA 3) with ROCm 7.1.
@@ -20,24 +20,18 @@ It runs on an AMD Radeon RX 7900 XT (20GB VRAM, gfx1100 / RDNA 3) with ROCm 7.1.
 
 ## 2. Critical Architecture Facts
 
-### 2.1 Three Separate Specialist Models (NOT MoE)
+### 2.1 Single Unified Model
 
-Titan uses a **ModelFleet** of 3 independently-loaded GGUF models:
+Titan uses a single **Qwen2.5-14B-Instruct** GGUF model for all tasks. Role-specific system prompts (tool calling, reasoning, coding) guide behavior based on the task type — the same model handles everything.
 
-| Role | Model | Params | Context | Purpose |
-|------|-------|--------|---------|---------|
-| **tool_calling** | Qwen2.5-3B-Instruct | 3B | 16K | Action selection, tool invocation |
-| **reasoning** | Phi-4-mini-instruct | 3.8B | 32K | Planning, analysis, synthesis |
-| **coding** | Qwen2.5-Coder-3B-Instruct | 3B | 16K | Code generation, debugging |
+The model is loaded via `LlamaCppBackend` (`llama-cpp-python`) with full GPU offload.
 
-These are NOT MoE experts. They are **separate models** loaded into separate `Llama` instances via `llama-cpp-python`. The `ModelFleet` manages them; the `ModelRouter` selects which one handles a query.
-
-When `TITAN_FLEET_ENABLED=false`, a single larger model (Qwen2.5-14B) handles everything.
+> **Legacy:** A `ModelFleet` mode (`TITAN_FLEET_ENABLED=true`) exists that loads 3 smaller specialist models instead. This is disabled by default and not the recommended configuration.
 
 ### 2.2 Inference Stack
 
 ```
-Query → ModelRouter → ModelFleet.get_model(role) → LlamaCppBackend
+Query → TaskClassifier → role prompt selection → LlamaCppBackend
                                                        ↓
                                                   Llama(model_path,
                                                     n_gpu_layers=-1,
@@ -111,13 +105,11 @@ Query → ModelRouter → ModelFleet.get_model(role) → LlamaCppBackend
 
 ## 4. Inference Architecture
 
-### 4.1 ModelFleet (`cognitive/model_fleet.py`)
+### 4.1 Model Configuration
 
-Manages 3 specialist GGUF models. Each is an independent `LlamaCppBackend` instance.
+**Default (single model):** A single Qwen2.5-14B-Instruct model loaded as one `LlamaCppBackend` instance handles all inference. Role-specific system prompts from `agents/prompts.py` adapt its behavior.
 
-- `get_model(role)` → returns the appropriate backend
-- Roles: `tool_calling`, `reasoning`, `coding`
-- Feature-flagged: `TITAN_FLEET_ENABLED` (default: false, falls back to single 14B model)
+**Legacy fleet mode** (`cognitive/model_fleet.py`): When `TITAN_FLEET_ENABLED=true`, loads 3 smaller specialist GGUF models instead. Disabled by default.
 
 ### 4.2 LlamaCppBackend (`cognitive/model_nexus.py`)
 

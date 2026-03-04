@@ -7,8 +7,8 @@
       "properties": {
         "created_at": 1772396259.843298
       },
-      "created_at": 1772450928.5675795,
-      "updated_at": 1772450928.5675795
+      "created_at": 1772595040.5761456,
+      "updated_at": 1772595040.5761456
     },
     "ent_14e2602b87d8": {
       "id": "ent_14e2602b87d8",
@@ -18,8 +18,8 @@
         "last_referenced": 1772396259.845807,
         "created_at": 1772396259.845807
       },
-      "created_at": 1772450928.5675795,
-      "updated_at": 1772450928.5675795
+      "created_at": 1772595040.5761456,
+      "updated_at": 1772595040.5761456
     },
     "ent_b4c54517047a": {
       "id": "ent_b4c54517047a",
@@ -29,8 +29,8 @@
         "last_referenced": 1772396259.848348,
         "created_at": 1772396259.848348
       },
-      "created_at": 1772450928.5675795,
-      "updated_at": 1772450928.5675795
+      "created_at": 1772595040.5761456,
+      "updated_at": 1772595040.5761456
     },
     "ent_11c976c9e36e": {
       "id": "ent_11c976c9e36e",
@@ -40,8 +40,8 @@
         "last_referenced": 1772396259.8494842,
         "created_at": 1772396259.8494842
       },
-      "created_at": 1772450928.5675795,
-      "updated_at": 1772450928.5675795
+      "created_at": 1772595040.5761456,
+      "updated_at": 1772595040.5761456
     },
     "ent_eacbe7cf883d": {
       "id": "ent_eacbe7cf883d",
@@ -51,8 +51,8 @@
         "last_referenced": 1772450942.679441,
         "created_at": 1772450942.679441
       },
-      "created_at": 1772450942.679441,
-      "updated_at": 1772450942.679441
+      "created_at": 1772595040.5761456,
+      "updated_at": 1772595040.5761456
     },
     "ent_4f44eefbbb79": {
       "id": "ent_4f44eefbbb79",
@@ -61,8 +61,8 @@
       "properties": {
         "created_at": 1772397075.4452212
       },
-      "created_at": 1772450928.5675795,
-      "updated_at": 1772450928.5675795
+      "created_at": 1772595040.5761456,
+      "updated_at": 1772595040.5761456
     },
     "ent_1db625b026bd": {
       "id": "ent_1db625b026bd",
@@ -71,8 +71,8 @@
       "properties": {
         "created_at": 1772397075.4545002
       },
-      "created_at": 1772450928.5675795,
-      "updated_at": 1772450928.5675795
+      "created_at": 1772595040.5761456,
+      "updated_at": 1772595040.5761456
     },
     "ent_38c66b824d57": {
       "id": "ent_38c66b824d57",
@@ -81,8 +81,8 @@
       "properties": {
         "created_at": 1772433452.3141344
       },
-      "created_at": 1772450928.5675795,
-      "updated_at": 1772450928.5675795
+      "created_at": 1772595040.5761456,
+      "updated_at": 1772595040.5761456
     },
     "ent_425e660c9e5e": {
       "id": "ent_425e660c9e5e",
@@ -91,8 +91,8 @@
       "properties": {
         "created_at": 1772433452.3167408
       },
-      "created_at": 1772450928.5675795,
-      "updated_at": 1772450928.5675795
+      "created_at": 1772595040.5761456,
+      "updated_at": 1772595040.5761456
     },
     "ent_de2539074471": {
       "id": "ent_de2539074471",
@@ -101,8 +101,8 @@
       "properties": {
         "created_at": 1772433452.3177764
       },
-      "created_at": 1772450928.5675795,
-      "updated_at": 1772450928.5675795
+      "created_at": 1772595040.5761456,
+      "updated_at": 1772595040.5761456
     },
     "ent_54a5d4cb4416": {
       "id": "ent_54a5d4cb4416",
@@ -112,8 +112,8 @@
         "last_referenced": 1772450942.682489,
         "created_at": 1772450942.682489
       },
-      "created_at": 1772450942.682489,
-      "updated_at": 1772450942.682489
+      "created_at": 1772595040.5761456,
+      "updated_at": 1772595040.5761456
     },
     "ent_api_endpoint": {
       "id": "ent_api_endpoint",
@@ -123,8 +123,8 @@
         "created_at": 1772450562.5427117,
         "last_referenced": 1772450562.5427117
       },
-      "created_at": 1772450928.5675795,
-      "updated_at": 1772450928.5675795
+      "created_at": 1772595040.5761456,
+      "updated_at": 1772595040.5761456
     },
     "ent_api_completions": {
       "id": "ent_api_completions",
@@ -134,8 +134,8 @@
         "created_at": 1772450562.5427117,
         "last_referenced": 1772450562.5427117
       },
-      "created_at": 1772450928.5675795,
-      "updated_at": 1772450928.5675795
+      "created_at": 1772595040.5761456,
+      "updated_at": 1772595040.5761456
     },
     "ent_api_events": {
       "id": "ent_api_events",
@@ -145,8 +145,8 @@
         "created_at": 1772450562.5427117,
         "last_referenced": 1772450562.5427117
       },
-      "created_at": 1772450928.5675795,
-      "updated_at": 1772450928.5675795
+      "created_at": 1772595040.5761456,
+      "updated_at": 1772595040.5761456
     },
     "ent_api_security": {
       "id": "ent_api_security",
@@ -156,8 +156,8 @@
         "created_at": 1772450562.5427117,
         "last_referenced": 1772450562.5427117
       },
-      "created_at": 1772450928.5675795,
-      "updated_at": 1772450928.5675795
+      "created_at": 1772595040.5761456,
+      "updated_at": 1772595040.5761456
     },
     "ent_api_health": {
       "id": "ent_api_health",
@@ -167,8 +167,8 @@
         "created_at": 1772450562.5427117,
         "last_referenced": 1772450562.5427117
       },
-      "created_at": 1772450928.5675795,
-      "updated_at": 1772450928.5675795
+      "created_at": 1772595040.5761456,
+      "updated_at": 1772595040.5761456
     },
     "ent_os_win11": {
       "id": "ent_os_win11",
@@ -178,8 +178,8 @@
         "created_at": 1772450562.5427117,
         "last_referenced": 1772450562.5427117
       },
-      "created_at": 1772450928.5675795,
-      "updated_at": 1772450928.5675795
+      "created_at": 1772595040.5761456,
+      "updated_at": 1772595040.5761456
     },
     "ent_repo_github": {
       "id": "ent_repo_github",
@@ -189,8 +189,8 @@
         "created_at": 1772450562.5427117,
         "last_referenced": 1772450562.5427117
       },
-      "created_at": 1772450928.5675795,
-      "updated_at": 1772450928.5675795
+      "created_at": 1772595040.5761456,
+      "updated_at": 1772595040.5761456
     },
     "ent_project_root": {
       "id": "ent_project_root",
@@ -200,8 +200,8 @@
         "created_at": 1772450562.5427117,
         "last_referenced": 1772450562.5427117
       },
-      "created_at": 1772450928.5675795,
-      "updated_at": 1772450928.5675795
+      "created_at": 1772595040.5761456,
+      "updated_at": 1772595040.5761456
     },
     "ent_package_path": {
       "id": "ent_package_path",
@@ -211,8 +211,8 @@
         "created_at": 1772450562.5427117,
         "last_referenced": 1772450562.5427117
       },
-      "created_at": 1772450928.5675795,
-      "updated_at": 1772450928.5675795
+      "created_at": 1772595040.5761456,
+      "updated_at": 1772595040.5761456
     },
     "ent_test_count": {
       "id": "ent_test_count",
@@ -222,8 +222,8 @@
         "created_at": 1772450562.5427117,
         "last_referenced": 1772450562.5427117
       },
-      "created_at": 1772450928.5675795,
-      "updated_at": 1772450928.5675795
+      "created_at": 1772595040.5761456,
+      "updated_at": 1772595040.5761456
     },
     "ent_inference_backend": {
       "id": "ent_inference_backend",
@@ -233,8 +233,8 @@
         "created_at": 1772450562.5427117,
         "last_referenced": 1772450562.5427117
       },
-      "created_at": 1772450928.5675795,
-      "updated_at": 1772450928.5675795
+      "created_at": 1772595040.5761456,
+      "updated_at": 1772595040.5761456
     },
     "ent_7_consciousness_modes": {
       "id": "ent_7_consciousness_modes",
@@ -244,8 +244,29 @@
         "created_at": 1772450562.5427117,
         "last_referenced": 1772450562.5427117
       },
-      "created_at": 1772450928.5675795,
-      "updated_at": 1772450928.5675795
+      "created_at": 1772595040.5761456,
+      "updated_at": 1772595040.5761456
+    },
+    "ent_3948bf749416": {
+      "id": "ent_3948bf749416",
+      "name": "insight_thread_c",
+      "type": "insight",
+      "properties": {
+        "created_at": 1772594707.0668995
+      },
+      "created_at": 1772595040.5761456,
+      "updated_at": 1772595040.5761456
+    },
+    "ent_a753446f6f06": {
+      "id": "ent_a753446f6f06",
+      "name": "single GGUF model (Qwen2.5-14B) via HIP/ROCm",
+      "type": "concept",
+      "properties": {
+        "last_referenced": 1772595051.765668,
+        "created_at": 1772595051.765668
+      },
+      "created_at": 1772595051.765668,
+      "updated_at": 1772595051.765668
     }
   },
   "relations": {
@@ -406,6 +427,14 @@
       "source": "ent_self_sovereign",
       "relation": "has_capability",
       "target": "ent_7_consciousness_modes",
+      "properties": {},
+      "weight": 1.0
+    },
+    "rel_ent_self_sovereign_has_architecture_ent_a753446f6f06": {
+      "id": "rel_ent_self_sovereign_has_architecture_ent_a753446f6f06",
+      "source": "ent_self_sovereign",
+      "relation": "has_architecture",
+      "target": "ent_a753446f6f06",
       "properties": {},
       "weight": 1.0
     }

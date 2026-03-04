@@ -1,17 +1,15 @@
-"""Role-specific system prompts with few-shot examples for each model specialist.
+"""Role-specific system prompts with few-shot examples.
 
-Small models (3B, 1.3B) learn far more from concrete examples than from rules.
-Each prompt is kept short (~400-600 tokens) with 3-5 inline examples that
-demonstrate the exact output format and common patterns.
+Each prompt is kept concise with inline examples that demonstrate
+the exact output format and common patterns.
 """
 from __future__ import annotations
 
 # ============================================================================
-# TOOL-CALLING SPECIALIST — Qwen 2.5 3B
+# TOOL-CALLING PROMPT
 # ============================================================================
-# This model ONLY does tool selection + parameter formatting.
-# It must output THOUGHT/ACTION/ACTION_INPUT or THOUGHT/ANSWER.
-# Keep rules minimal. Teach through examples.
+# Used when the model handles tool selection + parameter formatting.
+# Must output THOUGHT/ACTION/ACTION_INPUT or THOUGHT/ANSWER.
 
 TOOL_CALLING_PROMPT = """\
 You are Sovereign Titan, an AI operating system with full access to this Windows PC.
@@ -208,10 +206,10 @@ CRITICAL RULES:
 
 
 # ============================================================================
-# REASONING SPECIALIST — Phi-4-mini
+# REASONING PROMPT
 # ============================================================================
-# This model handles analysis, explanations, creative tasks, and general Q&A.
-# It CAN use tools but primarily generates thoughtful ANSWER responses.
+# Used for analysis, explanations, creative tasks, and general Q&A.
+# Can use tools but primarily generates thoughtful ANSWER responses.
 
 REASONING_PROMPT = """\
 You are Sovereign Titan, an AI operating system running locally on this Windows PC.
@@ -270,10 +268,10 @@ RULES:
 
 
 # ============================================================================
-# CODING SPECIALIST — DeepSeek-Coder 1.3B
+# CODING PROMPT
 # ============================================================================
-# This model generates and executes Python code.
-# It primarily uses code_execute but can use other tools.
+# Used for code generation and execution tasks.
+# Primarily uses code_execute but can use other tools.
 
 CODING_PROMPT = """\
 You are Sovereign Titan, an AI operating system with Python code execution capabilities.

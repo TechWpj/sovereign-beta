@@ -71,8 +71,8 @@ def create_enhanced_titan(config: Optional[Dict] = None):
     from sovereign_titan.cognitive.inner_monologue import InnerMonologue
     from sovereign_titan.autonomous.background_tasks import BackgroundTaskManager
 
-    # When fleet mode is enabled, prevent the default ModelNexus from loading
-    # a model (it would waste VRAM). The fleet will replace it after init.
+    # When legacy fleet mode is enabled, prevent the default ModelNexus from
+    # loading a model (it would waste VRAM). The fleet will replace it after init.
     if settings.TITAN_FLEET_ENABLED:
         config = config or {}
         config.setdefault("cognitive_engines", {})
@@ -95,7 +95,7 @@ def create_enhanced_titan(config: Optional[Dict] = None):
         titan.cognitive_core.model_nexus if titan.cognitive_core else None
     )
 
-    # Model Router (create early so fleet can use it)
+    # Model Router (used by legacy fleet mode if enabled)
     titan.router = ModelRouter()
 
     # ---------------------------------------------------------------
@@ -104,7 +104,7 @@ def create_enhanced_titan(config: Optional[Dict] = None):
     titan.tool_memory = ToolOutcomeMemory("./tool_outcomes.json")
 
     # ---------------------------------------------------------------
-    # Fleet vs single-model wiring
+    # Model wiring (single model by default; legacy fleet optional)
     # ---------------------------------------------------------------
     titan.model_fleet = None
 
@@ -295,11 +295,11 @@ def create_enhanced_titan(config: Optional[Dict] = None):
         import logging
         logging.getLogger("entry").debug("SkillRegistry init failed: %s", exc)
 
-    # Wire ObservationDistiller into react_agent (Phase 3: use reasoning model for better comprehension)
+    # Wire ObservationDistiller into react_agent (Phase 3: compresses long observations)
     try:
         from sovereign_titan.agents.distiller import ObservationDistiller
         if hasattr(titan, 'react_agent') and titan.react_agent:
-            # Prefer reasoning model (Phi-4-mini, 32K context) over coding model
+            # Prefer fleet reasoning model if available, else main model
             distill_model = None
             if settings.TITAN_FLEET_ENABLED and titan.model_fleet:
                 distill_model = titan.model_fleet.get_model("reasoning")
@@ -374,7 +374,7 @@ def create_enhanced_titan(config: Optional[Dict] = None):
             from sovereign_titan.agents.task_planner import TaskPlanner
             from sovereign_titan.agents.dag_executor import DAGExecutor
             if hasattr(titan, 'react_agent') and titan.react_agent:
-                # Use reasoning model for planning if available
+                # Use fleet reasoning model for planning if available
                 plan_model = None
                 if settings.TITAN_FLEET_ENABLED and titan.model_fleet:
                     plan_model = titan.model_fleet.get_model("reasoning")
@@ -538,7 +538,7 @@ def create_enhanced_titan(config: Optional[Dict] = None):
     else:
         titan.assistant = EmailCalendarAssistant()
 
-    # Model Router already created above (before fleet wiring)
+    # Model Router already created above
 
     # Image Generator
     titan.image_gen = ImageGenerator()

@@ -44,7 +44,7 @@ class ModelRouter:
             self._setup_single_model_profiles()
 
     def _setup_fleet_profiles(self):
-        """Fleet mode: three local specialist models loaded simultaneously."""
+        """Legacy fleet mode: three specialist models (when TITAN_FLEET_ENABLED=true)."""
         self.add_model(ModelProfile(
             name="fleet-tool",
             model_id="Qwen2.5-3B-Instruct (tool calling)",
@@ -85,7 +85,7 @@ class ModelRouter:
         self.fallback_chain = ["fleet-reasoning", "fleet-tool"]
 
     def _setup_single_model_profiles(self):
-        """Legacy single-model profiles."""
+        """Default single-model mode profiles."""
         self.add_model(ModelProfile(
             name="llama-405b",
             model_id="neuralmagic/Meta-Llama-3.1-405B-Instruct-FP8",

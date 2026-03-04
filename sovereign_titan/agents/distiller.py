@@ -133,8 +133,7 @@ class ObservationDistiller:
 
     Args:
         model: A model backend with a ``generate(prompt, system, ...)`` method.
-               Typically the reasoning specialist (Phi-4-mini, 32K context)
-               for better comprehension.
+               Typically the main model for better comprehension.
     """
 
     def __init__(self, model=None):

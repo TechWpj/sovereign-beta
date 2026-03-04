@@ -231,7 +231,7 @@ COMMUNICATION RULES:
         self.max_iterations = max_iterations
         self.max_tokens = max_tokens
         self.inner_monologue = inner_monologue
-        self.coding_model = coding_model  # Optional fleet coding specialist
+        self.coding_model = coding_model  # Optional separate coding model (legacy fleet)
         self.tool_memory = tool_memory
         self.self_improvement = self_improvement
         self.computer_interface = None  # Set later for visual verification

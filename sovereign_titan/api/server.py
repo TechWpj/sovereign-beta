@@ -748,6 +748,27 @@ class TitanAPIServer:
                                 fleet_system = (fleet_system + "\n\n" + _skill[:3000]).strip()
                         except Exception:
                             pass
+
+                    # Streaming: use _stream_direct_response for thinking visibility
+                    if request.stream:
+                        _fs = fleet_system or None
+                        _fr = fleet_role
+                        completion_id = f"chatcmpl-{uuid.uuid4().hex[:8]}"
+                        return StreamingResponse(
+                            self._stream_direct_response(
+                                last_user_msg, _fs, completion_id, request.model,
+                                generate_fn=lambda: fleet.generate(
+                                    last_user_msg,
+                                    system=_fs,
+                                    temperature=request.temperature,
+                                    max_tokens=request.max_tokens,
+                                    role=_fr,
+                                ),
+                                route_label=f"fleet_{fleet_role}",
+                            ),
+                            media_type="text/event-stream",
+                        )
+
                     async with gpu_scheduler.acquire(P0_CRITICAL):
                         response_text = await loop.run_in_executor(
                             None,
@@ -836,6 +857,25 @@ class TitanAPIServer:
                                     effective_system = (effective_system + "\n\n" + _skill[:3000]).strip()
                             except Exception:
                                 pass
+
+                        # Streaming: use _stream_direct_response for thinking visibility
+                        if request.stream:
+                            _es = effective_system or None
+                            completion_id = f"chatcmpl-{uuid.uuid4().hex[:8]}"
+                            return StreamingResponse(
+                                self._stream_direct_response(
+                                    last_user_msg, _es, completion_id, request.model,
+                                    generate_fn=lambda: model_nexus.generate(
+                                        last_user_msg,
+                                        system=_es,
+                                        temperature=request.temperature,
+                                        max_tokens=request.max_tokens,
+                                    ),
+                                    route_label="model_nexus",
+                                ),
+                                media_type="text/event-stream",
+                            )
+
                         async with gpu_scheduler.acquire(P0_CRITICAL):
                             response_text = await loop.run_in_executor(
                                 None,
@@ -2229,6 +2269,142 @@ class TitanAPIServer:
             self.conversation_memory.add_turn("assistant", answer_text)
 
         # Stream the final answer as normal content deltas
+        if answer_text:
+            words = answer_text.split()
+            for word in words:
+                chunk = {
+                    "id": completion_id,
+                    "object": "chat.completion.chunk",
+                    "created": int(time.time()),
+                    "model": model,
+                    "choices": [{
+                        "index": 0,
+                        "delta": {"content": word + " "},
+                        "finish_reason": None,
+                    }],
+                }
+                yield f"data: {json.dumps(chunk)}\n\n"
+                await asyncio.sleep(0.02)
+
+        # Final stop chunk
+        final_chunk = {
+            "id": completion_id,
+            "object": "chat.completion.chunk",
+            "created": int(time.time()),
+            "model": model,
+            "choices": [{
+                "index": 0,
+                "delta": {},
+                "finish_reason": "stop",
+            }],
+        }
+        yield f"data: {json.dumps(final_chunk)}\n\n"
+        yield "data: [DONE]\n\n"
+
+    async def _stream_direct_response(
+        self, task: str, system_prompt: Optional[str],
+        completion_id: str, model: str,
+        generate_fn=None, route_label: str = "direct",
+        conv_ctx: str = "",
+    ):
+        """Stream a fleet/nexus response with thinking visibility.
+
+        Calls the model once, extracts <think> blocks and THOUGHT: lines
+        as visible thinking steps, then streams the cleaned answer.
+        """
+        loop = asyncio.get_event_loop()
+
+        # Emit "thinking" status
+        status_chunk = {
+            "id": completion_id,
+            "object": "chat.completion.chunk",
+            "created": int(time.time()),
+            "model": model,
+            "choices": [{
+                "index": 0,
+                "delta": {"content": "", "status": "thinking..."},
+                "finish_reason": None,
+            }],
+        }
+        yield f"data: {json.dumps(status_chunk)}\n\n"
+
+        # Generate the full response
+        try:
+            async with gpu_scheduler.acquire(P0_CRITICAL):
+                raw_text = await loop.run_in_executor(None, generate_fn)
+        except Exception as exc:
+            self.logger.error("Direct streaming error: %s", exc)
+            raw_text = f"An error occurred: {exc}"
+
+        if not raw_text:
+            raw_text = ""
+
+        # Extract <think>...</think> blocks as thought events
+        import re as _re
+        think_blocks = _re.findall(
+            r'<think>(.*?)</think>', raw_text, flags=_re.DOTALL,
+        )
+        for thought in think_blocks:
+            thought = thought.strip()
+            if thought:
+                thought_chunk = {
+                    "id": completion_id,
+                    "object": "chat.completion.chunk",
+                    "created": int(time.time()),
+                    "model": model,
+                    "choices": [{
+                        "index": 0,
+                        "delta": {
+                            "content": "",
+                            "tool_meta": {"type": "thought", "content": thought},
+                        },
+                        "finish_reason": None,
+                    }],
+                }
+                yield f"data: {json.dumps(thought_chunk)}\n\n"
+
+        # Extract THOUGHT: lines as thought events
+        thought_lines = _re.findall(
+            r'^THOUGHT:\s*(.+?)$', raw_text, flags=_re.MULTILINE | _re.IGNORECASE,
+        )
+        for tl in thought_lines:
+            tl = tl.strip()
+            if tl:
+                thought_chunk = {
+                    "id": completion_id,
+                    "object": "chat.completion.chunk",
+                    "created": int(time.time()),
+                    "model": model,
+                    "choices": [{
+                        "index": 0,
+                        "delta": {
+                            "content": "",
+                            "tool_meta": {"type": "thought", "content": tl},
+                        },
+                        "finish_reason": None,
+                    }],
+                }
+                yield f"data: {json.dumps(thought_chunk)}\n\n"
+
+        # Clean the answer text
+        answer_text = _re.sub(
+            r'<think>.*?</think>\s*', '', raw_text, flags=_re.DOTALL,
+        )
+        answer_text = _re.sub(r'\\boxed\{([^}]*)\}', r'\1', answer_text)
+        answer_text = _re.sub(
+            r'^(THOUGHT|ACTION|ACTION_INPUT|OBSERVATION|ANSWER)\s*:.*$',
+            '', answer_text, flags=_re.MULTILINE | _re.IGNORECASE,
+        )
+        answer_text = _re.sub(r'\n{3,}', '\n\n', answer_text).strip()
+
+        # Trim repetitive output
+        answer_text = _trim_repetitive_output(answer_text)
+
+        # Save to conversation memory
+        if self.conversation_memory and answer_text:
+            self.conversation_memory.add_turn("assistant", answer_text)
+
+        # Stream answer as word-level tokens
         if answer_text:
             words = answer_text.split()
             for word in words:

@@ -35,11 +35,11 @@ pip install llama-cpp-python --force-reinstall --no-cache-dir \
 
 ## Project Structure
 - `sovereign_titan/` — Main Python package
-- `finetuned_models/` — GGUF model files for 3 specialists (tool_calling, reasoning, coding)
+- `finetuned_models/` — GGUF model files and fine-tuning outputs
 - `sovereign_titan/finetuning/` — Training pipeline (data gen, augmentation, training, validation)
 - `sovereign_titan/tools/` — 19 registered tools for the ReAct agent
 - `sovereign_titan/agents/react.py` — ReAct agent with planning and visual verification
-- `sovereign_titan/cognitive/model_fleet.py` — Loads and manages the 3 specialist GGUF models
+- `sovereign_titan/cognitive/model_fleet.py` — Legacy multi-model fleet (disabled by default)
 - `sovereign_titan/cognitive/model_nexus.py` — LlamaCppBackend wrapping llama-cpp-python
 
 ## Hardware

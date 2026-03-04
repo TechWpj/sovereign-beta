@@ -49,7 +49,7 @@ or gets rejected. Follow these rules exactly.
   * kernel/v100.py, kernel/v101.py (core kernel — audited, frozen)
   * settings.py DEFAULT VALUES (add NEW settings, don't change existing defaults)
   * REACT_SYSTEM_PROMPT in agents/react.py (carefully tuned)
-  * The 3-specialist model architecture (no MoE, no model merging)
+  * The single-model architecture (no MoE, no model merging)
 - Don't bundle unrelated changes in one prompt
 - Don't propose removing existing features or tests
 - Don't add dependencies that aren't already in the project
@@ -124,7 +124,7 @@ These changes will be reviewed by a human before merging. Follow these rules.
 - `kernel/v100.py`, `kernel/v101.py` — frozen core kernel
 - `settings.py` existing default values — ADD new settings, don't change old ones
 - `REACT_SYSTEM_PROMPT` in `agents/react.py` — carefully tuned
-- The 3-specialist model architecture — no MoE layers, no routing changes
+- The single-model architecture — no MoE layers, no routing changes
 
 ## Testing Requirements
 - New tests go in `tests/test_<feature>.py` or update the existing test file.

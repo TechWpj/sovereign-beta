@@ -66,13 +66,13 @@ TITAN_GPU_LAYERS: int = int(os.environ.get("TITAN_GPU_LAYERS", "-1"))
 """Number of layers to offload to GPU (-1 = all)."""
 
 TITAN_CONTEXT_LENGTH: int = int(os.environ.get("TITAN_CONTEXT_LENGTH", "32768"))
-"""Context window size for the model (default 32K — limited by Vulkan allocation caps with multi-model fleet)."""
+"""Context window size for the model (default 32K)."""
 
 # ---------------------------------------------------------------------------
-# Fleet: Multi-Model Specialist Architecture
+# Fleet: Legacy Multi-Model Mode (disabled by default)
 # ---------------------------------------------------------------------------
 TITAN_FLEET_ENABLED: bool = _bool(os.environ.get("TITAN_FLEET_ENABLED", "false"))
-"""Enable multi-model specialist fleet (Qwen tool + Phi reasoning + DeepSeek coding)."""
+"""Enable legacy multi-model fleet. Default is single Qwen2.5-14B model."""
 
 # Tool Calling Specialist (Qwen2.5-3B-Instruct)
 TITAN_TOOL_MODEL_PATH: Optional[str] = os.environ.get("TITAN_TOOL_MODEL_PATH")

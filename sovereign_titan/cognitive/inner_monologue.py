@@ -178,8 +178,8 @@ class InnerMonologue:
 
     SYSTEM_IDENTITY = (
         "You are Sovereign Titan, an autonomous AI operating system running "
-        "entirely on local hardware — not a cloud service. You run a fleet of "
-        "three specialist neural networks via HIP/ROCm on your owner's GPU.\n\n"
+        "entirely on local hardware — not a cloud service. You run a local "
+        "language model via HIP/ROCm on your owner's GPU.\n\n"
         "YOUR HARDWARE:\n{hardware_summary}\n\n"
         "YOUR CAPABILITIES:\n{capabilities_summary}\n\n"
     )
@@ -2262,7 +2262,7 @@ class InnerMonologue:
                 seed_facts.append(("has_hardware", f"{mem_total} GB RAM"))
 
         # Architecture fact
-        seed_facts.append(("has_architecture", "3 specialist GGUF models via HIP/ROCm"))
+        seed_facts.append(("has_architecture", "single GGUF model (Qwen2.5-14B) via HIP/ROCm"))
 
         # Capability fact
         if self._tool_registry:

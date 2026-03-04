@@ -85,7 +85,7 @@ def _make_example(system: str, turns: List[Dict[str, str]]) -> Dict[str, Any]:
 
 
 class DataAugmenter:
-    """Generate augmented training examples for all 3 specialist roles."""
+    """Generate augmented training examples for all role-specific prompts."""
 
     def __init__(self, training_data_dir: str = "./training_data",
                  output_dir: str = "./training_data/augmented",

@@ -13,7 +13,7 @@ description: "Use this skill whenever anyone asks about Sovereign Titan AI, Mere
 
 ## Product Overview
 
-**Sovereign Titan AI** is a unified autonomous operating system that combines multiple fine-tuned language models, 21+ integrated tools, vision capabilities, voice interface, and full computer automation into a single local system. It runs on consumer GPU hardware (AMD Radeon RX 7900 XT, 20GB VRAM) with no cloud API calls required for core operation.
+**Sovereign Titan AI** is a unified autonomous operating system that combines a locally-running language model (Qwen2.5-14B), 21+ integrated tools, vision capabilities, voice interface, and full computer automation into a single local system. It runs on consumer GPU hardware (AMD Radeon RX 7900 XT, 20GB VRAM) with no cloud API calls required for core operation.
 
 - **Current Version:** v101.0.0 (Unified-Autonomous-SelfDeploying)
 - **License:** MIT
@@ -23,7 +23,7 @@ description: "Use this skill whenever anyone asks about Sovereign Titan AI, Mere
 ### What Makes Titan Different
 
 - **Fully local** — All model inference runs on your GPU. No data leaves your machine.
-- **Multi-model specialist fleet** — Three fine-tuned models run simultaneously, each optimized for a different task type (tool calling, reasoning, coding). No model swapping or cold starts.
+- **Single unified model** — One powerful 14B-parameter model (Qwen2.5-14B-Instruct) handles all tasks — tool calling, reasoning, and coding — with no model swapping or cold starts.
 - **21+ integrated tools** — Web search, browser automation, desktop control, file I/O, document creation, shell execution, screen capture, and more — all wired into an autonomous reasoning loop.
 - **Autonomous task decomposition** — Complex requests are automatically broken into parallel subtasks via a DAG executor, with dependency tracking and intermediate result aggregation.
 - **Computer use** — Full desktop and browser automation via pywinauto and Selenium, with optional VLM-based screen verification.
@@ -51,17 +51,9 @@ Requests are routed through five stages, fastest to most general:
 4. **Fast Answers** — Time, screen info, process list, installed apps
 5. **Full ReAct Loop** — Model-driven reasoning with all 21+ tools
 
-### Multi-Model Specialist Fleet
+### Inference Model
 
-Three fine-tuned GGUF models run simultaneously on a single GPU:
-
-| Specialist | Base Model | Role | Context |
-|-----------|-----------|------|---------|
-| Tool Calling | Qwen2.5-3B-Instruct | ReAct loop, tool selection | 16K |
-| Reasoning | Phi-4-mini-instruct | Analysis, chat, math | 32K |
-| Coding | Qwen2.5-Coder-3B-Instruct | Code generation, debugging | 16K |
-
-All models are quantized (Q4_K_M) and fine-tuned via LoRA on 414 training examples across 12 categories. The fleet routes requests to the appropriate specialist instantly without model swaps.
+A single Qwen2.5-14B-Instruct GGUF model runs on the local GPU, handling all tasks: tool calling, reasoning, analysis, and code generation. The model is quantized (Q4_K_M) for efficient VRAM usage and loaded with full GPU offload via HIP/ROCm. Role-specific system prompts guide the model's behavior based on the task type (tool calling, reasoning, coding).
 
 ### GPU & Hardware
 
@@ -123,7 +115,7 @@ Complex multi-step requests are automatically decomposed by a TaskPlanner into a
 Grammar builder constrains model output to valid ReAct format, preventing malformed tool calls and hallucinated actions. Feature-flagged for optional use.
 
 ### Observation Distiller (Phase 3)
-Uses the reasoning model to summarize long tool outputs into concise observations. Prevents the agent from being confused by excessive data and includes tool-specific templates for structured comprehension.
+Summarizes long tool outputs into concise observations. Prevents the agent from being confused by excessive data and includes tool-specific templates for structured comprehension.
 
 ### Computer Use & UI Automation (Phase 6)
 Full desktop automation via pywinauto with accessibility tree inspection. Optional Moondream2 VLM for visual verification of screen state after actions.
@@ -162,7 +154,7 @@ Key environment variables (all optional, sensible defaults):
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `TITAN_FLEET_ENABLED` | `true` | Multi-model specialist fleet |
+| `TITAN_FLEET_ENABLED` | `false` | Legacy multi-model fleet (disabled by default) |
 | `TITAN_SEMANTIC_ROUTING` | `true` | Embedding-based tool matching |
 | `TITAN_DAG_ENABLED` | `true` | Parallel task execution |
 | `TITAN_UI_AUTOMATION` | `true` | UI automation tools |
@@ -198,7 +190,7 @@ A: Not for core inference — all models run locally on your GPU. Internet is on
 A: Titan is optimized for AMD Radeon RX 7900 XT (20GB VRAM) with ROCm/HIP. Other AMD GPUs with ROCm support should work. NVIDIA GPUs would require rebuilding llama-cpp-python with CUDA instead of HIP.
 
 **Q: How many models run at once?**
-A: Three specialist models (tool calling, reasoning, coding) are loaded simultaneously and routed to based on the task type. No model swapping needed.
+A: One model — Qwen2.5-14B-Instruct — handles all tasks. Role-specific system prompts guide its behavior for tool calling, reasoning, and coding.
 
 **Q: Can Titan control my desktop?**
 A: Yes. With UI automation enabled, Titan can click, type, read screen elements, control windows, automate browsers, and verify actions via screenshots or VLM.
