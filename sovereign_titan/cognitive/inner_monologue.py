@@ -3173,9 +3173,9 @@ class InnerMonologue:
                     try:
                         answer, steps = await self._tool_augmented_generate(
                             loop,
-                            prompt=f"Execute this task: {task_desc}",
+                            prompt=f"Execute this task: {task_desc}\n\nIMPORTANT: Do NOT launch GUI applications (notepad, calc, etc). Use shell commands or file_write for file operations. All actions must be headless/background-safe.",
                             max_steps=3,
-                            allowed_tools=["shell", "system_control", "memory_search", "web_search"],
+                            allowed_tools=["shell", "file_write", "file_read", "memory_search", "web_search"],
                         )
                         self._recent_act_descriptions.append(task_desc)
                         if steps and any(s.get("success") for s in steps):
