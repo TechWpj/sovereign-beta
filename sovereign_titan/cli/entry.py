@@ -467,6 +467,16 @@ def create_enhanced_titan(config: Optional[Dict] = None):
         # Consciousness ledger for InnerMonologue (wired later in wire_subsystems)
         titan._consciousness_ledger = workspace.get_consciousness_env()
 
+        # Consciousness dialogue (persistent user<->consciousness thread)
+        try:
+            from sovereign_titan.cognitive.consciousness_dialogue import ConsciousnessDialogue
+            dialogue_ledger = workspace.get_consciousness_dialogue()
+            titan.consciousness_dialogue = ConsciousnessDialogue(dialogue_ledger)
+        except Exception as exc:
+            import logging
+            logging.getLogger("entry").debug("ConsciousnessDialogue init failed: %s", exc)
+            titan.consciousness_dialogue = None
+
     except Exception as exc:
         import logging
         logging.getLogger("entry").warning("Context ledger init failed: %s", exc)
@@ -781,6 +791,31 @@ def create_enhanced_titan(config: Optional[Dict] = None):
         titan._self_improve_log = None
 
     # ---------------------------------------------------------------
+    # Quantum Entanglement Layer
+    # ---------------------------------------------------------------
+    titan._quantum_layer = None
+
+    if settings.TITAN_QUANTUM_ENABLED:
+        try:
+            from sovereign_titan.cognitive.quantum_layer import QuantumConceptLayer
+            titan._quantum_layer = QuantumConceptLayer(
+                decoherence_rate=settings.TITAN_QUANTUM_DECOHERENCE_RATE,
+                entanglement_strength=settings.TITAN_QUANTUM_ENTANGLEMENT_STRENGTH,
+                learning_rate=settings.TITAN_QUANTUM_LEARNING_RATE,
+                persist_path=settings.TITAN_QUANTUM_PERSIST_PATH,
+            )
+            titan._quantum_layer.load()
+            _entry_log.info("Quantum entanglement layer initialized (27 concepts)")
+
+            # Register QuantumStateTool into the tool registry
+            from sovereign_titan.tools.quantum_state import QuantumStateTool
+            if titan.tool_registry:
+                titan.tool_registry.register(QuantumStateTool(quantum_layer=titan._quantum_layer))
+        except Exception as exc:
+            import logging
+            logging.getLogger("entry").debug("QuantumConceptLayer init failed: %s", exc)
+
+    # ---------------------------------------------------------------
     # Advanced Security Abilities (Phase 7)
     # ---------------------------------------------------------------
     titan._network_monitor = None
@@ -872,6 +907,13 @@ def create_enhanced_titan(config: Optional[Dict] = None):
     except Exception as exc:
         _entry_log.debug("Security tool wiring failed: %s", exc)
 
+    # Create ProposalManager for rollback detection
+    try:
+        from sovereign_titan.self_improvement.proposals import ProposalManager
+        _proposal_manager = ProposalManager()
+    except Exception:
+        _proposal_manager = None
+
     # Wire subsystems into consciousness
     if titan.inner_monologue:
         titan.inner_monologue.wire_subsystems(
@@ -892,10 +934,13 @@ def create_enhanced_titan(config: Optional[Dict] = None):
             metacognitive=titan._metacognitive,
             temporal_patterns=titan._temporal_patterns,
             self_improve_log=getattr(titan, '_self_improve_log', None),
+            proposal_manager=_proposal_manager,
             network_monitor=titan._network_monitor,
             encrypted_traffic_analyzer=titan._encrypted_traffic_analyzer,
             dns_intel_engine=titan._dns_intel_engine,
             ids_engine=titan._ids_engine,
+            quantum_layer=titan._quantum_layer,
+            consciousness_dialogue=getattr(titan, 'consciousness_dialogue', None),
         )
 
     return titan

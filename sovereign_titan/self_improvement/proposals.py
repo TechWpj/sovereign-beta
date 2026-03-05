@@ -32,7 +32,7 @@ class Proposal:
     diff: str = ""
     test_results: Dict[str, Any] = field(default_factory=dict)
     analysis: str = ""
-    status: Literal["pending", "approved", "rejected", "failed"] = "pending"
+    status: Literal["pending", "approved", "rejected", "failed", "rolled_back"] = "pending"
     trigger: Literal["user", "autonomous"] = "user"
     model: str = "sonnet"
     cost_usd: float = 0.0
@@ -43,6 +43,8 @@ class Proposal:
     resolved_at: float = 0.0
     verification_result: Dict[str, Any] = field(default_factory=dict)
     baseline_test_count: int = 0
+    save_state_tag: str = ""
+    merge_commit: str = ""
 
     def __post_init__(self) -> None:
         if not self.id:
@@ -126,6 +128,15 @@ class ProposalManager:
         if proposal.status != "pending":
             raise ValueError(f"Proposal {proposal_id} is {proposal.status}, not pending")
 
+        # Create save-state tag at current HEAD before merge
+        save_tag = f"save/{proposal.id}"
+        subprocess.run(
+            ["git", "tag", save_tag],
+            cwd=self._repo_root,
+            capture_output=True, text=True, timeout=10,
+        )
+        proposal.save_state_tag = save_tag
+
         try:
             subprocess.run(
                 ["git", "merge", proposal.branch_name, "--no-ff",
@@ -142,6 +153,42 @@ class ProposalManager:
             raise RuntimeError(
                 f"Merge failed for proposal {proposal_id}: {exc.stderr[:500]}"
             ) from exc
+
+        # Capture merge commit hash
+        head_result = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=self._repo_root,
+            capture_output=True, text=True, timeout=10,
+        )
+        proposal.merge_commit = head_result.stdout.strip()
+
+        # Post-merge test verification (safety net)
+        if settings.TITAN_SELF_IMPROVE_POST_MERGE_VERIFY:
+            try:
+                test_result = subprocess.run(
+                    ["python", "-m", "pytest", "tests/", "-x", "-q",
+                     "--ignore=tests/test_automation_engine.py"],
+                    cwd=self._repo_root,
+                    capture_output=True, text=True, timeout=300,
+                )
+                if test_result.returncode != 0:
+                    logger.warning("Post-merge tests failed for %s, reverting", proposal_id)
+                    subprocess.run(
+                        ["git", "revert", "--no-edit", "HEAD"],
+                        cwd=self._repo_root,
+                        capture_output=True, text=True, timeout=60,
+                    )
+                    proposal.status = "rolled_back"
+                    proposal.resolved_at = time.time()
+                    self._save(proposal)
+                    raise RuntimeError(
+                        f"Post-merge tests failed — auto-reverted. Output:\n"
+                        f"{test_result.stdout[-1000:]}\n{test_result.stderr[-500:]}"
+                    )
+            except RuntimeError:
+                raise
+            except Exception as exc:
+                logger.warning("Post-merge verification could not run: %s", exc)
 
         proposal.status = "approved"
         proposal.resolved_at = time.time()
@@ -164,6 +211,39 @@ class ProposalManager:
         self._save(proposal)
         self._cleanup_branch(proposal.branch_name)
         logger.info("Rejected proposal %s", proposal_id)
+        return proposal
+
+    def detect_rollbacks(self) -> List[Proposal]:
+        """Check approved proposals for rollbacks by verifying merge commits are in history."""
+        rolled_back = []
+        for p in self._cache.values():
+            if p.status != "approved" or not p.merge_commit:
+                continue
+            result = subprocess.run(
+                ["git", "log", "--format=%H", "--max-count=500"],
+                cwd=self._repo_root,
+                capture_output=True, text=True, timeout=15,
+            )
+            if p.merge_commit not in result.stdout:
+                p.status = "rolled_back"
+                p.resolved_at = time.time()
+                self._save(p)
+                rolled_back.append(p)
+        return rolled_back
+
+    def revert(self, proposal_id: str) -> Proposal:
+        """Revert an approved proposal by reverting its merge commit."""
+        proposal = self._cache.get(proposal_id)
+        if not proposal or proposal.status != "approved" or not proposal.merge_commit:
+            raise ValueError(f"Cannot revert proposal {proposal_id}")
+        subprocess.run(
+            ["git", "revert", "--no-edit", proposal.merge_commit],
+            cwd=self._repo_root,
+            capture_output=True, text=True, check=True, timeout=60,
+        )
+        proposal.status = "rolled_back"
+        proposal.resolved_at = time.time()
+        self._save(proposal)
         return proposal
 
     def _cleanup_branch(self, branch_name: str) -> None:

@@ -418,6 +418,39 @@ class LedgerReadParams(BaseModel):
         extra = "forbid"
 
 
+class QuantumStateParams(BaseModel):
+    """Parameters for quantum_state tool."""
+    action: Literal[
+        "summary", "dominant", "measure", "excite",
+        "coherence", "entanglement_graph",
+    ]
+    concept_id: Optional[int] = Field(default=None, ge=0, le=26)
+    energy: Optional[float] = Field(default=None, ge=-1.0, le=1.0)
+
+    class Config:
+        extra = "forbid"
+
+    @field_validator("concept_id", mode="before")
+    @classmethod
+    def coerce_concept_id(cls, v):
+        if isinstance(v, str):
+            try:
+                return int(v)
+            except ValueError:
+                return None
+        return v
+
+    @field_validator("energy", mode="before")
+    @classmethod
+    def coerce_energy(cls, v):
+        if isinstance(v, str):
+            try:
+                return float(v)
+            except ValueError:
+                return None
+        return v
+
+
 class LedgerWriteParams(BaseModel):
     """Parameters for ledger_write tool.
 
@@ -470,6 +503,7 @@ TOOL_SCHEMAS: Dict[str, type] = {
     "dns_intel": DNSIntelParams,
     "port_scanner": PortScannerParams,
     "ids_scan": IDSParams,
+    "quantum_state": QuantumStateParams,
 }
 
 

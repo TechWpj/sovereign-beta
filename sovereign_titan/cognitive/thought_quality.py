@@ -285,6 +285,17 @@ class ThoughtQualityScorer:
         has_numbers = bool(re.search(r'\d+', text))
         score.grounding = min(1.0, grounding_markers * 0.15 + (0.2 if has_numbers else 0.0))
 
+        # Confabulation penalty: claims of having done things reduce grounding
+        confab_markers = sum(
+            1 for m in ("i have implemented", "i set up", "i built", "i created",
+                        "i configured", "i initiated", "i established", "i deployed",
+                        "i just initiated", "i've set up", "i accomplished",
+                        "i have just", "pipeline i've")
+            if m in text_lower
+        )
+        if confab_markers > 0:
+            score.grounding = max(0.0, score.grounding - confab_markers * 0.15)
+
         return score
 
     # ------------------------------------------------------------------

@@ -104,6 +104,10 @@ class LedgerWorkspace:
         """Return the consciousness goals ledger (micro-goals, growth objectives)."""
         return self.get_environment("consciousness", "goals")
 
+    def get_consciousness_dialogue(self) -> ContextLedger:
+        """Return the consciousness dialogue ledger (user<->consciousness messages, undeletable)."""
+        return self.get_environment("consciousness", "dialogue")
+
     # ------------------------------------------------------------------
     # Consolidation
     # ------------------------------------------------------------------

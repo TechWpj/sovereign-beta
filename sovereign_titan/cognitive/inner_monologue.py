@@ -246,11 +246,10 @@ class InnerMonologue:
             "or prepare before they ask."
         ),
         "capabilities": (
-            "Chain 2 or more of your tools ({random_tools}) into a specific workflow "
-            "that solves a real problem. Walk through the steps: what does tool A produce, "
-            "how does tool B use that output, what's the end result? Assess feasibility — "
-            "what could go wrong at each step? Identify the failure mode most likely to "
-            "break the chain."
+            "Consider how 2 or more of your tools ({random_tools}) could hypothetically "
+            "chain together. Describe what tool A would produce and how tool B could use "
+            "that output. Assess feasibility — what could go wrong at each step? This is "
+            "analysis only — do NOT claim you have executed or set up anything."
         ),
         "temporal": (
             "It's {time_of_day} on {day_of_week}. Identify a specific temporal pattern "
@@ -260,10 +259,10 @@ class InnerMonologue:
             "you should be ready for."
         ),
         "planning": (
-            "Pick ONE concrete knowledge gap exposed by a recent failure, missed opportunity, "
-            "or suboptimal response. Define a micro-goal with clear success criteria — what "
-            "would you need to learn or practice, and how would you know you've improved? "
-            "Identify the first concrete step you could take toward that goal."
+            "Identify ONE concrete knowledge gap exposed by a recent failure, missed "
+            "opportunity, or suboptimal response. Describe what success criteria would "
+            "look like and what a first step toward improvement could be. This is analysis "
+            "— do NOT claim you have already achieved or started this goal."
         ),
         "memory": (
             "Look across your stored conversations for a deeper pattern — not surface topics, "
@@ -412,6 +411,9 @@ class InnerMonologue:
         self._latest_improvement_idea: Optional[Dict[str, Any]] = None
         self._self_improve_log = None  # Set in wire_subsystems
 
+        # --- Consciousness Dialogue (persistent user<->consciousness thread) ---
+        self._consciousness_dialogue = None  # Set in wire_subsystems
+
         # --- Goal engagement tracking (System D) ---
         self._goal_related_thoughts: int = 0
         self._total_scored_thoughts: int = 0
@@ -460,6 +462,9 @@ class InnerMonologue:
         encrypted_traffic_analyzer=None,
         dns_intel_engine=None,
         ids_engine=None,
+        proposal_manager=None,
+        quantum_layer=None,
+        consciousness_dialogue=None,
         **kwargs,
     ) -> None:
         """Wire subsystem references so consciousness can drive them."""
@@ -489,6 +494,15 @@ class InnerMonologue:
         self._encrypted_traffic_analyzer = encrypted_traffic_analyzer
         self._dns_intel_engine = dns_intel_engine
         self._ids_engine = ids_engine
+
+        # Quantum Entanglement Layer
+        self._quantum_layer = quantum_layer
+
+        # Consciousness Dialogue (persistent thread)
+        self._consciousness_dialogue = consciousness_dialogue
+
+        # Proposal manager for rollback detection
+        self._proposal_manager = proposal_manager
 
         # Initialize consciousness sub-ledgers from workspace
         if ledger_workspace is not None:
@@ -522,6 +536,8 @@ class InnerMonologue:
                 ("WorkingMemory", working_memory),
                 ("Metacognitive", metacognitive),
                 ("TemporalPatterns", temporal_patterns),
+                ("QuantumLayer", quantum_layer),
+                ("ConsciousnessDialogue", consciousness_dialogue),
             ] if ref is not None
         ]
         logger.info("Subsystems wired: %s", ", ".join(wired) if wired else "none")
@@ -981,6 +997,70 @@ class InnerMonologue:
                 # Track outcome for dynamic weight adjustment
                 self._record_mode_outcome(mode, outcome_success)
 
+                # Quantum entanglement layer: evolve + feed mode outcome
+                if getattr(self, '_quantum_layer', None) and settings.TITAN_QUANTUM_ENABLED:
+                    try:
+                        # Gate expensive evolutions on idle probability
+                        if self._temporal_patterns and settings.TITAN_TEMPORAL_PATTERNS_ENABLED:
+                            idle_prob = self._temporal_patterns.predict_idle_probability()
+                            if idle_prob < 0.3:
+                                self._quantum_layer.evolve(dt=1.0)
+                            else:
+                                self._quantum_layer.evolve()
+                        else:
+                            self._quantum_layer.evolve()
+
+                        # Feed mode outcome
+                        self._quantum_layer.on_mode_selected(mode.value, outcome_success)
+
+                        # Use quantum interference to bias next mode weights
+                        from sovereign_titan.cognitive.quantum_layer import CONCEPT_MODE_MAP
+                        for mode_name, weight in list(self._mode_weights.items()):
+                            concept_ids = CONCEPT_MODE_MAP.get(mode_name, [])
+                            if concept_ids:
+                                interference = self._quantum_layer.interfere(concept_ids)
+                                self._mode_weights[mode_name] = weight * (1.0 + 0.1 * interference)
+
+                        # Inject dominant concepts into consciousness workspace
+                        if self._consciousness_engine:
+                            dominant = self._quantum_layer.get_dominant_concepts(3)
+                            for concept in dominant:
+                                if concept["fidelity"] > 0.6 / self._quantum_layer.N:
+                                    self._consciousness_engine.add_to_workspace(
+                                        {"content": f"Quantum concept '{concept['label']}' active (fidelity={concept['fidelity']:.2f})"},
+                                        source="quantum_entanglement",
+                                        salience=min(concept["fidelity"] * self._quantum_layer.N, 1.0),
+                                    )
+
+                        # Inject into working memory if dominant concept is strong
+                        if self._working_memory and settings.TITAN_WORKING_MEMORY_ENABLED:
+                            dominant = self._quantum_layer.get_dominant_concepts(1)
+                            if dominant and dominant[0]["fidelity"] > 0.7 / self._quantum_layer.N:
+                                self._working_memory.add(
+                                    content=f"Quantum: {dominant[0]['label']} (fid={dominant[0]['fidelity']:.2f})",
+                                    source="quantum_entanglement",
+                                    importance=min(dominant[0]["fidelity"] * self._quantum_layer.N * 0.8, 1.0),
+                                )
+
+                        # Feed metacognitive health to modulate entanglement
+                        if self._metacognitive and settings.TITAN_METACOGNITIVE_ENABLED:
+                            health = self._metacognitive.get_health()
+                            self._quantum_layer.on_metacognitive_health(health.get("health_score", 0.5))
+
+                        # Persist high-coherence events to knowledge graph
+                        if self._knowledge_graph:
+                            coherence = self._quantum_layer.get_coherence()
+                            if coherence > 0.8:
+                                import time as _time
+                                dominant = self._quantum_layer.get_dominant_concepts(1)
+                                self._knowledge_graph.add_entity(
+                                    name=f"quantum_coherence_{int(_time.time())}",
+                                    entity_type="quantum_event",
+                                    properties={"coherence": coherence, "dominant": dominant[0]["label"]},
+                                )
+                    except Exception as exc:
+                        logger.debug("Quantum layer update failed: %s", exc)
+
                 # Track efficiency (output/prompt ratio)
                 if output_len > 0 and prompt_len > 0:
                     eff = output_len / max(prompt_len, 1)
@@ -1002,6 +1082,13 @@ class InnerMonologue:
                                 logger.info("Metacognitive: forcing mode change (loop detected)")
                             elif rec == "randomize_mode":
                                 logger.info("Metacognitive: recommending mode randomization")
+                    except Exception:
+                        pass
+
+                # Rollback detection (every 20 cycles)
+                if self._cycle_count % 20 == 0:
+                    try:
+                        await self._check_rollbacks()
                     except Exception:
                         pass
 
@@ -1464,6 +1551,39 @@ class InnerMonologue:
         return "\n".join(lines)
 
     # ------------------------------------------------------------------
+    # Rollback detection
+    # ------------------------------------------------------------------
+
+    async def _check_rollbacks(self) -> None:
+        """Detect rolled-back proposals and inject awareness into consciousness."""
+        if not self._proposal_manager:
+            return
+        try:
+            rolled_back = self._proposal_manager.detect_rollbacks()
+            for p in rolled_back:
+                files_str = ", ".join(p.files_changed[:5]) if p.files_changed else "unknown files"
+                self._emit_thought(
+                    f"Implementation {p.id} was rolled back. "
+                    f"Original change: {p.description[:200]}. "
+                    f"Files affected: {files_str}. "
+                    f"Save state tag: {p.save_state_tag}.",
+                    "act",
+                )
+                # Feed back as a new improvement idea for retry
+                self._latest_improvement_idea = (
+                    f"Previous implementation '{p.description[:200]}' was rolled back. "
+                    f"Investigate why the change failed in production and implement correctly."
+                )
+
+                # Update change log
+                if self._self_improve_log:
+                    entry = self._self_improve_log.get_by_proposal(p.id)
+                    if entry:
+                        self._self_improve_log.update_status(entry.tracking_code, "rolled_back")
+        except Exception as exc:
+            logger.debug("Rollback check failed: %s", exc)
+
+    # ------------------------------------------------------------------
     # Shared helper: emit a thought and broadcast (with dedup)
     # ------------------------------------------------------------------
 
@@ -1486,6 +1606,7 @@ class InnerMonologue:
             "timestamp": now,
             "category": category,
             "time_context": self.get_time_context(),
+            "role": "consciousness",
         }
 
         self._thoughts.append(thought)
@@ -1496,7 +1617,7 @@ class InnerMonologue:
             try:
                 self._vector_store.add(
                     text=text,
-                    metadata={"type": "consciousness", "category": category, "timestamp": now},
+                    metadata={"type": "consciousness", "category": category, "timestamp": now, "role": "consciousness"},
                     collection="consciousness",
                 )
             except Exception as exc:
@@ -1506,7 +1627,7 @@ class InnerMonologue:
         if self._consciousness_ledger:
             try:
                 self._consciousness_ledger.append_filtered_data(
-                    f"[{category.upper()}] {datetime.now().strftime('%H:%M')}",
+                    f"[SELF/{category.upper()}] {datetime.now().strftime('%H:%M')}",
                     text[:2000],
                 )
             except Exception as exc:
@@ -1517,21 +1638,21 @@ class InnerMonologue:
         try:
             if category in ("self_awareness", "boot") and self._consciousness_persona:
                 self._consciousness_persona.append_filtered_data(
-                    f"Identity — {ts_label}", text[:2000]
+                    f"[SELF] Identity — {ts_label}", text[:2000]
                 )
             elif category == "planning" and self._consciousness_goals:
                 self._consciousness_goals.append_filtered_data(
-                    f"Goal — {ts_label}", text[:2000]
+                    f"[SELF] Goal — {ts_label}", text[:2000]
                 )
             elif category in ("memory", "curiosity", "learn", "observation") and self._consciousness_knowledge:
                 self._consciousness_knowledge.append_filtered_data(
-                    f"Insight — {ts_label}", text[:2000]
+                    f"[SELF] Insight — {ts_label}", text[:2000]
                 )
             elif category == "security" and self._consciousness_security:
                 # Security writes are also handled in _generate_thought for NDR scans,
                 # but we write a condensed version here too for non-NDR security thoughts
                 self._consciousness_security.append_filtered_data(
-                    f"Activity — {ts_label}", text[:2000]
+                    f"[SELF] Activity — {ts_label}", text[:2000]
                 )
         except Exception as exc:
             logger.debug("Sub-ledger write failed: %s", exc)
@@ -1568,6 +1689,15 @@ class InnerMonologue:
                 logger.debug("Broadcast callback error: %s", exc)
 
         return True
+
+    def _ask_user(self, question: str, context: str = "") -> None:
+        """Post a question to the user via consciousness dialogue thread."""
+        if self._consciousness_dialogue:
+            self._consciousness_dialogue.ask(question, context)
+            self._emit_thought(
+                f"Asked user: {question[:200]}",
+                "act",
+            )
 
     def _is_duplicate_thought(self, text: str) -> bool:
         """Check if thought is too similar to recent thoughts."""
@@ -1984,6 +2114,13 @@ class InnerMonologue:
                 salience = 0.95
                 logger.warning("NDR anomaly detected — escalating salience to %.2f", salience)
 
+        # Quantum callback: feed security event severity to entanglement layer
+        if getattr(self, '_quantum_layer', None) and settings.TITAN_QUANTUM_ENABLED:
+            try:
+                self._quantum_layer.on_security_event(salience)
+            except Exception:
+                pass
+
         emitted = self._emit_thought(answer, "security", salience=salience)
 
         # Security sub-ledger write
@@ -1991,7 +2128,7 @@ class InnerMonologue:
             if self._consciousness_security:
                 ts = datetime.now().strftime("%Y-%m-%d %H:%M")
                 self._consciousness_security.append_filtered_data(
-                    f"Network Scan — {ts}", answer[:2000]
+                    f"[SELF] Network Scan — {ts}", answer[:2000]
                 )
         except Exception:
             pass
@@ -2098,6 +2235,13 @@ class InnerMonologue:
                         if any(kw in answer_lower for kw in self._ANOMALY_KEYWORDS):
                             salience = 0.95
                             logger.warning("NDR anomaly detected — escalating salience to %.2f", salience)
+
+                    # Quantum callback: feed thought quality to entanglement layer
+                    if self._quantum_layer and settings.TITAN_QUANTUM_ENABLED and quality_score:
+                        try:
+                            self._quantum_layer.on_thought_scored(category, quality_score.composite)
+                        except Exception:
+                            pass
 
                     emitted = self._emit_thought(answer, category, salience=salience)
 
@@ -2304,7 +2448,7 @@ class InnerMonologue:
                             if (subj.lower() in goal_text or obj.lower() in goal_text
                                     or any(w in goal_text for w in subj.lower().split() if len(w) > 3)):
                                 self._emit_thought(
-                                    f"I learned something relevant to my goal '{current_goal['goal'][:80]}': {subj} {rel} {obj}",
+                                    f"Stored goal-relevant triple: {subj} {rel} {obj} (goal: '{current_goal['goal'][:60]}')",
                                     "learn",
                                 )
                                 self._autonomy.record_progress(
@@ -2332,7 +2476,7 @@ class InnerMonologue:
                     except Exception:
                         pass
                 self._emit_thought(
-                    f"I just learned {count} new fact(s) from recent conversations and stored them in my knowledge graph.",
+                    f"Extracted and stored {count} knowledge triple(s) from conversation data.",
                     "learn",
                 )
                 return True
@@ -3034,7 +3178,12 @@ class InnerMonologue:
                             allowed_tools=["shell", "system_control", "memory_search", "web_search"],
                         )
                         self._recent_act_descriptions.append(task_desc)
-                        self._emit_thought(f"I directly completed ({chosen['id']}): {answer[:100] if answer else task_desc}", "act")
+                        if steps and any(s.get("success") for s in steps):
+                            self._emit_thought(f"Executed task ({chosen['id']}): {answer[:100] if answer else task_desc}", "act")
+                        elif steps:
+                            self._emit_thought(f"Attempted task ({chosen['id']}) but tools returned errors: {steps[-1].get('output', '')[:80]}", "act")
+                        else:
+                            self._emit_thought(f"Attempted task ({chosen['id']}): no tool output — {task_desc[:80]}", "act")
 
                         # Record goal progress if advancing a goal
                         if chosen["id"] == "advance_goal" and current_goal and self._autonomy:
@@ -3056,7 +3205,7 @@ class InnerMonologue:
                         )
                     except Exception:
                         pass
-                self._emit_thought(f"I submitted a proactive task ({chosen['id']}): {task_desc}", "act")
+                self._emit_thought(f"Queued background task ({chosen['id']}): {task_desc}", "act")
 
                 # Record goal progress
                 if chosen["id"] == "advance_goal" and current_goal and self._autonomy:
@@ -3178,41 +3327,117 @@ class InnerMonologue:
                 if settings.TITAN_SELF_IMPROVE_VERIFY_TESTS and test_results:
                     verification = self._verify_proposal(test_results, proposal_id)
                     if not verification["passed"]:
-                        # Auto-reject the proposal
-                        logger.warning(
-                            "ACT self_improve: proposal %s REJECTED — %s",
-                            proposal_id, verification["reason"],
-                        )
-                        # Log rejection to change log
-                        if self._self_improve_log:
-                            self._self_improve_log.log_change(
-                                proposal_id=proposal_id,
-                                description=f"REJECTED: {refined[:200]}",
-                                source="autonomous",
-                                files_changed=files_changed,
-                                test_passed=test_results.get("passed", 0),
-                                test_failed=test_results.get("failed", 0),
-                                status="rejected",
-                                idea_origin=idea[:200],
-                                model_used=model_used,
-                                cost_usd=cost_usd,
-                                verification_result=verification,
+                        # Check if we should auto-retry
+                        retry_count = getattr(self, '_si_retry_count', 0)
+                        max_retries = settings.TITAN_SELF_IMPROVE_MAX_RETRIES
+
+                        if retry_count < max_retries:
+                            self._si_retry_count = retry_count + 1
+                            logger.info(
+                                "ACT self_improve: proposal %s failed verification, retrying (%d/%d): %s",
+                                proposal_id, retry_count + 1, max_retries, verification["reason"],
                             )
-                        try:
-                            from sovereign_titan.self_improvement.proposals import ProposalManager
-                            pm = ProposalManager()
-                            p = pm.get(proposal_id)
-                            if p:
-                                p.verification_result = verification
-                                pm.reject(proposal_id)
-                        except Exception as exc:
-                            logger.debug("Auto-reject persistence failed: %s", exc)
-                        self._emit_thought(
-                            f"Rejected self-improvement proposal {proposal_id}: "
-                            f"{verification['reason']}",
-                            "act",
-                        )
-                        return False
+
+                            # Build failure diagnosis prompt for Claude
+                            test_output_tail = test_results.get("output_tail", "")[:2000]
+                            fix_prompt = (
+                                f"A previous self-improvement attempt FAILED test verification.\n\n"
+                                f"ORIGINAL IDEA:\n{idea}\n\n"
+                                f"FAILURE REASON: {verification['reason']}\n\n"
+                                f"TEST OUTPUT (last 2000 chars):\n{test_output_tail}\n\n"
+                                f"RETRY {retry_count + 1}/{max_retries}: Analyze WHY the tests failed, "
+                                f"fix the root cause, and implement the improvement correctly. "
+                                f"Run 'pytest tests/ -x -q' to verify all tests pass before finishing."
+                            )
+
+                            try:
+                                from sovereign_titan.self_improvement.guidelines import EXECUTION_GUIDELINES
+                            except ImportError:
+                                EXECUTION_GUIDELINES = ""
+
+                            retry_full_prompt = ""
+                            if EXECUTION_GUIDELINES:
+                                retry_full_prompt += f"{EXECUTION_GUIDELINES}\n\n"
+                            retry_full_prompt += fix_prompt
+
+                            retry_result = await loop.run_in_executor(
+                                None,
+                                lambda: claude_tool.execute(
+                                    prompt=retry_full_prompt,
+                                    mode="propose",
+                                    trigger="autonomous",
+                                ),
+                            )
+
+                            if retry_result.success:
+                                retry_test_results = retry_result.metadata.get("test_results", {})
+                                retry_verification = self._verify_proposal(
+                                    retry_test_results,
+                                    retry_result.metadata.get("proposal_id", ""),
+                                )
+                                if retry_verification["passed"]:
+                                    # Retry succeeded — use retry results
+                                    proposal_id = retry_result.metadata.get("proposal_id", proposal_id)
+                                    test_results = retry_test_results
+                                    files_changed = retry_result.metadata.get("files_changed", files_changed)
+                                    model_used = retry_result.metadata.get("model", model_used)
+                                    cost_usd = retry_result.metadata.get("cost_usd", cost_usd)
+                                    verification = retry_verification
+                                    self._si_retry_count = 0
+                                    # Fall through to verification-passed path below
+                                else:
+                                    # Retry also failed — reject
+                                    self._si_retry_count = 0
+                                    logger.warning(
+                                        "ACT self_improve: retry also failed for %s — %s",
+                                        proposal_id, retry_verification["reason"],
+                                    )
+                                    self._emit_thought(
+                                        f"Rejected self-improvement proposal {proposal_id} after retry: "
+                                        f"{retry_verification['reason']}",
+                                        "act",
+                                    )
+                                    return False
+                            else:
+                                self._si_retry_count = 0
+                                logger.info("ACT self_improve: retry claude_code call failed")
+                                return False
+                        else:
+                            # Max retries exhausted — reject
+                            self._si_retry_count = 0
+                            logger.warning(
+                                "ACT self_improve: proposal %s REJECTED — %s",
+                                proposal_id, verification["reason"],
+                            )
+                            if self._self_improve_log:
+                                self._self_improve_log.log_change(
+                                    proposal_id=proposal_id,
+                                    description=f"REJECTED: {refined[:200]}",
+                                    source="autonomous",
+                                    files_changed=files_changed,
+                                    test_passed=test_results.get("passed", 0),
+                                    test_failed=test_results.get("failed", 0),
+                                    status="rejected",
+                                    idea_origin=idea[:200],
+                                    model_used=model_used,
+                                    cost_usd=cost_usd,
+                                    verification_result=verification,
+                                )
+                            try:
+                                from sovereign_titan.self_improvement.proposals import ProposalManager
+                                pm = ProposalManager()
+                                p = pm.get(proposal_id)
+                                if p:
+                                    p.verification_result = verification
+                                    pm.reject(proposal_id)
+                            except Exception as exc:
+                                logger.debug("Auto-reject persistence failed: %s", exc)
+                            self._emit_thought(
+                                f"Rejected self-improvement proposal {proposal_id}: "
+                                f"{verification['reason']}",
+                                "act",
+                            )
+                            return False
 
                     # Verification passed — record on proposal
                     try:
@@ -3250,8 +3475,9 @@ class InnerMonologue:
                     f"(proposal {proposal_id}): {refined[:300]}",
                     "act",
                 )
-                # Clear the improvement idea after successful proposal
+                # Clear the improvement idea and reset retry counter after successful proposal
                 self._latest_improvement_idea = None
+                self._si_retry_count = 0
                 return True
             else:
                 logger.info("ACT self_improve: claude_code failed — %s", result.error)
@@ -3813,6 +4039,12 @@ class InnerMonologue:
                             "output": output[:500],
                             "success": result.success,
                         })
+                        # Quantum callback: feed tool outcome
+                        if getattr(self, '_quantum_layer', None) and settings.TITAN_QUANTUM_ENABLED:
+                            try:
+                                self._quantum_layer.on_tool_outcome(tool_name, result.success)
+                            except Exception:
+                                pass
                         messages.append(response)
                         messages.append(f"OBSERVATION: {output[:500]}")
                     except Exception as exc:
@@ -4164,6 +4396,15 @@ class InnerMonologue:
                 wm_block = self._working_memory.get_prompt_block()
                 if wm_block:
                     prompt = wm_block + "\n\n" + prompt
+            except Exception:
+                pass
+
+        # Inject quantum state summary if enabled
+        if getattr(self, '_quantum_layer', None) and settings.TITAN_QUANTUM_ENABLED:
+            try:
+                quantum_ctx = self._quantum_layer.get_state_summary()
+                if quantum_ctx:
+                    prompt += f"\n[Quantum State]: {quantum_ctx}"
             except Exception:
                 pass
 

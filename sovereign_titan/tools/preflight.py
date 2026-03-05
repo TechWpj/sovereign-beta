@@ -262,6 +262,7 @@ RESOURCE_BOUNDS: Dict[str, Dict[str, Any]] = {
     "dns_intel": {"timeout": 15},
     "port_scanner": {"timeout": 60},
     "ids_scan": {"timeout": 30},
+    "quantum_state": {"timeout": 10},
 }
 
 # Rate limiting state

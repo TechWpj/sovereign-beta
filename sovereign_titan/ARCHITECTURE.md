@@ -2,7 +2,7 @@
 
 > **Purpose**: This document describes the real architecture of Sovereign Titan.
 > Claude Code agents MUST read this file before making any changes.
-> Last updated: 2026-03-01
+> Last updated: 2026-03-04
 
 ---
 
@@ -392,6 +392,140 @@ On-demand security scan triggered via API, bypassing the consciousness loop rota
 - **Depended on by**: API server, frontend SecurityAlertPanel ("Scan Now" button)
 - **Feature flags**: `TITAN_NDR_STRUCTURED_ENABLED`, `TITAN_SECURITY_RESPONSE_ENABLED`
 
+### 7.9 Quantum Entanglement Layer (`cognitive/quantum_layer.py`)
+
+27 quantum-inspired entangled concepts organized as a 3x3x3 cube (Domain x Modality x Temporal). Uses **Lindblad master equation dynamics** for open quantum system evolution — density matrix is the primary state, evolved via a Liouvillian superoperator.
+
+**Axes:**
+- Domain: Cognitive (0-8), Operational (9-17), Environmental (18-26)
+- Modality: Analytical, Creative, Integrative
+- Temporal: Reactive, Deliberative, Prospective
+
+**Core State:**
+- `_density_matrix` (27x27, complex128): primary state — Hermitian, positive semi-definite, trace 1
+- `_correlation` (27x27, float64): pairwise entanglement strengths (Hebbian-learned)
+- `_frequencies` (27, float64): concept-specific Hamiltonian rotation frequencies
+- `_gamma` (27, float64): per-concept decoherence rates
+
+**Lindblad Dynamics:**
+- **Liouvillian** (729x729 complex128): L(rho) = -i[H,rho] + Σ(L_k ρ L_k† - ½{L_k†L_k, ρ})
+  - Hamiltonian H = diag(frequencies) — phase rotation
+  - Lindblad operators L_k = √γ_k |uniform><k| — decoherence toward mixed state
+  - Correlation-based exchange operators for entangled pairs
+- **Propagator**: exp(L*dt) cached per time step via scipy.linalg.expm
+- `evolve(dt)`: vectorize rho → apply propagator → reshape → enforce Hermiticity/trace/positivity
+
+**Key Operations:**
+- `evolve(dt)`: Lindblad evolution with decoherence + Hamiltonian rotation + entanglement coupling
+- `measure(concept_id)`: Born rule (p_k = rho[k,k]) with Lüders collapse (rho → P_k ρ P_k / p_k) + entangled partner excitation
+- `excite(concept_id, energy)`: Adjust diagonal population, propagate to entangled partners, re-normalize
+- `interfere(concept_ids)`: Density matrix coherences (off-diagonal real parts) between concepts
+- `get_entropy()`: Von Neumann entropy S = -Tr(ρ log ρ). Range: [0, ln(27)≈3.30]
+- `partial_trace(keep)`: 3-qutrit decomposition → 3x3 reduced density matrix for domain/modality/temporal subsystem
+- `_update_entanglement(a, b, co_activation)`: Hebbian learning — strengthens correlation from co-activation
+
+**Default Entanglement Topology:**
+- Same Domain: strength 0.3
+- Same Modality: strength 0.2
+- Same Temporal: strength 0.15
+- Adjacent (share 2 of 3 axes): strength 0.5
+
+**Subsystem Callbacks (all trigger Hebbian learning on co-activated concepts):**
+- `on_thought_scored(category, score)` ← ThoughtQualityScorer (wired in _generate_thought)
+- `on_mode_selected(mode, success)` ← Thompson/mode selection in monologue loop
+- `on_security_event(severity)` ← Security scan handler in consciousness (wired in _do_security_scan)
+- `on_tool_outcome(tool_name, success)` ← Tool execution in _tool_augmented_generate
+- `on_metacognitive_health(score)` ← MetacognitiveMonitor (low health → stronger entanglement)
+
+**Integration Points (in InnerMonologue):**
+1. After each mode execution: `evolve()`, feed mode outcome, bias mode weights via `interfere()`
+2. After thought quality scoring: `on_thought_scored()` (in `_generate_thought`)
+3. After tool execution: `on_tool_outcome()` (in `_tool_augmented_generate`)
+4. After security scan: `on_security_event()` (in `_do_security_scan`)
+5. Inject dominant concepts into ConsciousnessEngine workspace (salience-gated)
+6. Inject dominant concept into WorkingMemory (fidelity-gated)
+7. Feed MetacognitiveMonitor health to modulate entanglement strength
+8. Persist high-coherence events to KnowledgeGraph
+
+**Tool Access:** `QuantumStateTool` (`tools/quantum_state.py`) — actions: summary, dominant, measure, excite, coherence, entropy, partial_trace, entanglement_graph.
+
+- **Depends on**: numpy, scipy.linalg.expm, settings.py (7 `TITAN_QUANTUM_*` flags)
+- **Depended on by**: InnerMonologue, QuantumStateTool
+- **Feature flag**: `TITAN_QUANTUM_ENABLED` (default: false)
+- **Persistence**: JSON file at `TITAN_QUANTUM_PERSIST_PATH` (density matrix format, backward-compatible with legacy amplitude format)
+- **Tests**: `tests/test_quantum_layer.py` (78 tests, 14 classes)
+
+### 7.14 Consciousness Dialogue (`cognitive/consciousness_dialogue.py`)
+
+Persistent, undeletable conversation thread between the consciousness system and the user. Messages are disk-backed via ContextLedger and cannot be deleted through the API.
+
+**Core API:**
+- `ask(question, context)`: Consciousness posts a question for the user → persists + broadcasts via SSE
+- `reply(text)`: User replies → persists, clears pending question
+- `get_history(limit)`: Return recent messages (append-only, no deletion)
+- `has_pending_question()`: Check if there's an unanswered question
+- `wait_for_response(timeout)`: Blocking wait for user reply (used by consciousness loop)
+- `register_broadcast(callback)`: SSE delivery registration
+
+**SSE Event:** `consciousness_question` — emitted when consciousness asks a question
+
+**API Endpoints:**
+- `POST /v1/consciousness/dialogue` — user replies (text in body)
+- `GET /v1/consciousness/dialogue` — retrieve history (limit query param)
+- DELETE is explicitly NOT implemented — thread is undeletable
+
+**Persistence:** Ledger at `workspace/consciousness/dialogue/ledger.md` (append-only)
+
+- **Depends on**: ContextLedger, threading
+- **Depended on by**: InnerMonologue (via `_ask_user()`), TitanAPIServer
+- **Wired in**: `cli/entry.py` (creates from workspace), passed to `wire_subsystems`
+- **Tests**: `tests/test_consciousness_dialogue.py` (11 tests, 4 classes)
+
+### 7.13 Truthful Self-Improvement Pipeline
+
+Ensures the self-improvement loop is honest about outcomes, recoverable via save states, and self-healing via auto-retry.
+
+**Problem**: The previous anti-confabulation gate was too aggressive — it blocked Sovereign from reporting real actions. The actual issues are narrower: THINK-mode ambient thoughts hallucinate actions, ACT/LEARN emissions claim success without checking tool outcomes, and no mechanism exists for save states, auto-retry on failure, or post-merge verification.
+
+**Approach — lighter touch**:
+
+1. **Prompt-level framing** — CAPABILITIES and PLANNING category instructions use analysis-only framing ("do NOT claim you have executed or set up anything"). No global suffix appended to all categories — only categories prone to confabulation are constrained.
+
+2. **Quality scoring penalty** — `ThoughtQualityScorer._heuristic_score()` applies a -0.15 grounding penalty per confabulation marker (reduced from -0.3 to avoid over-suppression).
+
+3. **Emission message fixes** (kept from previous implementation):
+   - ACT cycle: outcome-aware "Executed task" / "Attempted task" / "no tool output"
+   - ACT cycle: "Queued background task" instead of "I submitted"
+   - LEARN cycle: "Stored goal-relevant triple" / "Extracted and stored N knowledge triple(s)"
+
+**Save states** (`self_improvement/proposals.py`):
+- `Proposal` dataclass gains `save_state_tag` and `merge_commit` fields
+- `approve()` creates a `save/{proposal_id}` git tag before merge, captures merge commit hash after
+- `detect_rollbacks()` scans approved proposals whose merge commits are missing from `git log`
+- `revert()` programmatically reverts a proposal's merge commit
+
+**Auto-retry on failure** (`cognitive/inner_monologue.py`):
+- When `_handle_self_improve()` verification fails, builds a failure diagnosis prompt with test output
+- Re-invokes Claude Code with failure context (up to `TITAN_SELF_IMPROVE_MAX_RETRIES` attempts, default 2)
+- Re-verifies the retry; rejects only after all retries exhausted
+
+**Post-merge verification** (`self_improvement/proposals.py`):
+- After `approve()` merges, runs `pytest tests/ -x -q` if `TITAN_SELF_IMPROVE_POST_MERGE_VERIFY` is true
+- Auto-reverts via `git revert --no-edit HEAD` on test failure, marks proposal as `rolled_back`
+
+**Rollback detection** (`cognitive/inner_monologue.py`):
+- `_check_rollbacks()` called every 20 consciousness cycles
+- Detects rolled-back proposals, emits awareness thought, feeds improvement idea for retry
+- Updates change log status to `rolled_back`
+
+**Settings**:
+- `TITAN_SELF_IMPROVE_MAX_RETRIES` (default 2) — max auto-retry attempts
+- `TITAN_SELF_IMPROVE_POST_MERGE_VERIFY` (default true) — run tests after merge
+
+- **Depends on**: `ProposalManager`, `SelfImprovementLog`, `ThoughtQualityScorer`, `claude_code` tool
+- **Depended on by**: `InnerMonologue._handle_self_improve()`, `InnerMonologue._check_rollbacks()`
+- **Tests**: `tests/test_inner_monologue.py`, `tests/test_thought_quality.py`, `tests/test_self_improve_save_states.py`
+
 ---
 
 ## 8. Memory System
@@ -576,6 +710,15 @@ Configuration loaded from environment variables + `.env` file. Key groups:
 - `TITAN_TEMPORAL_PERSIST_PATH`: Temporal data persistence file
 - `TITAN_CONSCIOUSNESS_PRIMING_ENABLED` (true): Inject working memory + security into response context
 
+### Quantum Entanglement Layer
+- `TITAN_QUANTUM_ENABLED` (false): Enable 27-concept quantum Lindblad entanglement layer
+- `TITAN_QUANTUM_DECOHERENCE_RATE` (0.02): Per-concept decoherence rate (Lindblad operator strength)
+- `TITAN_QUANTUM_ENTANGLEMENT_STRENGTH` (0.5): Default inter-concept correlation strength
+- `TITAN_QUANTUM_PERSIST_PATH` (./titan_quantum.json): State persistence file (density matrix format)
+- `TITAN_QUANTUM_EVOLVE_INTERVAL` (1): Consciousness cycles between full evolutions
+- `TITAN_QUANTUM_LEARNING_RATE` (0.01): Hebbian learning rate for entanglement from co-activation
+- `TITAN_QUANTUM_EVOLVE_DT` (1.0): Default time step for Lindblad evolution
+
 ### Security Response
 - `TITAN_SECURITY_RESPONSE_ENABLED` (true): Active security response ladder
 - `TITAN_SECURITY_AUTO_KILL_ENABLED` (true): Auto-block critical anomaly IPs via firewall
@@ -616,7 +759,9 @@ Located in `cli/entry.py`. Initialization order:
 11. **Consciousness**: InnerMonologue, KnowledgeGraph, AutonomyEngine, ConsciousnessEngine
 12. **Self-Improvement**: SelfImprovementEngine → wired to ReAct agent
 13. **Specialized Engines**: FineTuning, Database, Email/Calendar, ImageGen, Plugins, Workflows
-14. **Subsystem Wiring**: InnerMonologue.wire_subsystems(...) — connects all consciousness dependencies
+13b. **Quantum Layer** (if `TITAN_QUANTUM_ENABLED`): QuantumConceptLayer → loads state from disk, registers QuantumStateTool in ToolRegistry
+13c. **Consciousness Dialogue**: ConsciousnessDialogue → created from workspace dialogue ledger, stored on titan instance
+14. **Subsystem Wiring**: InnerMonologue.wire_subsystems(...) — connects all consciousness dependencies (including quantum_layer, consciousness_dialogue)
 15. **API Server**: TitanAPIServer, WebUIServer
 
 ---
@@ -752,3 +897,86 @@ ANSWER → ConversationMemory.add_turn() → return to user
 - Added: `_try_fast_answer_detailed()` returns answer + thought/tool metadata
 - Fixed: Fast-path streaming now yields thought, tool_call, tool_result events before answer
 - Files: agents/react.py
+
+### [2026-03-04] Quantum Entanglement Layer (27 concepts)
+- Added: `cognitive/quantum_layer.py` — QuantumConceptLayer: 27 entangled concepts in a 3x3x3 cube (Domain x Modality x Temporal), density matrices, amplitude evolution, phase interference, decoherence, measurement collapse, entanglement topology, persistence
+- Added: `tools/quantum_state.py` — QuantumStateTool: ReAct agent access (summary, dominant, measure, excite, coherence, entanglement_graph)
+- Added: `tests/test_quantum_layer.py` — 57 tests across 9 test classes
+- Modified: `settings.py` — 5 new `TITAN_QUANTUM_*` settings (ENABLED, DECOHERENCE_RATE, ENTANGLEMENT_STRENGTH, PERSIST_PATH, EVOLVE_INTERVAL)
+- Modified: `tools/schemas.py` — QuantumStateParams validation model
+- Modified: `tools/preflight.py` — quantum_state timeout in RESOURCE_BOUNDS
+- Modified: `cognitive/inner_monologue.py` — wire_subsystems accepts quantum_layer; monologue loop evolves quantum state, feeds mode outcomes, biases weights via interference, injects into workspace/memory; thought prompts include quantum state summary
+- Modified: `cli/entry.py` — QuantumConceptLayer init block (feature-flagged), QuantumStateTool registration, quantum_layer passed to wire_subsystems
+- Files: cognitive/quantum_layer.py, tools/quantum_state.py, tests/test_quantum_layer.py, settings.py, tools/schemas.py, tools/preflight.py, cognitive/inner_monologue.py, cli/entry.py, ARCHITECTURE.md
+
+### [2026-03-04] Anti-confabulation gate for consciousness system
+- Rewritten: CAPABILITIES prompt (analysis-only framing, no action claims)
+- Rewritten: PLANNING prompt (analysis-only framing, no action claims)
+- Fixed: ACT cycle emissions — "I directly completed" → outcome-aware "Executed task" / "Attempted task"
+- Fixed: ACT cycle emissions — "I submitted a proactive task" → "Queued background task"
+- Fixed: LEARN cycle emissions — "I learned something relevant" → "Stored goal-relevant triple"
+- Fixed: LEARN cycle emissions — "I just learned N new fact(s)" → "Extracted and stored N knowledge triple(s)"
+- Added: Confabulation penalty in `ThoughtQualityScorer._heuristic_score()` — -0.15 grounding per marker
+- Files: cognitive/inner_monologue.py, cognitive/thought_quality.py, tests/test_inner_monologue.py, tests/test_thought_quality.py, ARCHITECTURE.md
+
+### [2026-03-04] Truthful Self-Improvement Pipeline with Save States & Auto-Retry
+- Removed: `_CONFABULATION_PATTERNS`, `_ANTI_CONFABULATION`, `_reality_check()`, global suffix on CATEGORY_INSTRUCTIONS (overly aggressive)
+- Reduced: Confabulation penalty 0.3 → 0.15 per marker in `ThoughtQualityScorer._heuristic_score()`
+- Added: `save_state_tag` and `merge_commit` fields to `Proposal` dataclass
+- Added: `save_state_tag` and `merge_commit` fields to `ChangeEntry` dataclass
+- Modified: `ProposalManager.approve()` — creates `save/{id}` git tag before merge, captures merge commit hash after
+- Added: `ProposalManager.detect_rollbacks()` — scans approved proposals for missing merge commits in git history
+- Added: `ProposalManager.revert()` — programmatic `git revert` of a proposal's merge commit
+- Added: Post-merge test verification in `approve()` — runs `pytest tests/ -x -q`, auto-reverts on failure
+- Added: `_check_rollbacks()` method in `InnerMonologue` — detects rollbacks every 20 cycles, emits awareness thought, feeds retry idea
+- Modified: `_handle_self_improve()` — auto-retry with failure diagnosis prompt (up to `TITAN_SELF_IMPROVE_MAX_RETRIES` attempts)
+- Added: `proposal_manager` parameter to `wire_subsystems()`
+- Modified: `cli/entry.py` — creates `ProposalManager` instance, passes to `wire_subsystems()`
+- Added: `TITAN_SELF_IMPROVE_MAX_RETRIES` setting (default 2)
+- Added: `TITAN_SELF_IMPROVE_POST_MERGE_VERIFY` setting (default true)
+- Added: `rolled_back` status in `SelfImprovementLog.get_summary()`
+- Updated: Section 7.13 in architecture doc (Anti-Confabulation Gate → Truthful Self-Improvement Pipeline)
+- Added: `tests/test_self_improve_save_states.py` — 12 tests for save states, rollback detection, auto-retry, post-merge verification
+- Updated: `tests/test_inner_monologue.py` — removed `_reality_check`/`_CONFABULATION_PATTERNS` tests, kept prompt framing tests
+- Updated: `tests/test_thought_quality.py` — adjusted thresholds for 0.15 penalty
+- Files: cognitive/inner_monologue.py, cognitive/thought_quality.py, self_improvement/proposals.py, self_improvement/change_log.py, settings.py, cli/entry.py, tests/test_inner_monologue.py, tests/test_thought_quality.py, tests/test_self_improve_save_states.py, tests/test_claude_code_proposals.py, ARCHITECTURE.md
+
+### [2026-03-04] Quantum Lindblad Rewrite + Consciousness Attribution Fix + Persistent Dialogue Thread
+
+**Feature 1: Quantum Lindblad Rewrite** — replaced ad-hoc amplitude/phase dynamics with mathematically principled open quantum system evolution.
+- Rewritten: `cognitive/quantum_layer.py` — Lindblad master equation dynamics via Liouvillian superoperator (729x729), Von Neumann entropy, partial trace over 3-qutrit decomposition, Born rule measurement with Lüders collapse, Hebbian entanglement learning from co-activation, density matrix coherences for interference
+- Added: `get_entropy()` — Von Neumann entropy [0, ln(27)]
+- Added: `partial_trace(keep)` — 3x3 reduced density matrix for domain/modality/temporal subsystem
+- Added: `_update_entanglement(a, b, co_activation)` — Hebbian learning on entanglement topology
+- Changed: Density matrix is now primary state (not amplitudes+phases). Persistence saves/loads density matrix.
+- Changed: `evolve()` uses Liouvillian superoperator with scipy.linalg.expm (cached propagator)
+- Changed: `measure()` uses Born rule probabilities with Lüders collapse instead of fidelity boost
+- Changed: `interfere()` reads density matrix coherences instead of cos(phase_diff)
+- Changed: All callbacks (`on_thought_scored`, `on_mode_selected`, `on_security_event`, `on_tool_outcome`) now trigger Hebbian learning
+- Added: Backward-compatible load() that handles legacy amplitude format
+- Updated: `tools/quantum_state.py` — new actions: entropy, partial_trace (with axis labels and subsystem entropy)
+- Added: `TITAN_QUANTUM_LEARNING_RATE` (0.01), `TITAN_QUANTUM_EVOLVE_DT` (1.0) settings
+- Updated: `tests/test_quantum_layer.py` — 78 tests across 14 classes (Liouvillian, Von Neumann entropy, partial trace, Born rule, Hebbian learning)
+
+**Feature 2: Consciousness Thought Attribution Fix** — consciousness thoughts now carry explicit `role: "consciousness"` marker.
+- Modified: `cognitive/inner_monologue.py` — thought dict now includes `role: "consciousness"`
+- Modified: Vector memory metadata includes `role: "consciousness"`
+- Modified: Consciousness ledger entries prefixed with `[SELF/CATEGORY]` instead of `[CATEGORY]`
+- Modified: Sub-ledger headings prefixed with `[SELF]` (Identity, Goal, Insight, Activity)
+- SSE broadcast data automatically carries the new `role` field
+
+**Feature 3: Persistent Consciousness-to-User Dialogue Thread** — undeletable, disk-backed conversation channel.
+- Added: `cognitive/consciousness_dialogue.py` — ConsciousnessDialogue class (ask/reply, persistence, broadcast, history)
+- Added: `memory/ledger_workspace.py` — `get_consciousness_dialogue()` accessor
+- Modified: `cognitive/inner_monologue.py` — `_ask_user()` method, `consciousness_dialogue` in wire_subsystems
+- Modified: `api/server.py` — POST/GET `/v1/consciousness/dialogue` endpoints, `consciousness_question` SSE event
+- Modified: `cli/entry.py` — creates ConsciousnessDialogue from workspace, passes to wire_subsystems, stores on titan
+- Added: `frontend/src/components/ConsciousnessDialogue.jsx` — undeletable dialogue thread component
+- Modified: `frontend/src/hooks/useEventStream.js` — `consciousness_question` SSE listener, `dialogueMessages` state
+
+**Quantum callback wiring in InnerMonologue:**
+- Added: `on_thought_scored()` call in `_generate_thought()` after quality scoring
+- Added: `on_security_event()` call in `_do_security_scan()` after anomaly detection
+- Added: `on_tool_outcome()` call in `_tool_augmented_generate()` after tool execution
+
+- Files: cognitive/quantum_layer.py, cognitive/consciousness_dialogue.py, cognitive/inner_monologue.py, tools/quantum_state.py, memory/ledger_workspace.py, api/server.py, cli/entry.py, settings.py, frontend/src/components/ConsciousnessDialogue.jsx, frontend/src/hooks/useEventStream.js, tests/test_quantum_layer.py, tests/test_consciousness_dialogue.py, ARCHITECTURE.md

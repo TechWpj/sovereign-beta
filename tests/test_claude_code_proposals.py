@@ -298,7 +298,7 @@ class TestArchitectureChangelog:
             files_changed=["routing/embeddings.py"],
         )
         # Simulate merge success
-        with patch("subprocess.run"):
+        with patch("subprocess.run", return_value=MagicMock(returncode=0, stdout="abc123\n", stderr="")):
             pm.approve(p.id)
         content = arch.read_text(encoding="utf-8")
         assert f"Proposal {p.id}" in content
@@ -313,7 +313,7 @@ class TestArchitectureChangelog:
             description="Update README.md",
             files_changed=["README.md", "docs/guide.md"],
         )
-        with patch("subprocess.run"):
+        with patch("subprocess.run", return_value=MagicMock(returncode=0, stdout="abc123\n", stderr="")):
             pm.approve(p.id)
         content = arch.read_text(encoding="utf-8")
         assert f"Proposal {p.id}" not in content
@@ -326,7 +326,7 @@ class TestArchitectureChangelog:
             description="Fix agent bug",
             files_changed=["agents/react.py"],
         )
-        with patch("subprocess.run"):
+        with patch("subprocess.run", return_value=MagicMock(returncode=0, stdout="abc123\n", stderr="")):
             result = pm.approve(p.id)
         assert result.status == "approved"
 
@@ -339,7 +339,7 @@ class TestArchitectureChangelog:
             description="Update many tools",
             files_changed=many_files,
         )
-        with patch("subprocess.run"):
+        with patch("subprocess.run", return_value=MagicMock(returncode=0, stdout="abc123\n", stderr="")):
             pm.approve(p.id)
         content = arch.read_text(encoding="utf-8")
         assert "(+5 more)" in content
@@ -352,7 +352,7 @@ class TestArchitectureChangelog:
             description="Update agent and tools",
             files_changed=["agents/react.py", "tools/base.py", "memory/rag.py"],
         )
-        with patch("subprocess.run"):
+        with patch("subprocess.run", return_value=MagicMock(returncode=0, stdout="abc123\n", stderr="")):
             pm.approve(p.id)
         content = arch.read_text(encoding="utf-8")
         assert "agents/react.py" in content
@@ -367,7 +367,7 @@ class TestArchitectureChangelog:
             description="Fix a bug",
             files_changed=["cli/entry.py"],
         )
-        with patch("subprocess.run"):
+        with patch("subprocess.run", return_value=MagicMock(returncode=0, stdout="abc123\n", stderr="")):
             pm.approve(p.id)
         content = arch.read_text(encoding="utf-8")
         # Should contain a timestamp like [2026-03-01 12:34]

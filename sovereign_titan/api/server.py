@@ -264,6 +264,9 @@ class TitanAPIServer:
 
         # Proposal manager for Claude Code self-improvement
         self.proposal_manager: Optional[ProposalManager] = getattr(titan, "proposal_manager", None)
+
+        # Consciousness dialogue (persistent user<->consciousness thread)
+        self.consciousness_dialogue = getattr(titan, "consciousness_dialogue", None)
         if self.proposal_manager is None:
             try:
                 self.proposal_manager = ProposalManager()
@@ -659,6 +662,7 @@ class TitanAPIServer:
 
                 use_deep = request.model == "sovereign-titan-deep"
                 use_agent = request.tools is not None
+                self.logger.info("Routing: model=%r use_deep=%s use_agent=%s", request.model, use_deep, use_agent)
 
                 # Fleet-specific model routing (e.g. sovereign-titan-coding, fleet-tool)
                 fleet = getattr(self.titan, "model_fleet", None)
@@ -1435,6 +1439,9 @@ class TitanAPIServer:
             def on_security_event(event):
                 queue.put_nowait({"event": "security_alert", "data": event})
 
+            def on_dialogue(msg):
+                queue.put_nowait({"event": "consciousness_question", "data": msg})
+
             # Register callbacks
             if self.inner_monologue:
                 self.inner_monologue.register_broadcast(on_thought)
@@ -1442,6 +1449,8 @@ class TitanAPIServer:
             if self.bg_manager:
                 self.bg_manager.register_progress_callback(on_task_progress)
                 self.bg_manager.register_completion_callback(on_task_complete)
+            if self.consciousness_dialogue:
+                self.consciousness_dialogue.register_broadcast(on_dialogue)
 
             async def generate():
                 try:
@@ -1970,6 +1979,31 @@ class TitanAPIServer:
                 raise HTTPException(status_code=404, detail=f"Proposal {proposal_id} not found")
             except ValueError as exc:
                 raise HTTPException(status_code=400, detail=str(exc))
+
+        # ---------------------------------------------------------------
+        # Consciousness Dialogue (persistent user<->consciousness thread)
+        # ---------------------------------------------------------------
+
+        @app.post("/v1/consciousness/dialogue")
+        async def consciousness_dialogue_reply(request: Request):
+            """User replies to consciousness. Thread is append-only and undeletable."""
+            if not self.consciousness_dialogue:
+                raise HTTPException(status_code=503, detail="Consciousness dialogue not available")
+            body = await request.json()
+            text = body.get("text", "").strip()
+            if not text:
+                raise HTTPException(status_code=400, detail="text required")
+            msg = self.consciousness_dialogue.reply(text)
+            return JSONResponse({"status": "ok", "message": msg})
+
+        @app.get("/v1/consciousness/dialogue")
+        async def consciousness_dialogue_history(request: Request):
+            """Get dialogue history (cannot be deleted)."""
+            if not self.consciousness_dialogue:
+                raise HTTPException(status_code=503, detail="Consciousness dialogue not available")
+            limit = int(request.query_params.get("limit", "50"))
+            history = self.consciousness_dialogue.get_history(limit)
+            return JSONResponse({"messages": history})
 
         # ---------------------------------------------------------------
         # Training / Fine-Tuning endpoints

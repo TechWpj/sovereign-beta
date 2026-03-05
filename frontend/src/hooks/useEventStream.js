@@ -7,6 +7,7 @@ export function useEventStream() {
   const [tasks, setTasks] = useState([]);
   const [timeContext, setTimeContext] = useState(null);
   const [securityAlerts, setSecurityAlerts] = useState([]);
+  const [dialogueMessages, setDialogueMessages] = useState([]);
   const esRef = useRef(null);
   const reconnectTimer = useRef(null);
   const seenThoughtIds = useRef(new Set());
@@ -138,6 +139,13 @@ export function useEventStream() {
         } catch {}
       });
 
+      es.addEventListener('consciousness_question', (e) => {
+        try {
+          const msg = JSON.parse(e.data);
+          setDialogueMessages((prev) => [...prev, msg]);
+        } catch {}
+      });
+
       es.addEventListener('heartbeat', (e) => {
         try {
           const ctx = JSON.parse(e.data);
@@ -176,5 +184,5 @@ export function useEventStream() {
     );
   }, []);
 
-  return { thoughts, tasks, timeContext, securityAlerts, submitTask, cancelTask };
+  return { thoughts, tasks, timeContext, securityAlerts, dialogueMessages, submitTask, cancelTask };
 }

@@ -532,6 +532,12 @@ TITAN_SELF_IMPROVE_VERIFY_TESTS: bool = _bool(os.environ.get("TITAN_SELF_IMPROVE
 TITAN_SELF_IMPROVE_MIN_TEST_COUNT: int = int(os.environ.get("TITAN_SELF_IMPROVE_MIN_TEST_COUNT", "960"))
 """Minimum passing tests required for a proposal to be accepted."""
 
+TITAN_SELF_IMPROVE_MAX_RETRIES: int = int(os.environ.get("TITAN_SELF_IMPROVE_MAX_RETRIES", "2"))
+"""Maximum auto-retry attempts when a self-improvement proposal fails test verification."""
+
+TITAN_SELF_IMPROVE_POST_MERGE_VERIFY: bool = _bool(os.environ.get("TITAN_SELF_IMPROVE_POST_MERGE_VERIFY", "true"))
+"""Run full test suite after merging a proposal; auto-revert on failure."""
+
 # ---------------------------------------------------------------------------
 # Consciousness Response Priming (Consciousness Overhaul)
 # ---------------------------------------------------------------------------
@@ -543,3 +549,27 @@ TITAN_CONSCIOUSNESS_PRIMING_ENABLED: bool = _bool(os.environ.get("TITAN_CONSCIOU
 # ---------------------------------------------------------------------------
 TITAN_CONSCIOUSNESS_MAX_TOKENS: int = int(os.environ.get("TITAN_CONSCIOUSNESS_MAX_TOKENS", "600"))
 """Maximum tokens for consciousness thought generation (default 600)."""
+
+# ---------------------------------------------------------------------------
+# Quantum Entanglement Layer
+# ---------------------------------------------------------------------------
+TITAN_QUANTUM_ENABLED: bool = _bool(os.environ.get("TITAN_QUANTUM_ENABLED", "false"))
+"""Enable quantum-inspired entanglement layer for cross-subsystem cognitive correlation."""
+
+TITAN_QUANTUM_DECOHERENCE_RATE: float = float(os.environ.get("TITAN_QUANTUM_DECOHERENCE_RATE", "0.02"))
+"""Decoherence rate — controls how fast quantum amplitudes decay toward uniform."""
+
+TITAN_QUANTUM_ENTANGLEMENT_STRENGTH: float = float(os.environ.get("TITAN_QUANTUM_ENTANGLEMENT_STRENGTH", "0.5"))
+"""Default entanglement strength between concepts."""
+
+TITAN_QUANTUM_PERSIST_PATH: str = os.environ.get("TITAN_QUANTUM_PERSIST_PATH", "./titan_quantum.json")
+"""File path for quantum state persistence."""
+
+TITAN_QUANTUM_EVOLVE_INTERVAL: int = int(os.environ.get("TITAN_QUANTUM_EVOLVE_INTERVAL", "1"))
+"""Consciousness cycles between full quantum evolutions (1 = every cycle)."""
+
+TITAN_QUANTUM_LEARNING_RATE: float = float(os.environ.get("TITAN_QUANTUM_LEARNING_RATE", "0.01"))
+"""Hebbian learning rate for entanglement updates from co-activation."""
+
+TITAN_QUANTUM_EVOLVE_DT: float = float(os.environ.get("TITAN_QUANTUM_EVOLVE_DT", "1.0"))
+"""Default time step (seconds) for Lindblad evolution when explicit dt not provided."""

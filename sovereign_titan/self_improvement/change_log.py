@@ -48,6 +48,8 @@ class ChangeEntry:
     model_used: str = "sonnet"
     cost_usd: float = 0.0
     verification_result: Dict[str, Any] = field(default_factory=dict)
+    save_state_tag: str = ""
+    merge_commit: str = ""
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -145,6 +147,7 @@ class SelfImprovementLog:
             "approved": sum(1 for e in self._entries if e.status == "approved"),
             "rejected": sum(1 for e in self._entries if e.status == "rejected"),
             "applied": sum(1 for e in self._entries if e.status == "applied"),
+            "rolled_back": sum(1 for e in self._entries if e.status == "rolled_back"),
             "autonomous": sum(1 for e in self._entries if e.source == "autonomous"),
             "user_triggered": sum(1 for e in self._entries if e.source == "user"),
         }
