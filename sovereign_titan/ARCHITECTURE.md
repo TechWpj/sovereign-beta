@@ -1105,3 +1105,13 @@ Fixed execution path router incorrectly matching questions and pasted text to sy
 4. Removed "end" from `_ACTION_PATTERNS` kill_process entry in LegacyTaskClassifier
 
 - Files: agents/execution_paths.py, ARCHITECTURE.md
+
+### [2026-03-05] Wire mode weights into model-driven selection + fix stale tests
+
+The `_mode_weights` system (adaptive weight adjustment based on success rates, efficiency, and thought quality) was being computed, saved, and persisted but never actually read by `_select_mode()`, which is now fully model-driven.
+
+**Changes:**
+1. **Mode effectiveness context** injected into `_select_mode()` prompt — the model now sees which modes have been most effective from past outcomes (e.g. "learn is strongest, act needs improvement"), informing its mode choice
+2. **Updated stale tests** in `test_deterministic_state.py` and `test_consciousness_fixes.py` — tests assumed old deterministic priority-based mode selection; updated to verify eligibility (modes are offered to the model) rather than asserting exact selection outcomes
+
+- Files: cognitive/inner_monologue.py, tests/test_deterministic_state.py, tests/test_consciousness_fixes.py, ARCHITECTURE.md

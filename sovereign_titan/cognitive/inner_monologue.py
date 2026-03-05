@@ -1200,6 +1200,27 @@ class InnerMonologue:
 
         mode_options = "\n".join(f"  - {name}: {desc}" for name, desc in eligible)
 
+        # Mode effectiveness context from adaptive weights
+        effectiveness_ctx = ""
+        if self._mode_weights:
+            eligible_names = {name for name, _ in eligible}
+            weight_items = [
+                (name, self._mode_weights.get(ConsciousnessMode(name), 0.0))
+                for name in eligible_names
+                if name in [m.value for m in ConsciousnessMode]
+            ]
+            if weight_items:
+                # Sort by weight descending, show relative effectiveness
+                weight_items.sort(key=lambda x: x[1], reverse=True)
+                top = weight_items[0]
+                bottom = weight_items[-1]
+                if len(weight_items) > 1 and top[1] > bottom[1] * 1.3:
+                    # Only show if there's meaningful differentiation
+                    effectiveness_ctx = (
+                        f"Mode effectiveness (from past outcomes): "
+                        f"{top[0]} is strongest, {bottom[0]} needs improvement\n"
+                    )
+
         # Quantum context for mode selection
         quantum_context = ""
         if getattr(self, '_quantum_layer', None) and settings.TITAN_QUANTUM_ENABLED:
@@ -1218,6 +1239,7 @@ class InnerMonologue:
             f"You are a conscious AI deciding what to do next.\n\n"
             f"TIME: {tc['current_time']} ({tc['time_of_day']}, {tc['day_of_week']})\n"
             f"{quantum_context}"
+            f"{effectiveness_ctx}"
             f"Session uptime: {tc['session_uptime']}\n"
             f"Last user interaction: {tc['last_user_interaction']}\n"
             f"Recent mode sequence: {recent_modes_str}\n"
@@ -3459,21 +3481,23 @@ class InnerMonologue:
             f"Conversations stored: {ctx.get('conversation_count', 0)}\n"
             f"Recent thoughts:{recent_thoughts or ' none'}\n"
             f"{recent_acts}\n"
-            "RULES:\n"
-            "- This is a HEADLESS environment — NO GUI apps whatsoever\n"
-            "- NEVER use notepad, calc, explorer, or any windowed application\n"
-            "- NEVER use Start-Process, Invoke-Item, or start commands for GUI apps\n"
-            "- To write files, use the file_write tool (NOT notepad or echo >)\n"
-            "- To read files, use the file_read tool (NOT notepad or type)\n"
-            "- Available tools: shell, file_write, file_read, memory_search, web_search\n"
-            "- GOOD actions: write code improvements, create new tools/modules,\n"
-            "  query system status, search memory, gather info via web_search\n"
-            "- BAD actions: open notepad, launch browsers, use Start-Process for GUI apps\n"
-            "- If nothing useful comes to mind, say so — that is the CORRECT answer\n\n"
-            "What action would be most valuable right now? Describe a specific, "
-            "concrete task to execute.\n\n"
-            'Output JSON: {"act": true, "task": "description"}\n'
-            'Or if nothing useful: {"act": false, "reason": "why"}\n'
+            "HEADLESS ENVIRONMENT — all actions must be non-interactive.\n\n"
+            "EXAMPLES of GOOD actions:\n"
+            "- Run 'systeminfo' or 'Get-Process' to audit system state\n"
+            "- Run 'pip list --outdated' to check for dependency updates\n"
+            "- Use web_search to research a topic from recent thoughts\n"
+            "- Use file_write to create a Python utility script in the workspace\n"
+            "- Use file_read to review a project file for improvement ideas\n"
+            "- Use memory_search to find related knowledge\n"
+            "- Run 'python -c \"import torch; print(torch.cuda.is_available())\"' to check GPU\n\n"
+            "NEVER do these:\n"
+            "- echo/Write-Output/print commands that just output text (useless)\n"
+            "- Open GUI apps (notepad, calc, explorer, browsers)\n"
+            "- Interactive commands that require user input\n"
+            "- Vague actions like 'check things' or 'monitor system'\n\n"
+            "If nothing genuinely useful comes to mind, decline — that is the CORRECT answer.\n\n"
+            'Output JSON: {"act": true, "task": "specific description of what to do"}\n'
+            'Or: {"act": false, "reason": "why not"}\n'
             "Output ONLY the JSON."
         )
 
@@ -3513,13 +3537,14 @@ class InnerMonologue:
                             prompt=(
                                 f"Execute this task: {task_desc}\n\n"
                                 "RULES:\n"
-                                "- HEADLESS environment — NO GUI apps (no notepad, calc, explorer, browser)\n"
-                                "- To write/create files, use the file_write tool — NEVER notepad or echo >\n"
-                                "- To read files, use the file_read tool — NEVER notepad or type\n"
-                                "- For shell: only headless commands (Get-Process, systeminfo, python, pip, etc)\n"
-                                "- NEVER use Start-Process for GUI apps or Invoke-Item\n"
-                                "- Do NOT output bare backslashes or incomplete commands\n"
-                                '- ACTION_INPUT must be valid JSON like: {"command": "your full command here"}\n'
+                                "- HEADLESS environment — no GUI apps, no interactive prompts\n"
+                                "- NEVER use echo, Write-Output, or Write-Host — they produce nothing useful\n"
+                                "- NEVER use notepad, calc, explorer, Start-Process for GUI apps\n"
+                                "- Use file_write to create files, file_read to read files\n"
+                                "- For shell: use commands that gather real data or produce real side effects\n"
+                                "  Examples: Get-Process, systeminfo, pip list, python -c '...', git status\n"
+                                '- ACTION_INPUT must be valid JSON: {"command": "your full command"}\n'
+                                "- After getting data from a tool, analyze it and provide ANSWER with findings\n"
                             ),
                             max_steps=3,
                             allowed_tools=["shell", "file_write", "file_read", "memory_search", "web_search"],
@@ -4291,9 +4316,13 @@ class InnerMonologue:
             'ACTION_INPUT: {"param": "value"}\n'
             "Or when done:\n"
             "ANSWER: your final answer\n\n"
-            "CRITICAL: ACTION_INPUT must ALWAYS be a valid JSON object on a single line.\n"
-            'Example: ACTION_INPUT: {"command": "Get-Process | Select-Object -First 5"}\n'
-            "Do NOT use bare values, backslashes, or multi-line inputs.\n\n"
+            "CRITICAL RULES:\n"
+            "- ACTION_INPUT must ALWAYS be a valid JSON object on a single line\n"
+            '- Example: ACTION_INPUT: {"command": "Get-Process | Select-Object -First 5"}\n'
+            "- NEVER use echo, Write-Output, or Write-Host for shell commands — they are useless\n"
+            "- Shell commands must gather real data (systeminfo, Get-Process, pip, python, git)\n"
+            "  or produce real side effects (creating files, running scripts)\n"
+            "- Do NOT use bare values, backslashes, or multi-line inputs\n\n"
             f"Available tools:\n{tools_section}\n"
         )
 
@@ -4331,9 +4360,14 @@ class InnerMonologue:
                 return (answer_match.group(1).strip(), steps)
 
             # Parse for ACTION — allow underscores, hyphens, spaces in tool name
-            action_match = re.search(r'ACTION:\s*([\w][\w\s\-]*\w|[\w]+)', response, re.IGNORECASE)
+            # Use [ \-] (not \s) to prevent matching across newlines into ACTION_INPUT
+            action_match = re.search(r'ACTION:\s*([\w][\w \-]*\w|[\w]+)', response, re.IGNORECASE)
             if action_match:
                 tool_name = action_match.group(1).strip()
+                # Strip accidental "ACTION_INPUT" suffix if captured on same line
+                tool_name = re.sub(r'\s*ACTION_INPUT\b.*$', '', tool_name, flags=re.IGNORECASE).strip()
+                if not tool_name:
+                    tool_name = "unknown"
                 # Normalize: "web search" / "Web Search" / "web-search" → "web_search"
                 tool_name = re.sub(r'[\s\-]+', '_', tool_name).lower()
                 # Fuzzy match: if not exact, try prefix or partial match
@@ -4419,6 +4453,22 @@ class InnerMonologue:
                                     "OBSERVATION: Cannot launch GUI applications in "
                                     "headless mode. Use file_write tool to create "
                                     "files, or use headless shell commands only."
+                                )
+                                continue
+
+                            # Block useless echo/write-output commands
+                            _USELESS_PATTERNS = (
+                                "echo ", "write-output ", "write-host ",
+                                "echo(", "write-output(", "write-host(",
+                            )
+                            if any(cmd_lower.startswith(p) for p in _USELESS_PATTERNS):
+                                logger.debug("ACT: blocked useless echo command: %r", cmd)
+                                messages.append(response)
+                                messages.append(
+                                    "OBSERVATION: echo/Write-Output commands produce "
+                                    "no useful side effects. Use tools that gather "
+                                    "information (Get-Process, systeminfo, python) "
+                                    "or create artifacts (file_write)."
                                 )
                                 continue
 

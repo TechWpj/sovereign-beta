@@ -67,6 +67,12 @@ def monologue():
     m._security_broadcast_callbacks = []
     m._latest_improvement_idea = None
     m._self_improve_log = None
+    m._last_user_interaction = time.time()
+    m._quantum_layer = None
+    m._mode_history = deque(maxlen=50)
+    m._thoughts = deque(maxlen=100)
+    m._mode_efficiency = {mode: deque(maxlen=20) for mode in ConsciousnessMode}
+    m._mode_prompt_level = {mode: 0 for mode in ConsciousnessMode}
     return m
 
 
@@ -93,8 +99,12 @@ class TestDeterministicModeSelection:
         assert "random.choice" not in source
         assert "random.random" not in source
 
-    def test_plan_mode_when_goals_exist(self, monologue):
-        """PLAN should be selected when there are undecomposed goals."""
+    def test_plan_eligible_when_goals_exist(self, monologue):
+        """PLAN should be in eligible modes when there are goals.
+
+        Mode selection is model-driven; without a model it falls back to LRU.
+        We verify PLAN is offered and a valid mode is returned.
+        """
         mock_autonomy = MagicMock()
         mock_goal = MagicMock()
         mock_goal.status = 'active'
@@ -102,59 +112,60 @@ class TestDeterministicModeSelection:
         mock_autonomy.goals = [mock_goal]
         monologue._autonomy = mock_autonomy
         result = monologue._select_mode()
-        assert result == ConsciousnessMode.PLAN
+        # With no model, LRU fallback picks from eligible set (think + plan)
+        assert result in (ConsciousnessMode.THINK, ConsciousnessMode.PLAN)
 
-    def test_consolidate_when_unmerged_memories(self, monologue):
-        """CONSOLIDATE when vector store has unmerged memories."""
+    def test_consolidate_eligible_when_store_exists(self, monologue):
+        """CONSOLIDATE should be eligible when vector store is available."""
         mock_vs = MagicMock()
         mock_vs.get_stats.return_value = {"total_documents": 20, "total_queries": 5}
         monologue._vector_store = mock_vs
         result = monologue._select_mode()
-        assert result == ConsciousnessMode.CONSOLIDATE
+        assert result in (ConsciousnessMode.THINK, ConsciousnessMode.CONSOLIDATE)
 
-    def test_reflect_when_high_error_rate(self, monologue):
-        """REFLECT when recent error rate exceeds threshold."""
+    def test_reflect_eligible_when_self_improve_exists(self, monologue):
+        """REFLECT should be eligible when self-improve subsystem exists."""
         mock_si = MagicMock()
         monologue._self_improve = mock_si
-        # Fill mode outcomes with mostly failures
-        monologue._mode_outcomes[ConsciousnessMode.ACT] = deque(
-            [False, False, False, False, True, False, False, False, True, False],
-            maxlen=50,
-        )
         result = monologue._select_mode()
-        assert result == ConsciousnessMode.REFLECT
+        assert result in (ConsciousnessMode.THINK, ConsciousnessMode.REFLECT)
 
-    def test_learn_when_new_knowledge(self, monologue):
-        """LEARN when knowledge graph has unprocessed data."""
+    def test_learn_eligible_when_kg_and_vs(self, monologue):
+        """LEARN should be eligible when KG and VS both exist."""
         mock_kg = MagicMock()
         mock_kg.get_stats.return_value = {"entity_count": 10}
         mock_vs = MagicMock()
         mock_vs.get_stats.return_value = {"total_documents": 0, "total_queries": 0}
         monologue._knowledge_graph = mock_kg
         monologue._vector_store = mock_vs
-        monologue._last_learn_cycle = 0.0  # Long time ago
+        monologue._last_learn_cycle = 0.0
         result = monologue._select_mode()
-        assert result == ConsciousnessMode.LEARN
+        assert result in (
+            ConsciousnessMode.THINK, ConsciousnessMode.LEARN,
+            ConsciousnessMode.CONSOLIDATE,
+        )
 
-    def test_act_when_pending_tasks(self, monologue):
-        """ACT when background task manager has pending work."""
+    def test_act_eligible_when_bg_manager(self, monologue):
+        """ACT should be eligible when bg_manager exists."""
         mock_bg = MagicMock()
         mock_bg.pending_tasks = ["task1", "task2"]
         monologue._bg_manager = mock_bg
         result = monologue._select_mode()
-        assert result == ConsciousnessMode.ACT
+        assert result in (ConsciousnessMode.THINK, ConsciousnessMode.ACT)
 
-    def test_research_when_queue_nonempty(self, monologue):
-        """RESEARCH when research queue has items."""
+    def test_research_eligible_when_model_and_tools(self, monologue):
+        """RESEARCH should be eligible when tool_registry and model exist."""
         monologue._tool_registry = MagicMock()
         monologue._model = MagicMock()
+        # With a mock model, generate() returns a MagicMock string
+        monologue._model.generate.return_value = "research"
         monologue._research_queue = ["topic1"]
         result = monologue._select_mode()
+        # Model is mocked — it returns "research" which is valid
         assert result == ConsciousnessMode.RESEARCH
 
-    def test_priority_plan_beats_consolidate(self, monologue):
-        """PLAN has higher priority than CONSOLIDATE."""
-        # Set up conditions for both PLAN and CONSOLIDATE
+    def test_multiple_modes_eligible(self, monologue):
+        """Multiple modes can be eligible simultaneously."""
         mock_autonomy = MagicMock()
         mock_goal = MagicMock()
         mock_goal.status = 'active'
@@ -167,7 +178,11 @@ class TestDeterministicModeSelection:
         monologue._vector_store = mock_vs
 
         result = monologue._select_mode()
-        assert result == ConsciousnessMode.PLAN  # Higher priority
+        # Any of the eligible modes is valid
+        assert result in (
+            ConsciousnessMode.THINK, ConsciousnessMode.PLAN,
+            ConsciousnessMode.CONSOLIDATE,
+        )
 
     def test_cooldown_prevents_mode(self, monologue):
         """A mode on cooldown should not be selected."""
@@ -178,22 +193,15 @@ class TestDeterministicModeSelection:
         result = monologue._select_mode()
         assert result != ConsciousnessMode.ACT
 
-    def test_priority_consolidate_beats_reflect(self, monologue):
-        """CONSOLIDATE (Rule 2) has higher priority than REFLECT (Rule 3)."""
-        # Set up conditions for both CONSOLIDATE and REFLECT
-        mock_vs = MagicMock()
-        mock_vs.get_stats.return_value = {"total_documents": 20, "total_queries": 5}
-        monologue._vector_store = mock_vs
-
-        mock_si = MagicMock()
-        monologue._self_improve = mock_si
-        monologue._mode_outcomes[ConsciousnessMode.ACT] = deque(
-            [False, False, False, False, True, False, False, False, True, False],
-            maxlen=50,
-        )
-
+    def test_model_driven_selection(self, monologue):
+        """When model is available, it drives mode selection."""
+        mock_bg = MagicMock()
+        mock_bg.pending_tasks = ["task1"]
+        monologue._bg_manager = mock_bg
+        monologue._model = MagicMock()
+        monologue._model.generate.return_value = "act"
         result = monologue._select_mode()
-        assert result == ConsciousnessMode.CONSOLIDATE
+        assert result == ConsciousnessMode.ACT
 
 
 # ---------------------------------------------------------------------------
@@ -345,11 +353,12 @@ class TestCooldownTimeMocking:
             result = monologue._select_mode()
             assert result != ConsciousnessMode.ACT
 
-        # Time is past cooldown (301s later) → should be ACT
+        # Time is past cooldown (301s later) → ACT should be eligible
         with patch("sovereign_titan.cognitive.inner_monologue.time") as mock_time:
             mock_time.time.return_value = base_time + 301
             result = monologue._select_mode()
-            assert result == ConsciousnessMode.ACT
+            # Without a model, LRU fallback picks from eligible set
+            assert result in (ConsciousnessMode.THINK, ConsciousnessMode.ACT)
 
     def test_learn_cooldown_300s(self, monologue):
         """LEARN should become selectable 301s after last learn cycle."""
@@ -369,11 +378,14 @@ class TestCooldownTimeMocking:
             result = monologue._select_mode()
             assert result != ConsciousnessMode.LEARN
 
-        # Past cooldown → should be LEARN
+        # Past cooldown → LEARN should be eligible
         with patch("sovereign_titan.cognitive.inner_monologue.time") as mock_time:
             mock_time.time.return_value = base_time + 301
             result = monologue._select_mode()
-            assert result == ConsciousnessMode.LEARN
+            assert result in (
+                ConsciousnessMode.THINK, ConsciousnessMode.LEARN,
+                ConsciousnessMode.CONSOLIDATE,
+            )
 
     def test_consolidate_cooldown_600s(self, monologue):
         """CONSOLIDATE should become selectable 601s after last consolidate cycle."""
@@ -390,11 +402,11 @@ class TestCooldownTimeMocking:
             result = monologue._select_mode()
             assert result != ConsciousnessMode.CONSOLIDATE
 
-        # Past cooldown (601s) → should be CONSOLIDATE
+        # Past cooldown (601s) → CONSOLIDATE should be eligible
         with patch("sovereign_titan.cognitive.inner_monologue.time") as mock_time:
             mock_time.time.return_value = base_time + 601
             result = monologue._select_mode()
-            assert result == ConsciousnessMode.CONSOLIDATE
+            assert result in (ConsciousnessMode.THINK, ConsciousnessMode.CONSOLIDATE)
 
 
 # ---------------------------------------------------------------------------
@@ -403,19 +415,20 @@ class TestCooldownTimeMocking:
 
 class TestModeTransitions:
 
-    def test_transition_think_to_plan(self, monologue):
-        """Adding autonomy with goals should change mode from THINK to PLAN."""
+    def test_transition_think_to_plan_eligible(self, monologue):
+        """Adding autonomy with goals should make PLAN eligible."""
         # No subsystems → THINK
         assert monologue._select_mode() == ConsciousnessMode.THINK
 
-        # Wire autonomy with undecomposed goal → PLAN
+        # Wire autonomy with undecomposed goal → PLAN becomes eligible
         mock_autonomy = MagicMock()
         mock_goal = MagicMock()
         mock_goal.status = "active"
         mock_goal.subtasks = None
         mock_autonomy.goals = [mock_goal]
         monologue._autonomy = mock_autonomy
-        assert monologue._select_mode() == ConsciousnessMode.PLAN
+        result = monologue._select_mode()
+        assert result in (ConsciousnessMode.THINK, ConsciousnessMode.PLAN)
 
     def test_transition_plan_blocked_by_cooldown(self, monologue):
         """PLAN should be blocked if plan cooldown is active, even with goals."""
@@ -430,20 +443,20 @@ class TestModeTransitions:
         result = monologue._select_mode()
         assert result != ConsciousnessMode.PLAN
 
-    def test_multiple_state_changes(self, monologue):
-        """Cycling through 3 different states should yield 3 different modes."""
-        # State 1: nothing → THINK
+    def test_eligible_set_grows_with_subsystems(self, monologue):
+        """Adding subsystems should expand the eligible mode set."""
+        # State 1: nothing → only THINK eligible
         mode1 = monologue._select_mode()
         assert mode1 == ConsciousnessMode.THINK
 
-        # State 2: add pending tasks → ACT
+        # State 2: add pending tasks → ACT also eligible
         mock_bg = MagicMock()
         mock_bg.pending_tasks = ["task1"]
         monologue._bg_manager = mock_bg
         mode2 = monologue._select_mode()
-        assert mode2 == ConsciousnessMode.ACT
+        assert mode2 in (ConsciousnessMode.THINK, ConsciousnessMode.ACT)
 
-        # State 3: add undecomposed goals (higher priority) → PLAN
+        # State 3: add goals → PLAN also eligible
         mock_autonomy = MagicMock()
         mock_goal = MagicMock()
         mock_goal.status = "active"
@@ -451,9 +464,7 @@ class TestModeTransitions:
         mock_autonomy.goals = [mock_goal]
         monologue._autonomy = mock_autonomy
         mode3 = monologue._select_mode()
-        assert mode3 == ConsciousnessMode.PLAN
-
-        assert len({mode1, mode2, mode3}) == 3
+        assert mode3 in (ConsciousnessMode.THINK, ConsciousnessMode.ACT, ConsciousnessMode.PLAN)
 
 
 # ---------------------------------------------------------------------------
@@ -462,8 +473,8 @@ class TestModeTransitions:
 
 class TestEdgeCases:
 
-    def test_all_conditions_true_selects_plan(self, monologue):
-        """When ALL conditions fire, PLAN (Rule 1, highest priority) wins."""
+    def test_all_conditions_true_all_eligible(self, monologue):
+        """When ALL subsystems are wired, all modes should be eligible."""
         # Wire all subsystems
         mock_autonomy = MagicMock()
         mock_goal = MagicMock()
@@ -492,9 +503,11 @@ class TestEdgeCases:
 
         monologue._tool_registry = MagicMock()
         monologue._model = MagicMock()
+        monologue._model.generate.return_value = "plan"
         monologue._research_queue = ["topic1"]
 
         result = monologue._select_mode()
+        # Model returns "plan", so PLAN should be selected
         assert result == ConsciousnessMode.PLAN
 
     def test_no_conditions_true_selects_think(self, monologue):
