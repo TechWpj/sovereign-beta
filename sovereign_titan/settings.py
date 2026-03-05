@@ -547,8 +547,8 @@ TITAN_CONSCIOUSNESS_PRIMING_ENABLED: bool = _bool(os.environ.get("TITAN_CONSCIOU
 # ---------------------------------------------------------------------------
 # Consciousness Token Budget
 # ---------------------------------------------------------------------------
-TITAN_CONSCIOUSNESS_MAX_TOKENS: int = int(os.environ.get("TITAN_CONSCIOUSNESS_MAX_TOKENS", "600"))
-"""Maximum tokens for consciousness thought generation (default 600)."""
+TITAN_CONSCIOUSNESS_MAX_TOKENS: int = int(os.environ.get("TITAN_CONSCIOUSNESS_MAX_TOKENS", "800"))
+"""Maximum tokens for consciousness thought generation (default 800)."""
 
 # ---------------------------------------------------------------------------
 # Quantum Entanglement Layer

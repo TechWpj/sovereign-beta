@@ -1871,7 +1871,7 @@ class InnerMonologue:
                     lambda: self._model.generate(
                         prompt=prompt,
                         temperature=0.3,
-                        max_tokens=200,
+                        max_tokens=self.max_tokens,
                     ),
                 )
             return self._clean_thought(answer) or "Scan complete."
@@ -2368,7 +2368,7 @@ class InnerMonologue:
             return False
 
         snippet_text = "\n".join(
-            f"- {s['text'][:150]}" for s in snippets[:5]
+            f"- {s['text'][:500]}" for s in snippets[:5]
         )
 
         # Add cross-mode context
@@ -2378,7 +2378,7 @@ class InnerMonologue:
         think_insights = ""
         if self._thought_quality and self._thoughts:
             hq_thoughts = [
-                t["text"][:150] for t in self._thoughts
+                t["text"][:500] for t in self._thoughts
                 if t.get("category") not in ("learn", "reflect", "plan")
                 and t.get("quality_composite", 0) > 0.6
             ][-3:]
@@ -2813,7 +2813,7 @@ class InnerMonologue:
                     lambda: self._model.generate(
                         prompt=prompt,
                         temperature=0.1,
-                        max_tokens=300,
+                        max_tokens=self.max_tokens,
                     ),
                 )
 
@@ -2941,7 +2941,7 @@ class InnerMonologue:
                     lambda: self._model.generate(
                         prompt=prompt,
                         temperature=0.5,
-                        max_tokens=200,
+                        max_tokens=self.max_tokens,
                     ),
                 )
 
@@ -3653,7 +3653,7 @@ class InnerMonologue:
                     lambda: self._model.generate(
                         prompt=prompt,
                         temperature=0.4,
-                        max_tokens=200,
+                        max_tokens=self.max_tokens,
                     ),
                 )
 
@@ -3777,7 +3777,7 @@ class InnerMonologue:
                     lambda: self._model.generate(
                         prompt=prompt,
                         temperature=0.3,
-                        max_tokens=300,
+                        max_tokens=self.max_tokens,
                     ),
                 )
 
@@ -3984,7 +3984,7 @@ class InnerMonologue:
                         prompt=full_prompt,
                         system=system_prompt,
                         temperature=0.3,
-                        max_tokens=400,
+                        max_tokens=self.max_tokens,
                     ),
                 )
 
