@@ -4330,10 +4330,24 @@ class InnerMonologue:
             if answer_match:
                 return (answer_match.group(1).strip(), steps)
 
-            # Parse for ACTION
-            action_match = re.search(r'ACTION:\s*(\w+)', response, re.IGNORECASE)
+            # Parse for ACTION — allow underscores, hyphens, spaces in tool name
+            action_match = re.search(r'ACTION:\s*([\w][\w\s\-]*\w|[\w]+)', response, re.IGNORECASE)
             if action_match:
                 tool_name = action_match.group(1).strip()
+                # Normalize: "web search" / "Web Search" / "web-search" → "web_search"
+                tool_name = re.sub(r'[\s\-]+', '_', tool_name).lower()
+                # Fuzzy match: if not exact, try prefix or partial match
+                if tool_name not in filtered:
+                    for f in filtered:
+                        if f == tool_name or f.replace('_', '') == tool_name.replace('_', ''):
+                            tool_name = f
+                            break
+                    else:
+                        # Try prefix match (e.g. "search" → "web_search")
+                        for f in filtered:
+                            if tool_name in f or f.startswith(tool_name):
+                                tool_name = f
+                                break
 
                 # Parse ACTION_INPUT
                 input_match = re.search(
