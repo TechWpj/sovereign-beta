@@ -793,6 +793,8 @@ def create_enhanced_titan(config: Optional[Dict] = None):
     # ---------------------------------------------------------------
     # Quantum Entanglement Layer
     # ---------------------------------------------------------------
+    import logging as _logging_mod
+    _entry_log = _logging_mod.getLogger("entry")
     titan._quantum_layer = None
 
     if settings.TITAN_QUANTUM_ENABLED:
@@ -806,6 +808,29 @@ def create_enhanced_titan(config: Optional[Dict] = None):
             )
             titan._quantum_layer.load()
             _entry_log.info("Quantum entanglement layer initialized (27 concepts)")
+
+            # Attach PennyLane quantum circuit if enabled
+            if settings.TITAN_QUANTUM_CIRCUIT_ENABLED:
+                try:
+                    from sovereign_titan.cognitive.quantum_circuit import QuantumCircuitLayer
+                    circuit = QuantumCircuitLayer(
+                        n_qubits=settings.TITAN_QUANTUM_NUM_QUBITS,
+                        n_layers=settings.TITAN_QUANTUM_CIRCUIT_LAYERS,
+                        persist_path=settings.TITAN_QUANTUM_CIRCUIT_PERSIST_PATH,
+                        learning_rate=settings.TITAN_QUANTUM_LEARNING_RATE,
+                    )
+                    circuit.load()
+                    titan._quantum_layer.attach_circuit(circuit)
+                    _entry_log.info(
+                        "PennyLane quantum circuit attached: %d qubits, %d layers, "
+                        "2^%d = %s amplitudes",
+                        circuit.n_qubits, circuit.n_layers,
+                        circuit.n_qubits, f"{2**circuit.n_qubits:,}",
+                    )
+                except ImportError:
+                    _entry_log.warning("PennyLane not installed — quantum circuit disabled (pip install pennylane)")
+                except Exception as exc:
+                    _entry_log.warning("QuantumCircuitLayer init failed: %s", exc)
 
             # Register QuantumStateTool into the tool registry
             from sovereign_titan.tools.quantum_state import QuantumStateTool

@@ -38,15 +38,21 @@ class VectorMemoryStore:
         self.persist_directory.mkdir(parents=True, exist_ok=True)
         self.logger = logging.getLogger("VectorMemory")
 
-        # Initialize embedder
+        # Initialize embedder — use shared singleton to avoid duplicate model loads
         self.embedder = None
         self.embedding_dimension = 384
 
         if SENTENCE_TRANSFORMERS_AVAILABLE:
             try:
-                self.embedder = SentenceTransformer(embedding_model)
-                self.embedding_dimension = self.embedder.get_sentence_embedding_dimension()
-                self.logger.info(f"Using SentenceTransformer: {embedding_model}")
+                from sovereign_titan.routing.embedding_pool import get_shared_model
+                self.embedder = get_shared_model()
+                if self.embedder is not None:
+                    self.embedding_dimension = self.embedder.get_sentence_embedding_dimension()
+                    self.logger.info("Using shared SentenceTransformer singleton")
+                else:
+                    self.embedder = SentenceTransformer(embedding_model)
+                    self.embedding_dimension = self.embedder.get_sentence_embedding_dimension()
+                    self.logger.info(f"Using SentenceTransformer: {embedding_model}")
             except Exception as e:
                 self.logger.warning(f"Failed to load SentenceTransformer: {e}")
 
@@ -103,17 +109,23 @@ class VectorMemoryStore:
             return None
 
     def _embed(self, text: str) -> List[float]:
-        """Embed text."""
+        """Embed text (uses shared cache to avoid re-encoding same query)."""
         if isinstance(self.embedder, SimpleEmbedder):
             return self.embedder.embed(text)
-        else:
+        try:
+            from sovereign_titan.routing.embedding_pool import encode
+            return encode(text, model=self.embedder).tolist()
+        except ImportError:
             return self.embedder.encode(text).tolist()
 
     def _embed_batch(self, texts: List[str]) -> List[List[float]]:
-        """Embed multiple texts."""
+        """Embed multiple texts in batch."""
         if isinstance(self.embedder, SimpleEmbedder):
             return self.embedder.embed_batch(texts)
-        else:
+        try:
+            from sovereign_titan.routing.embedding_pool import encode
+            return encode(texts, model=self.embedder).tolist()
+        except ImportError:
             return self.embedder.encode(texts).tolist()
 
     def _prune_expired(self, collection: str = "default") -> int:

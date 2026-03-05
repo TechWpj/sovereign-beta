@@ -788,7 +788,7 @@ class ToolDecisionTree:
     # Action classification patterns -- checked in order
     _ACTION_PATTERNS: List[Tuple[str, re.Pattern]] = [
         ("kill_process", re.compile(
-            r'\b(?:kill|stop|close|end|terminate)\b.*\b(?:process|program|app)',
+            r'\b(?:kill|stop|close|terminate)\b.*\b(?:process|program|app)',
             re.IGNORECASE)),
         ("open_url", re.compile(
             r'\b(?:open|go\s+to|visit|navigate)\b.*(?:https?://|\.\w{2,3}\b)',
@@ -931,7 +931,8 @@ class ExecutionPathRouter:
         for path in self.paths:
             if path.semantic_intents:
                 try:
-                    embs = model.encode(path.semantic_intents, convert_to_tensor=False)
+                    from sovereign_titan.routing.embedding_pool import encode
+                    embs = encode(path.semantic_intents, model=model)
                     self._intent_cache[path.name] = embs
                 except Exception:
                     pass
@@ -950,7 +951,8 @@ class ExecutionPathRouter:
             return False
         try:
             from sentence_transformers import util as st_util
-            query_emb = self._semantic_model.encode(task, convert_to_tensor=False)
+            from sovereign_titan.routing.embedding_pool import encode
+            query_emb = encode(task, model=self._semantic_model)
             for intent_emb in self._intent_cache[path.name]:
                 sim = float(st_util.cos_sim(query_emb, intent_emb)[0][0])
                 if sim > 0.65:
@@ -1126,8 +1128,8 @@ class ExecutionPathRouter:
         self.register(ExecutionPath(
             name="kill_process",
             pattern=re.compile(
-                r'\b(?:kill|stop|close|end|terminate)\b.*\b(?:process|program|app(?:lication)?)\b|'
-                r'\b(?:kill|stop|close|end|terminate)\s+\w+',
+                r'\b(?:kill|stop|close|end|terminate)\b.*\b(?:process|program|app(?:lication)?|task)\b|'
+                r'^(?:please\s+)?(?:kill|stop|close|terminate)\s+\w+',
                 re.IGNORECASE,
             ),
             steps=[
@@ -1267,7 +1269,7 @@ class ExecutionPathRouter:
         self.register(ExecutionPath(
             name="install_software",
             pattern=re.compile(
-                r'\b(?:install|setup)\s+(?!.*(?:path|route|handler|middleware))',
+                r'^(?:please\s+)?(?:install|setup)\s+(?!.*(?:path|route|handler|middleware))',
                 re.IGNORECASE,
             ),
             steps=[
@@ -1394,6 +1396,21 @@ class ExecutionPathRouter:
     # Path matching
     # ------------------------------------------------------------------
 
+    # Patterns indicating conversational/analytical intent — never route
+    # these to system action paths (kill, install, open, etc.).
+    _CONVERSATIONAL_RE = re.compile(
+        r'^(?:what|who|why|how|when|where|do you|can you|should|would|could|is it|are there|will)\b'
+        r'|'
+        r'\b(?:think|opinion|analysis|analyze|explain|describe|discuss|predict|'
+        r'consider|believe|feel|mean|define|compare|summarize|tell me about)\b',
+        re.IGNORECASE,
+    )
+
+    # System action paths that should never match conversational queries
+    _SYSTEM_ACTION_PATHS = frozenset({
+        "kill_process", "install_software", "open_app", "open_url",
+    })
+
     def match(self, task: str) -> Optional[Tuple[ExecutionPath, Dict[str, str]]]:
         """Find the best execution path for a task.
 
@@ -1408,6 +1425,10 @@ class ExecutionPathRouter:
         ):
             return None
 
+        # Detect conversational/analytical intent — long queries or
+        # questions should never be routed to system control actions.
+        is_conversational = bool(self._CONVERSATIONAL_RE.search(task)) or len(task) > 300
+
         candidates: List[Tuple[float, ExecutionPath, Dict[str, str]]] = []
 
         for path in self.paths:
@@ -1419,6 +1440,15 @@ class ExecutionPathRouter:
                 matched = self._semantic_match_path(task, path)
 
             if matched:
+                # Conversational guard: never route questions, opinions,
+                # or long pasted text to system action paths.
+                if is_conversational and path.name in self._SYSTEM_ACTION_PATHS:
+                    logger.debug(
+                        "Skipping system path '%s' — conversational intent detected: %s",
+                        path.name, task[:80],
+                    )
+                    continue
+
                 # search_only is a broad catch-all — skip if the query
                 # contains keywords that belong to a specific tool.
                 if path.name == "search_only" and _SEARCH_ONLY_EXCLUSION_RE.search(task):

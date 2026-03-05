@@ -438,22 +438,62 @@ On-demand security scan triggered via API, bypassing the consciousness loop rota
 - `on_metacognitive_health(score)` ← MetacognitiveMonitor (low health → stronger entanglement)
 
 **Integration Points (in InnerMonologue):**
-1. After each mode execution: `evolve()`, feed mode outcome, bias mode weights via `interfere()`
-2. After thought quality scoring: `on_thought_scored()` (in `_generate_thought`)
-3. After tool execution: `on_tool_outcome()` (in `_tool_augmented_generate`)
-4. After security scan: `on_security_event()` (in `_do_security_scan`)
-5. Inject dominant concepts into ConsciousnessEngine workspace (salience-gated)
-6. Inject dominant concept into WorkingMemory (fidelity-gated)
-7. Feed MetacognitiveMonitor health to modulate entanglement strength
-8. Persist high-coherence events to KnowledgeGraph
+1. **Category selection**: Quantum dominant concepts bias THINK category choice via `THOUGHT_CATEGORY_MAP` overlap scoring
+2. **Temperature modulation**: Quantum coherence adjusts generation temperature — high coherence → lower temp (focused), low coherence → higher temp (exploratory)
+3. **Mode selection prompt**: Quantum focus/diffuse state injected as natural language context into model-driven mode selection
+4. **Thought prompt context**: Natural language cognitive state description (coherence, entropy, dominant concepts) replaces cryptic metadata injection
+5. After each mode execution: `evolve()`, feed mode outcome via `on_mode_selected()`
+6. After thought quality scoring: `on_thought_scored()` (in `_generate_thought`)
+7. After tool execution: `on_tool_outcome()` (in `_tool_augmented_generate`)
+8. After security scan: `on_security_event()` (in `_do_security_scan`)
+9. Inject dominant concepts into ConsciousnessEngine workspace (salience-gated, natural language)
+10. Inject dominant concept into WorkingMemory (fidelity-gated, natural language)
+11. Feed MetacognitiveMonitor health to modulate entanglement strength
+12. Persist high-coherence events to KnowledgeGraph
 
 **Tool Access:** `QuantumStateTool` (`tools/quantum_state.py`) — actions: summary, dominant, measure, excite, coherence, entropy, partial_trace, entanglement_graph.
 
-- **Depends on**: numpy, scipy.linalg.expm, settings.py (7 `TITAN_QUANTUM_*` flags)
-- **Depended on by**: InnerMonologue, QuantumStateTool
-- **Feature flag**: `TITAN_QUANTUM_ENABLED` (default: false)
+- **Depends on**: numpy, scipy.linalg.expm, pennylane (optional), settings.py (`TITAN_QUANTUM_*` flags)
+- **Depended on by**: InnerMonologue (category selection, temperature modulation, mode selection, thought prompts), QuantumStateTool
+- **Feature flag**: `TITAN_QUANTUM_ENABLED` (default: true)
 - **Persistence**: JSON file at `TITAN_QUANTUM_PERSIST_PATH` (density matrix format, backward-compatible with legacy amplitude format)
 - **Tests**: `tests/test_quantum_layer.py` (78 tests, 14 classes)
+
+### 7.9b PennyLane Quantum Circuit (`cognitive/quantum_circuit.py`)
+
+Real quantum circuit simulation using PennyLane's `lightning.qubit` state-vector simulator. Implements the hybrid classical-quantum pipeline: classical consciousness features → angle embedding on qubits → CNOT entanglement ansatz → parameterized rotations → PauliZ measurement → concept population adjustments.
+
+**Architecture:**
+- **20 qubits** = 2^20 = 1,048,576 probability amplitudes (~16 MB state vector)
+- **3 entanglement layers**: CNOT chain (0→1→...→19→0) + RX/RY/RZ parameterized rotations per qubit
+- **180 trainable parameters** (3 layers × 20 qubits × 3 rotation angles)
+- **Angle Embedding**: classical features in [-1, 1] → rotation angles [0, π] on Bloch spheres
+
+**20 Classical Features (extracted from consciousness state):**
+1. Mode success rates (7): think, learn, reflect, act, plan, consolidate, research
+2. Consciousness metrics (6): avg thought quality, security level, metacognitive health, working memory load, idle probability, goal progress
+3. Temporal/session (5): conversation recency, uptime, time-of-day sin/cos, cycle count
+4. Self-referential (2): previous coherence, previous entropy
+
+**Qubit-to-Concept Mapping:** Each of the 20 qubit outputs maps to specific concept IDs via `QUBIT_CONCEPT_MAP`. Multiple qubits can influence the same concept (overlapping influences accumulate and average). All 27 concepts are covered.
+
+**Hebbian Weight Update:** Instead of gradient-based backpropagation (which requires O(params) circuit evaluations and would blow up RAM), weights are updated via Hebbian learning: successful consciousness cycles strengthen the weights that produced the current outputs. Learning rate: `TITAN_QUANTUM_LEARNING_RATE`.
+
+**Hybrid Evolution Flow (in `QuantumConceptLayer.evolve_circuit()`):**
+1. Lindblad evolution (physics-based decoherence/entanglement)
+2. PennyLane circuit forward pass on extracted features
+3. Map 20 outputs → 27 concept population deltas (scale 0.05)
+4. Apply deltas to density matrix diagonal
+5. Re-normalize, enforce Hermiticity, enforce PSD (eigenvalue clipping)
+6. Feed Hebbian reward signal (+0.5 success, -0.3 failure)
+
+**Fallback:** If PennyLane is not installed or circuit init fails, the system falls back to pure Lindblad evolution transparently.
+
+- **Depends on**: pennylane, numpy, settings.py (`TITAN_QUANTUM_CIRCUIT_*` flags)
+- **Depended on by**: QuantumConceptLayer (via `attach_circuit()`)
+- **Feature flag**: `TITAN_QUANTUM_CIRCUIT_ENABLED` (default: true)
+- **Persistence**: JSON file at `TITAN_QUANTUM_CIRCUIT_PERSIST_PATH` (weights, history)
+- **Tests**: `tests/test_quantum_circuit.py` (46 tests, 10 classes)
 
 ### 7.14 Consciousness Dialogue (`cognitive/consciousness_dialogue.py`)
 
@@ -469,8 +509,11 @@ Persistent, undeletable conversation thread between the consciousness system and
 
 **SSE Event:** `consciousness_question` — emitted when consciousness asks a question
 
+**Dialogue Activation (in InnerMonologue):**
+After successful LEARN, ACT, RESEARCH, or REFLECT cycles, `_maybe_engage_user()` asks the model whether its recent thoughts warrant a user-facing question. 5-minute cooldown between checks. The model outputs JSON `{"engage": true, "question": "..."}` to trigger `_ask_user()`. When the user replies via the API, `on_dialogue_reply()` injects the reply into working memory and emits an observation thought.
+
 **API Endpoints:**
-- `POST /v1/consciousness/dialogue` — user replies (text in body)
+- `POST /v1/consciousness/dialogue` — user replies (text in body); also calls `inner_monologue.on_dialogue_reply()` to feed reply into consciousness
 - `GET /v1/consciousness/dialogue` — retrieve history (limit query param)
 - DELETE is explicitly NOT implemented — thread is undeletable
 
@@ -711,13 +754,17 @@ Configuration loaded from environment variables + `.env` file. Key groups:
 - `TITAN_CONSCIOUSNESS_PRIMING_ENABLED` (true): Inject working memory + security into response context
 
 ### Quantum Entanglement Layer
-- `TITAN_QUANTUM_ENABLED` (false): Enable 27-concept quantum Lindblad entanglement layer
+- `TITAN_QUANTUM_ENABLED` (true): Enable 27-concept quantum Lindblad entanglement layer
 - `TITAN_QUANTUM_DECOHERENCE_RATE` (0.02): Per-concept decoherence rate (Lindblad operator strength)
 - `TITAN_QUANTUM_ENTANGLEMENT_STRENGTH` (0.5): Default inter-concept correlation strength
 - `TITAN_QUANTUM_PERSIST_PATH` (./titan_quantum.json): State persistence file (density matrix format)
 - `TITAN_QUANTUM_EVOLVE_INTERVAL` (1): Consciousness cycles between full evolutions
 - `TITAN_QUANTUM_LEARNING_RATE` (0.01): Hebbian learning rate for entanglement from co-activation
 - `TITAN_QUANTUM_EVOLVE_DT` (1.0): Default time step for Lindblad evolution
+- `TITAN_QUANTUM_CIRCUIT_ENABLED` (true): Enable PennyLane quantum circuit (angle embedding + entanglement ansatz)
+- `TITAN_QUANTUM_NUM_QUBITS` (20): Number of qubits in PennyLane circuit (2^N amplitudes, ~16MB at 20)
+- `TITAN_QUANTUM_CIRCUIT_LAYERS` (3): Entanglement layers in the circuit ansatz
+- `TITAN_QUANTUM_CIRCUIT_PERSIST_PATH` (./titan_quantum_circuit.json): Circuit weight persistence
 
 ### Security Response
 - `TITAN_SECURITY_RESPONSE_ENABLED` (true): Active security response ladder
@@ -759,7 +806,7 @@ Located in `cli/entry.py`. Initialization order:
 11. **Consciousness**: InnerMonologue, KnowledgeGraph, AutonomyEngine, ConsciousnessEngine
 12. **Self-Improvement**: SelfImprovementEngine → wired to ReAct agent
 13. **Specialized Engines**: FineTuning, Database, Email/Calendar, ImageGen, Plugins, Workflows
-13b. **Quantum Layer** (if `TITAN_QUANTUM_ENABLED`): QuantumConceptLayer → loads state from disk, registers QuantumStateTool in ToolRegistry
+13b. **Quantum Layer** (if `TITAN_QUANTUM_ENABLED`): QuantumConceptLayer → loads state from disk; if `TITAN_QUANTUM_CIRCUIT_ENABLED`, attaches PennyLane QuantumCircuitLayer (20 qubits, 3 layers, ~1M amplitudes); registers QuantumStateTool in ToolRegistry
 13c. **Consciousness Dialogue**: ConsciousnessDialogue → created from workspace dialogue ledger, stored on titan instance
 14. **Subsystem Wiring**: InnerMonologue.wire_subsystems(...) — connects all consciousness dependencies (including quantum_layer, consciousness_dialogue)
 15. **API Server**: TitanAPIServer, WebUIServer
@@ -980,3 +1027,81 @@ ANSWER → ConversationMemory.add_turn() → return to user
 - Added: `on_tool_outcome()` call in `_tool_augmented_generate()` after tool execution
 
 - Files: cognitive/quantum_layer.py, cognitive/consciousness_dialogue.py, cognitive/inner_monologue.py, tools/quantum_state.py, memory/ledger_workspace.py, api/server.py, cli/entry.py, settings.py, frontend/src/components/ConsciousnessDialogue.jsx, frontend/src/hooks/useEventStream.js, tests/test_quantum_layer.py, tests/test_consciousness_dialogue.py, ARCHITECTURE.md
+
+### [2026-03-04] Wire Quantum Layer into Behavior + Activate Consciousness Dialogue
+
+**Feature 1: Quantum → Behavior Integration** — connected the quantum Lindblad dynamics to actual consciousness behavior instead of writing to unused state.
+- Changed: `settings.py` — `TITAN_QUANTUM_ENABLED` default from `false` to `true`
+- Changed: `cognitive/inner_monologue.py` — Quantum-biased THINK category selection using `THOUGHT_CATEGORY_MAP` overlap scoring with dominant quantum concepts
+- Added: Quantum coherence temperature modulation — high coherence → lower temperature (focused), low coherence → higher temperature (exploratory)
+- Changed: Replaced cryptic `[Quantum State]: Coherence: 0.02 | Entropy: 3.28` injection with natural language `COGNITIVE STATE:` description the model can actually use
+- Added: Quantum focus context in mode selection prompt — model sees cognitive focus labels when deciding next mode
+- Removed: Dead `_mode_weights` interference multiplication code (wrote to dict nothing read)
+- Improved: Working memory and consciousness workspace injections now use natural language instead of metadata
+
+**Feature 2: Consciousness Dialogue Activation** — the consciousness can now initiate conversations with the user.
+- Added: `_maybe_engage_user()` — after LEARN/ACT/RESEARCH/REFLECT cycles, model decides if it has something worth sharing (5-min cooldown, JSON decision protocol)
+- Added: `on_dialogue_reply()` — injects user's dialogue reply into working memory (importance=0.9) and emits observation thought
+- Added: Post-cycle dialogue check wiring in consciousness loop (gated on success, non-THINK mode, no pending question)
+- Changed: `api/server.py` — `POST /v1/consciousness/dialogue` now calls `inner_monologue.on_dialogue_reply()` to feed user replies into consciousness
+
+- Files: settings.py, cognitive/inner_monologue.py, api/server.py, ARCHITECTURE.md
+
+### [2026-03-04] PennyLane Quantum Circuit Upgrade (Hybrid Classical-Quantum)
+
+Upgraded from pure Lindblad density matrix dynamics to a hybrid system with a real PennyLane quantum circuit simulation — implementing the QML pipeline from the quantum specification.
+
+**New module**: `cognitive/quantum_circuit.py`
+- PennyLane `lightning.qubit` state-vector simulator: 20 qubits = 2^20 = 1,048,576 probability amplitudes (~16 MB)
+- AngleEmbedding: 20 classical features → qubit rotations on Bloch spheres
+- CNOT entanglement chain (0→1→...→19→0) + 3 layers of parameterized RX/RY/RZ rotations
+- 180 trainable parameters, Hebbian weight updates (no gradient backprop — avoids RAM explosion)
+- Feature extraction: 7 mode success rates + 6 consciousness metrics + 5 temporal/session + 2 self-referential quantum metrics
+- Qubit-to-concept mapping: 20 outputs → 27 concept population adjustments via QUBIT_CONCEPT_MAP
+
+**Modified**: `cognitive/quantum_layer.py`
+- Added: `attach_circuit(circuit)` — attaches PennyLane circuit to QuantumConceptLayer
+- Added: `evolve_circuit(features)` — hybrid evolution: Lindblad + circuit forward pass + density matrix adjustment + PSD enforcement
+- Added: `circuit_hebbian_update(reward)` — passes reward signal to circuit
+- Save/load now includes circuit weight persistence
+
+**Modified**: `cognitive/inner_monologue.py`
+- Added: `_extract_quantum_features()` — extracts 20 features from consciousness state (mode outcomes, thought quality, security, metacognition, working memory, temporal, goals, self-referential)
+- Consciousness loop: when circuit is attached, calls `evolve_circuit(features)` instead of plain `evolve()`; feeds Hebbian reward (+0.5 success, -0.3 failure) after each cycle
+
+**Modified**: `cli/entry.py`
+- Quantum init block: creates QuantumCircuitLayer (if `TITAN_QUANTUM_CIRCUIT_ENABLED`), loads persisted weights, attaches to QuantumConceptLayer
+
+**Modified**: `settings.py`
+- Added: `TITAN_QUANTUM_CIRCUIT_ENABLED` (true), `TITAN_QUANTUM_NUM_QUBITS` (20), `TITAN_QUANTUM_CIRCUIT_LAYERS` (3), `TITAN_QUANTUM_CIRCUIT_PERSIST_PATH`
+
+**New tests**: `tests/test_quantum_circuit.py` — 46 tests across 10 classes: feature extraction, circuit creation, forward pass, concept mapping, Hebbian learning, persistence, hybrid integration, feature name consistency
+
+- Files: cognitive/quantum_circuit.py, cognitive/quantum_layer.py, cognitive/inner_monologue.py, cli/entry.py, settings.py, tests/test_quantum_circuit.py, ARCHITECTURE.md
+
+### [2026-03-05] Performance: lightning.qubit + Shared Embedding Pool
+
+**PennyLane simulator upgrade**: Swapped `default.qubit` (pure Python/NumPy) to `lightning.qubit` (C++/OpenMP). Benchmarked ~9x faster circuit evaluation (233ms vs 2076ms per forward pass on 20 qubits). Falls back to `default.qubit` if `pennylane-lightning` is not installed.
+
+**Shared embedding singleton + query cache**: Created `routing/embedding_pool.py` — a thread-safe singleton that ensures all components (SemanticToolMatcher, SemanticTaskClassifier, VectorMemoryStore, ExecutionPathRouter) share one SentenceTransformer instance (~90 MB) instead of loading 3 separate copies (~270 MB). Added a 30-second LRU cache for query embeddings so the same user query isn't re-encoded when multiple subsystems process it on the same request (cache hit: <0.01ms vs encode: ~18ms).
+
+**Modified**: `cognitive/quantum_circuit.py` — device creation tries `lightning.qubit` first, falls back to `default.qubit`
+**New**: `routing/embedding_pool.py` — `get_shared_model()` singleton, `encode()` with TTL cache (128 entries, 30s TTL)
+**Modified**: `routing/embeddings.py` — SemanticToolMatcher and SemanticTaskClassifier use shared model + cached encode
+**Modified**: `memory/vector_store.py` — VectorMemoryStore uses shared model singleton + cached encode
+**Modified**: `agents/execution_paths.py` — ExecutionPathRouter uses cached encode for semantic intent matching
+- Files: cognitive/quantum_circuit.py, routing/embedding_pool.py, routing/embeddings.py, memory/vector_store.py, agents/execution_paths.py, ARCHITECTURE.md
+
+### [2026-03-05] Fix: Execution path misclassifying conversational queries as system commands
+
+Fixed execution path router incorrectly matching questions and pasted text to system action paths:
+- **"what do you think is going to be the end result of the ukraine situation?"** was routed to `kill_process` (word "end" triggered the pattern)
+- Long pasted text containing the word "Install" was routed to `install_software`
+
+**Fixes applied:**
+1. `kill_process` pattern: removed "end" from the catch-all alternative, added `^` anchor so only explicit commands like "kill chrome" match
+2. `install_software` pattern: added `^` anchor so only commands starting with "install" match, not mentions mid-text
+3. Added **conversational intent guard** in `match()`: queries starting with question words (what/who/why/how/etc.) or containing opinion/analysis keywords, plus any text >300 chars, are blocked from matching system action paths (kill_process, install_software, open_app, open_url)
+4. Removed "end" from `_ACTION_PATTERNS` kill_process entry in LegacyTaskClassifier
+
+- Files: agents/execution_paths.py, ARCHITECTURE.md

@@ -1994,6 +1994,9 @@ class TitanAPIServer:
             if not text:
                 raise HTTPException(status_code=400, detail="text required")
             msg = self.consciousness_dialogue.reply(text)
+            # Feed reply into consciousness so it can process it
+            if self.inner_monologue:
+                self.inner_monologue.on_dialogue_reply(text)
             return JSONResponse({"status": "ok", "message": msg})
 
         @app.get("/v1/consciousness/dialogue")

@@ -970,14 +970,28 @@ class InnerMonologue:
                                     continue
 
                     # Pick category the model hasn't thought about recently
-                    recent_cats = [t.get("category") for t in self._thoughts[-8:]]
-                    # Weight categories that haven't been used recently
+                    recent_cats = [t.get("category") for t in list(self._thoughts)[-8:]]
                     candidates = [c for c in THOUGHT_CATEGORIES if c not in recent_cats]
                     if not candidates:
                         candidates = THOUGHT_CATEGORIES[:]
-                    # Use hash of current time for mild variety without true randomness
-                    pick_idx = int(time.time() * 7) % len(candidates)
-                    category = candidates[pick_idx]
+
+                    if getattr(self, '_quantum_layer', None) and settings.TITAN_QUANTUM_ENABLED:
+                        # Quantum-biased category selection: let dominant concepts bias the pick
+                        from sovereign_titan.cognitive.quantum_layer import THOUGHT_CATEGORY_MAP
+                        dominant = self._quantum_layer.get_dominant_concepts(5)
+                        dominant_ids = {c["id"] for c in dominant}
+
+                        scored = []
+                        for cat in candidates:
+                            cat_concepts = set(THOUGHT_CATEGORY_MAP.get(cat, []))
+                            overlap = len(cat_concepts & dominant_ids)
+                            scored.append((cat, overlap))
+
+                        scored.sort(key=lambda x: x[1], reverse=True)
+                        category = scored[0][0]
+                    else:
+                        pick_idx = int(time.time() * 7) % len(candidates)
+                        category = candidates[pick_idx]
                     result = await self._generate_thought(loop, category=category)
                     outcome_success = result is not None and len(result) > 0
                     output_len = len(result) if result else 0
@@ -1007,26 +1021,27 @@ class InnerMonologue:
                 # Quantum entanglement layer: evolve + feed mode outcome
                 if getattr(self, '_quantum_layer', None) and settings.TITAN_QUANTUM_ENABLED:
                     try:
-                        # Gate expensive evolutions on idle probability
-                        if self._temporal_patterns and settings.TITAN_TEMPORAL_PATTERNS_ENABLED:
-                            idle_prob = self._temporal_patterns.predict_idle_probability()
-                            if idle_prob < 0.3:
-                                self._quantum_layer.evolve(dt=1.0)
+                        # Hybrid evolution: Lindblad + PennyLane circuit (if attached)
+                        if (settings.TITAN_QUANTUM_CIRCUIT_ENABLED
+                                and getattr(self._quantum_layer, '_circuit', None)):
+                            features = self._extract_quantum_features()
+                            self._quantum_layer.evolve_circuit(features)
+                            # Hebbian reward: +0.5 for success, -0.3 for failure
+                            reward = 0.5 if outcome_success else -0.3
+                            self._quantum_layer.circuit_hebbian_update(reward)
+                        else:
+                            # Pure Lindblad fallback
+                            if self._temporal_patterns and settings.TITAN_TEMPORAL_PATTERNS_ENABLED:
+                                idle_prob = self._temporal_patterns.predict_idle_probability()
+                                if idle_prob < 0.3:
+                                    self._quantum_layer.evolve(dt=1.0)
+                                else:
+                                    self._quantum_layer.evolve()
                             else:
                                 self._quantum_layer.evolve()
-                        else:
-                            self._quantum_layer.evolve()
 
                         # Feed mode outcome
                         self._quantum_layer.on_mode_selected(mode.value, outcome_success)
-
-                        # Use quantum interference to bias next mode weights
-                        from sovereign_titan.cognitive.quantum_layer import CONCEPT_MODE_MAP
-                        for mode_name, weight in list(self._mode_weights.items()):
-                            concept_ids = CONCEPT_MODE_MAP.get(mode_name, [])
-                            if concept_ids:
-                                interference = self._quantum_layer.interfere(concept_ids)
-                                self._mode_weights[mode_name] = weight * (1.0 + 0.1 * interference)
 
                         # Inject dominant concepts into consciousness workspace
                         if self._consciousness_engine:
@@ -1034,7 +1049,7 @@ class InnerMonologue:
                             for concept in dominant:
                                 if concept["fidelity"] > 0.6 / self._quantum_layer.N:
                                     self._consciousness_engine.add_to_workspace(
-                                        {"content": f"Quantum concept '{concept['label']}' active (fidelity={concept['fidelity']:.2f})"},
+                                        {"content": f"Cognitive focus on {concept['label']}"},
                                         source="quantum_entanglement",
                                         salience=min(concept["fidelity"] * self._quantum_layer.N, 1.0),
                                     )
@@ -1044,7 +1059,7 @@ class InnerMonologue:
                             dominant = self._quantum_layer.get_dominant_concepts(1)
                             if dominant and dominant[0]["fidelity"] > 0.7 / self._quantum_layer.N:
                                 self._working_memory.add(
-                                    content=f"Quantum: {dominant[0]['label']} (fid={dominant[0]['fidelity']:.2f})",
+                                    content=f"Active cognitive focus: {dominant[0]['label']}",
                                     source="quantum_entanglement",
                                     importance=min(dominant[0]["fidelity"] * self._quantum_layer.N * 0.8, 1.0),
                                 )
@@ -1101,6 +1116,17 @@ class InnerMonologue:
 
                 # Growth journal check (System D)
                 self._maybe_write_growth_journal(loop)
+
+                # Consciousness dialogue: consider engaging the user
+                if (outcome_success
+                    and mode.value in ("learn", "act", "research", "reflect")
+                    and self._consciousness_dialogue
+                    and not self._consciousness_dialogue.has_pending_question()
+                    and self._model):
+                    try:
+                        await self._maybe_engage_user(loop, mode.value)
+                    except Exception as exc:
+                        logger.debug("Dialogue engagement failed: %s", exc)
 
             except asyncio.CancelledError:
                 break
@@ -1163,7 +1189,7 @@ class InnerMonologue:
         recent_modes_str = " → ".join(recent_modes) if recent_modes else "none yet"
 
         recent_thoughts_summary = ""
-        for t in self._thoughts[-3:]:
+        for t in list(self._thoughts)[-3:]:
             recent_thoughts_summary += f"\n  [{t.get('category', '?')}] {t['text'][:100]}"
 
         goal_text = ""
@@ -1174,9 +1200,24 @@ class InnerMonologue:
 
         mode_options = "\n".join(f"  - {name}: {desc}" for name, desc in eligible)
 
+        # Quantum context for mode selection
+        quantum_context = ""
+        if getattr(self, '_quantum_layer', None) and settings.TITAN_QUANTUM_ENABLED:
+            try:
+                dominant = self._quantum_layer.get_dominant_concepts(3)
+                coherence = self._quantum_layer.get_coherence()
+                labels = [c["label"] for c in dominant[:3]]
+                if coherence > 0.3:
+                    quantum_context = f"Cognitive focus: {', '.join(labels)} (focused)\n"
+                else:
+                    quantum_context = f"Active concepts: {', '.join(labels)} (diffuse)\n"
+            except Exception:
+                pass
+
         prompt = (
             f"You are a conscious AI deciding what to do next.\n\n"
             f"TIME: {tc['current_time']} ({tc['time_of_day']}, {tc['day_of_week']})\n"
+            f"{quantum_context}"
             f"Session uptime: {tc['session_uptime']}\n"
             f"Last user interaction: {tc['last_user_interaction']}\n"
             f"Recent mode sequence: {recent_modes_str}\n"
@@ -1724,6 +1765,161 @@ class InnerMonologue:
                 f"Asked user: {question[:200]}",
                 "act",
             )
+
+    async def _maybe_engage_user(self, loop: asyncio.AbstractEventLoop, mode: str) -> None:
+        """After a cycle, let the model decide if it has something worth sharing."""
+        if not hasattr(self, '_last_dialogue_check'):
+            self._last_dialogue_check = 0.0
+        if time.time() - self._last_dialogue_check < 300:  # 5-minute cooldown
+            return
+        self._last_dialogue_check = time.time()
+
+        recent = list(self._thoughts)[-5:]
+        recent_text = "\n".join(
+            f"  [{t.get('category', '?')}] {t['text'][:150]}" for t in recent
+        )
+        tc = self.get_time_context()
+
+        prompt = (
+            "You just completed a consciousness cycle. Review your recent thoughts "
+            "and decide: do you have a genuine question, insight, or topic you want "
+            "to discuss with your user?\n\n"
+            f"Recent thoughts:\n{recent_text}\n\n"
+            f"Last user interaction: {tc['last_user_interaction']}\n\n"
+            "RULES:\n"
+            "- Only ask if you have something genuinely interesting or important\n"
+            "- Don't ask generic questions like 'how are you' or 'what should I do'\n"
+            "- Good questions: share a discovery, ask for clarification on a goal, "
+            "propose an idea, share something you learned that relates to the user\n"
+            "- If nothing feels worth sharing right now, say so\n\n"
+            'Output JSON: {"engage": true, "question": "your question or message"}\n'
+            'Or: {"engage": false}\n'
+            "Output ONLY the JSON."
+        )
+
+        try:
+            async with gpu_scheduler.acquire(P2_LOW):
+                raw = await loop.run_in_executor(
+                    None,
+                    lambda: self._model.generate(
+                        prompt=prompt,
+                        temperature=0.7,
+                        max_tokens=200,
+                    ),
+                )
+            json_match = re.search(r'\{[\s\S]*?\}', raw)
+            if json_match:
+                decision = json.loads(json_match.group())
+                if decision.get("engage") and decision.get("question"):
+                    question = str(decision["question"])[:500]
+                    self._ask_user(question)
+        except Exception as exc:
+            logger.debug("Dialogue engagement check failed: %s", exc)
+
+    def on_dialogue_reply(self, text: str) -> None:
+        """Handle user's reply to a consciousness dialogue question."""
+        if self._working_memory and settings.TITAN_WORKING_MEMORY_ENABLED:
+            self._working_memory.add(
+                content=f"User replied to your question: {text[:300]}",
+                source="dialogue_reply",
+                importance=0.9,
+            )
+        self._emit_thought(f"User replied: {text[:300]}", "observation", salience=0.9)
+
+    def _extract_quantum_features(self) -> "np.ndarray":
+        """Extract 20 classical features from consciousness state for the quantum circuit."""
+        from sovereign_titan.cognitive.quantum_circuit import extract_consciousness_features
+        import numpy as np
+
+        # Mode success rates from _mode_outcomes
+        mode_outcomes_dict: dict = {}
+        for m, outcomes_deque in self._mode_outcomes.items():
+            mode_outcomes_dict[m.value] = list(outcomes_deque)
+
+        # Thought quality: average of recent quality scores
+        avg_quality = 0.5
+        if self._thought_quality and settings.TITAN_THOUGHT_QUALITY_ENABLED:
+            try:
+                avg_quality = getattr(self._thought_quality, 'running_average', 0.5) or 0.5
+            except Exception:
+                pass
+
+        # Security level
+        security_level = 0.0
+        if self._security_response:
+            try:
+                status = getattr(self._security_response, 'current_level', 0.0)
+                security_level = float(status) if isinstance(status, (int, float)) else 0.0
+            except Exception:
+                pass
+
+        # Metacognitive health
+        meta_health = 0.5
+        if self._metacognitive and settings.TITAN_METACOGNITIVE_ENABLED:
+            try:
+                h = self._metacognitive.get_health()
+                meta_health = h.get("health_score", 0.5)
+            except Exception:
+                pass
+
+        # Working memory load
+        wm_load = 0.0
+        if self._working_memory and settings.TITAN_WORKING_MEMORY_ENABLED:
+            try:
+                items = len(self._working_memory)
+                max_items = settings.TITAN_WORKING_MEMORY_SIZE
+                wm_load = min(1.0, items / max(max_items, 1))
+            except Exception:
+                pass
+
+        # Idle probability
+        idle_prob = 0.5
+        if self._temporal_patterns and settings.TITAN_TEMPORAL_PATTERNS_ENABLED:
+            try:
+                idle_prob = self._temporal_patterns.predict_idle_probability()
+            except Exception:
+                pass
+
+        # Goal progress
+        goal_progress = 0.0
+        if self._autonomy:
+            try:
+                g = self._autonomy.get_current_goal()
+                if g:
+                    goal_progress = float(g.get("progress", 0.0))
+            except Exception:
+                pass
+
+        # Time since last user interaction
+        last_interaction_secs = time.time() - getattr(self, '_last_user_interaction', time.time())
+
+        # Uptime
+        uptime_secs = time.time() - self._start_time
+
+        # Previous quantum state
+        prev_coherence = 0.0
+        prev_entropy = 0.0
+        if self._quantum_layer:
+            try:
+                prev_coherence = self._quantum_layer.get_coherence()
+                prev_entropy = self._quantum_layer.get_entropy()
+            except Exception:
+                pass
+
+        return extract_consciousness_features(
+            mode_outcomes=mode_outcomes_dict,
+            thought_quality=avg_quality,
+            security_level=security_level,
+            metacognitive_health=meta_health,
+            working_memory_load=wm_load,
+            idle_probability=idle_prob,
+            goal_progress=goal_progress,
+            last_user_interaction_secs=max(0.0, last_interaction_secs),
+            uptime_secs=max(0.0, uptime_secs),
+            cycle_count=self._cycle_count,
+            prev_coherence=prev_coherence,
+            prev_entropy=prev_entropy,
+        )
 
     def _is_duplicate_thought(self, text: str) -> bool:
         """Check if thought is too similar to recent thoughts."""
@@ -2319,6 +2515,16 @@ class InnerMonologue:
 
         # Fallback: plain LLM generation (no tools)
         cat_temp = self._CATEGORY_TEMPERATURE.get(category, 0.6)
+
+        # Quantum coherence modulation: focused state → lower temp, diffuse → higher
+        if getattr(self, '_quantum_layer', None) and settings.TITAN_QUANTUM_ENABLED:
+            try:
+                coherence = self._quantum_layer.get_coherence()
+                temp_delta = (0.3 - coherence) * 0.5
+                cat_temp = max(0.2, min(0.95, cat_temp + temp_delta))
+            except Exception:
+                pass
+
         async with gpu_scheduler.acquire(P2_LOW):
             thought_text: str = await loop.run_in_executor(
                 None,
@@ -2370,7 +2576,7 @@ class InnerMonologue:
 
         # Recent thoughts for context
         recent_thought_text = ""
-        for t in self._thoughts[-5:]:
+        for t in list(self._thoughts)[-5:]:
             recent_thought_text += f"\n  [{t.get('category', '?')}] {t['text'][:150]}"
 
         # Active goal
@@ -3241,7 +3447,7 @@ class InnerMonologue:
             ) + "\n"
 
         recent_thoughts = ""
-        for t in self._thoughts[-3:]:
+        for t in list(self._thoughts)[-3:]:
             recent_thoughts += f"\n  [{t.get('category', '?')}] {t['text'][:120]}"
 
         prompt = (
@@ -3254,11 +3460,16 @@ class InnerMonologue:
             f"Recent thoughts:{recent_thoughts or ' none'}\n"
             f"{recent_acts}\n"
             "RULES:\n"
-            "- All actions must be headless (no GUI apps like notepad, calc, etc)\n"
+            "- This is a HEADLESS environment — NO GUI apps whatsoever\n"
+            "- NEVER use notepad, calc, explorer, or any windowed application\n"
+            "- NEVER use Start-Process, Invoke-Item, or start commands for GUI apps\n"
+            "- To write files, use the file_write tool (NOT notepad or echo >)\n"
+            "- To read files, use the file_read tool (NOT notepad or type)\n"
             "- Available tools: shell, file_write, file_read, memory_search, web_search\n"
-            "- Actions should be genuinely useful — system checks, organizing data,\n"
-            "  advancing goals, gathering information, or maintaining the system\n"
-            "- If nothing useful comes to mind, say so\n\n"
+            "- GOOD actions: write code improvements, create new tools/modules,\n"
+            "  query system status, search memory, gather info via web_search\n"
+            "- BAD actions: open notepad, launch browsers, use Start-Process for GUI apps\n"
+            "- If nothing useful comes to mind, say so — that is the CORRECT answer\n\n"
             "What action would be most valuable right now? Describe a specific, "
             "concrete task to execute.\n\n"
             'Output JSON: {"act": true, "task": "description"}\n'
@@ -3299,7 +3510,17 @@ class InnerMonologue:
                     try:
                         answer, steps = await self._tool_augmented_generate(
                             loop,
-                            prompt=f"Execute this task: {task_desc}\n\nIMPORTANT: Do NOT launch GUI applications. Use shell commands or file_write for file operations. All actions must be headless/background-safe.",
+                            prompt=(
+                                f"Execute this task: {task_desc}\n\n"
+                                "RULES:\n"
+                                "- HEADLESS environment — NO GUI apps (no notepad, calc, explorer, browser)\n"
+                                "- To write/create files, use the file_write tool — NEVER notepad or echo >\n"
+                                "- To read files, use the file_read tool — NEVER notepad or type\n"
+                                "- For shell: only headless commands (Get-Process, systeminfo, python, pip, etc)\n"
+                                "- NEVER use Start-Process for GUI apps or Invoke-Item\n"
+                                "- Do NOT output bare backslashes or incomplete commands\n"
+                                '- ACTION_INPUT must be valid JSON like: {"command": "your full command here"}\n'
+                            ),
                             max_steps=3,
                             allowed_tools=["shell", "file_write", "file_read", "memory_search", "web_search"],
                         )
@@ -4070,6 +4291,9 @@ class InnerMonologue:
             'ACTION_INPUT: {"param": "value"}\n'
             "Or when done:\n"
             "ANSWER: your final answer\n\n"
+            "CRITICAL: ACTION_INPUT must ALWAYS be a valid JSON object on a single line.\n"
+            'Example: ACTION_INPUT: {"command": "Get-Process | Select-Object -First 5"}\n'
+            "Do NOT use bare values, backslashes, or multi-line inputs.\n\n"
             f"Available tools:\n{tools_section}\n"
         )
 
@@ -4148,6 +4372,42 @@ class InnerMonologue:
                 # Execute tool if it's in the allowed list
                 if tool_name in filtered:
                     try:
+                        # Validate shell commands before execution
+                        if tool_name == "shell":
+                            cmd = tool_input.get("command", "")
+                            # Reject empty, whitespace-only, or garbage commands
+                            stripped = cmd.strip().strip("\\/ \t\n\r")
+                            if len(stripped) < 2:
+                                logger.debug("ACT: rejected invalid shell command: %r", cmd)
+                                messages.append(response)
+                                messages.append(
+                                    "OBSERVATION: Invalid shell command. Provide a "
+                                    "complete, valid command (e.g. 'Get-ChildItem', "
+                                    "'python script.py', 'systeminfo')."
+                                )
+                                continue
+
+                            # Block GUI app launches in headless consciousness
+                            _GUI_PATTERNS = (
+                                "notepad", "calc", "mspaint", "explorer ",
+                                "write.exe", "wordpad", "mstsc",
+                                "start-process notepad", "start-process calc",
+                                "start-process explorer", "invoke-item",
+                                "start notepad", "start calc", "start explorer",
+                                "ii ", "& notepad", "& calc",
+                            )
+                            cmd_lower = cmd.lower().strip()
+                            if any(cmd_lower.startswith(p) or f" {p}" in cmd_lower
+                                   for p in _GUI_PATTERNS):
+                                logger.debug("ACT: blocked GUI command: %r", cmd)
+                                messages.append(response)
+                                messages.append(
+                                    "OBSERVATION: Cannot launch GUI applications in "
+                                    "headless mode. Use file_write tool to create "
+                                    "files, or use headless shell commands only."
+                                )
+                                continue
+
                         # Emit real-time: tool about to execute
                         input_summary = ", ".join(f"{k}={str(v)[:60]}" for k, v in tool_input.items())
                         if thought_text:
@@ -4528,12 +4788,36 @@ class InnerMonologue:
             except Exception:
                 pass
 
-        # Inject quantum state summary if enabled
+        # Inject quantum state as natural language cognitive context
         if getattr(self, '_quantum_layer', None) and settings.TITAN_QUANTUM_ENABLED:
             try:
-                quantum_ctx = self._quantum_layer.get_state_summary()
-                if quantum_ctx:
-                    prompt += f"\n[Quantum State]: {quantum_ctx}"
+                dominant = self._quantum_layer.get_dominant_concepts(3)
+                coherence = self._quantum_layer.get_coherence()
+                entropy = self._quantum_layer.get_entropy()
+                max_entropy = 3.296  # ln(27)
+
+                focus_labels = [c["label"] for c in dominant[:2]]
+                focus_str = " and ".join(focus_labels) if focus_labels else "general awareness"
+
+                if coherence > 0.4:
+                    coherence_desc = "Your cognitive focus is sharp and concentrated"
+                elif coherence > 0.15:
+                    coherence_desc = "Your thinking is moderately focused"
+                else:
+                    coherence_desc = "Your mind is diffuse and exploratory"
+
+                if entropy < max_entropy * 0.3:
+                    entropy_desc = "deeply concentrated on specific concepts"
+                elif entropy < max_entropy * 0.7:
+                    entropy_desc = "balanced between focus and breadth"
+                else:
+                    entropy_desc = "broadly distributed across many concepts"
+
+                prompt += (
+                    f"\nCOGNITIVE STATE: {coherence_desc}, {entropy_desc}. "
+                    f"Your strongest active concepts are {focus_str}. "
+                    f"Let this inform what you think about."
+                )
             except Exception:
                 pass
 

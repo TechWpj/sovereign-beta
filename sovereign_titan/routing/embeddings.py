@@ -34,15 +34,16 @@ class SemanticToolMatcher:
             return True
 
         try:
-            from sentence_transformers import SentenceTransformer
+            from sovereign_titan.routing.embedding_pool import get_shared_model, encode
         except ImportError:
-            logger.warning("sentence-transformers not installed — semantic routing disabled")
+            logger.warning("embedding_pool not available")
             return False
 
         try:
-            model_name = settings.TITAN_EMBEDDING_MODEL
-            logger.info("Loading embedding model: %s", model_name)
-            self._model = SentenceTransformer(model_name)
+            self._model = get_shared_model()
+            if self._model is None:
+                logger.warning("sentence-transformers not installed — semantic routing disabled")
+                return False
 
             # Build text descriptions for each tool
             for name, tool in self._registry.tools.items():
@@ -52,7 +53,7 @@ class SemanticToolMatcher:
             # Batch encode all tool descriptions
             texts = list(self._tool_texts.values())
             names = list(self._tool_texts.keys())
-            embeddings = self._model.encode(texts, convert_to_tensor=False)
+            embeddings = encode(texts, model=self._model)
 
             for i, name in enumerate(names):
                 self._tool_embeddings[name] = embeddings[i]
@@ -76,8 +77,9 @@ class SemanticToolMatcher:
 
         try:
             from sentence_transformers import util as st_util
+            from sovereign_titan.routing.embedding_pool import encode
 
-            query_emb = self._model.encode(query, convert_to_tensor=False)
+            query_emb = encode(query, model=self._model)
             scores: List[Tuple[str, float]] = []
 
             for name, tool_emb in self._tool_embeddings.items():
@@ -101,8 +103,9 @@ class SemanticToolMatcher:
 
         try:
             from sentence_transformers import util as st_util
+            from sovereign_titan.routing.embedding_pool import encode
 
-            guess_emb = self._model.encode(tool_name_guess, convert_to_tensor=False)
+            guess_emb = encode(tool_name_guess, model=self._model)
             best_name: Optional[str] = None
             best_score = 0.5  # minimum threshold
 
@@ -161,18 +164,19 @@ class SemanticTaskClassifier:
             return True
 
         try:
-            from sentence_transformers import SentenceTransformer
+            from sovereign_titan.routing.embedding_pool import get_shared_model, encode
         except ImportError:
             return False
 
         try:
-            model_name = settings.TITAN_EMBEDDING_MODEL
-            self._model = SentenceTransformer(model_name)
+            self._model = get_shared_model()
+            if self._model is None:
+                return False
 
             # 1. Category-level embeddings (for blended scoring)
             texts = list(_CATEGORY_DESCRIPTIONS.values())
             names = list(_CATEGORY_DESCRIPTIONS.keys())
-            embeddings = self._model.encode(texts, convert_to_tensor=False)
+            embeddings = encode(texts, model=self._model)
 
             for i, name in enumerate(names):
                 self._category_embeddings[name] = embeddings[i]
@@ -189,7 +193,7 @@ class SemanticTaskClassifier:
                     intent_cats.append(category)
 
             if intent_texts:
-                intent_embs = self._model.encode(intent_texts, convert_to_tensor=False)
+                intent_embs = encode(intent_texts, model=self._model)
                 self._intent_embeddings = [
                     (intent_cats[i], intent_embs[i])
                     for i in range(len(intent_texts))
@@ -224,10 +228,11 @@ class SemanticTaskClassifier:
 
         try:
             from sentence_transformers import util as st_util
+            from sovereign_titan.routing.embedding_pool import encode
             import re
             from collections import defaultdict
 
-            query_emb = self._model.encode(query, convert_to_tensor=False)
+            query_emb = encode(query, model=self._model)
 
             # ----------------------------------------------------------
             # Step 1: Check fine-grained intents for high-confidence bypass

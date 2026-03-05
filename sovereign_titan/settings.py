@@ -553,7 +553,7 @@ TITAN_CONSCIOUSNESS_MAX_TOKENS: int = int(os.environ.get("TITAN_CONSCIOUSNESS_MA
 # ---------------------------------------------------------------------------
 # Quantum Entanglement Layer
 # ---------------------------------------------------------------------------
-TITAN_QUANTUM_ENABLED: bool = _bool(os.environ.get("TITAN_QUANTUM_ENABLED", "false"))
+TITAN_QUANTUM_ENABLED: bool = _bool(os.environ.get("TITAN_QUANTUM_ENABLED", "true"))
 """Enable quantum-inspired entanglement layer for cross-subsystem cognitive correlation."""
 
 TITAN_QUANTUM_DECOHERENCE_RATE: float = float(os.environ.get("TITAN_QUANTUM_DECOHERENCE_RATE", "0.02"))
@@ -573,3 +573,15 @@ TITAN_QUANTUM_LEARNING_RATE: float = float(os.environ.get("TITAN_QUANTUM_LEARNIN
 
 TITAN_QUANTUM_EVOLVE_DT: float = float(os.environ.get("TITAN_QUANTUM_EVOLVE_DT", "1.0"))
 """Default time step (seconds) for Lindblad evolution when explicit dt not provided."""
+
+TITAN_QUANTUM_CIRCUIT_ENABLED: bool = _bool(os.environ.get("TITAN_QUANTUM_CIRCUIT_ENABLED", "true"))
+"""Enable PennyLane quantum circuit layer (angle embedding + entanglement ansatz). Requires pennylane."""
+
+TITAN_QUANTUM_NUM_QUBITS: int = int(os.environ.get("TITAN_QUANTUM_NUM_QUBITS", "20"))
+"""Number of qubits in the quantum circuit (default 20 = ~16 MB state vector)."""
+
+TITAN_QUANTUM_CIRCUIT_LAYERS: int = int(os.environ.get("TITAN_QUANTUM_CIRCUIT_LAYERS", "3"))
+"""Number of entanglement layers in the quantum circuit ansatz."""
+
+TITAN_QUANTUM_CIRCUIT_PERSIST_PATH: str = os.environ.get("TITAN_QUANTUM_CIRCUIT_PERSIST_PATH", "./titan_quantum_circuit.json")
+"""File path for quantum circuit weight persistence."""

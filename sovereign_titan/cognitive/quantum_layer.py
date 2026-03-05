@@ -695,6 +695,89 @@ class QuantumConceptLayer:
         self._entanglement_strength = 0.8 - 0.6 * health_score
         self._liouvillian_dirty = True  # Coupling terms depend on entanglement_strength
 
+    # ── Quantum Circuit Integration ──────────────────────────────────────
+
+    def attach_circuit(self, circuit) -> None:
+        """Attach a QuantumCircuitLayer for hybrid evolution.
+
+        When attached, evolve_circuit() uses the PennyLane circuit to process
+        consciousness features through angle embedding + entanglement ansatz,
+        then maps the 20-qubit measurements back to 27-concept population
+        adjustments on the density matrix.
+        """
+        self._circuit = circuit
+        logger.info("Quantum circuit attached: %d qubits, %d layers",
+                     circuit.n_qubits, circuit.n_layers)
+
+    def evolve_circuit(self, features: np.ndarray) -> Dict[str, Any]:
+        """Evolve quantum state using PennyLane circuit + Lindblad hybrid.
+
+        1. Run Lindblad evolution (physics-based decoherence/entanglement)
+        2. Run PennyLane circuit on consciousness features
+        3. Apply circuit output as population adjustments to density matrix
+
+        This combines the principled physics of Lindblad with the expressive
+        power of parameterized quantum circuits.
+
+        Args:
+            features: Array of 20 classical features in [-1, 1]
+
+        Returns:
+            Dict with evolution metrics including circuit outputs
+        """
+        circuit = getattr(self, '_circuit', None)
+        if circuit is None:
+            return self.evolve()
+
+        # Step 1: Lindblad evolution (decoherence + entanglement dynamics)
+        lindblad_result = self.evolve()
+
+        # Step 2: PennyLane circuit forward pass
+        try:
+            outputs = circuit.forward(features)
+
+            # Step 3: Map circuit outputs to concept population adjustments
+            deltas = circuit.outputs_to_concept_deltas(outputs, scale=0.05)
+
+            # Apply adjustments to density matrix diagonal (populations)
+            for i in range(self.N):
+                current = float(self._density_matrix[i, i].real)
+                new_val = max(0.0, current + deltas[i])
+                self._density_matrix[i, i] = new_val
+
+            # Re-normalize trace to 1
+            tr = np.trace(self._density_matrix).real
+            if tr > 1e-12:
+                self._density_matrix /= tr
+
+            # Ensure Hermiticity
+            self._density_matrix = 0.5 * (
+                self._density_matrix + self._density_matrix.conj().T
+            )
+
+            # Ensure positive semi-definite (clip negative eigenvalues)
+            eigenvalues, eigenvectors = np.linalg.eigh(self._density_matrix)
+            eigenvalues = np.maximum(eigenvalues, 0.0)
+            eig_sum = eigenvalues.sum()
+            if eig_sum > 1e-12:
+                eigenvalues /= eig_sum
+            self._density_matrix = (eigenvectors * eigenvalues) @ eigenvectors.conj().T
+
+            lindblad_result["circuit_outputs"] = outputs.tolist()
+            lindblad_result["circuit_deltas"] = deltas.tolist()
+            lindblad_result["circuit_forward_count"] = circuit._forward_count
+        except Exception as exc:
+            logger.debug("Quantum circuit forward pass failed: %s", exc)
+            lindblad_result["circuit_error"] = str(exc)
+
+        return lindblad_result
+
+    def circuit_hebbian_update(self, reward: float) -> None:
+        """Pass a reward signal to the attached circuit for Hebbian learning."""
+        circuit = getattr(self, '_circuit', None)
+        if circuit is not None:
+            circuit.hebbian_update(reward)
+
     # ── Persistence ───────────────────────────────────────────────────────
 
     def save(self) -> None:
@@ -722,6 +805,11 @@ class QuantumConceptLayer:
             logger.debug("Quantum state saved to %s", self._persist_path)
         except Exception as exc:
             logger.warning("Failed to save quantum state: %s", exc)
+
+        # Also save circuit weights if attached
+        circuit = getattr(self, '_circuit', None)
+        if circuit is not None:
+            circuit.save()
 
     def load(self) -> None:
         """Restore quantum state from JSON."""
