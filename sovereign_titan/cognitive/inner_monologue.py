@@ -2357,7 +2357,7 @@ class InnerMonologue:
                     allowed_tools=["web_search", "memory_search"],
                 )
                 if answer and "no results" not in answer.lower() and "error" not in answer.lower():
-                    self._emit_thought(f"Researched: {answer[:500]}", "learn")
+                    self._emit_thought(f"Researched: {answer[:1000]}", "learn")
                     return True
                 # else: skip emission — silence is better than garbage
             except Exception as exc:
@@ -3179,11 +3179,11 @@ class InnerMonologue:
                         )
                         self._recent_act_descriptions.append(task_desc)
                         if steps and any(s.get("success") for s in steps):
-                            self._emit_thought(f"Executed task ({chosen['id']}): {answer[:500] if answer else task_desc}", "act")
+                            self._emit_thought(f"Executed task ({chosen['id']}): {answer[:1000] if answer else task_desc}", "act")
                         elif steps:
-                            self._emit_thought(f"Attempted task ({chosen['id']}) but tools returned errors: {steps[-1].get('output', '')[:300]}", "act")
+                            self._emit_thought(f"Attempted task ({chosen['id']}) but tools returned errors: {steps[-1].get('output', '')[:500]}", "act")
                         else:
-                            self._emit_thought(f"Attempted task ({chosen['id']}): no tool output — {task_desc[:300]}", "act")
+                            self._emit_thought(f"Attempted task ({chosen['id']}): no tool output — {task_desc[:500]}", "act")
 
                         # Record goal progress if advancing a goal
                         if chosen["id"] == "advance_goal" and current_goal and self._autonomy:
@@ -3966,6 +3966,9 @@ class InnerMonologue:
         messages = [prompt]
         steps: List[Dict[str, Any]] = []
         parse_failures = 0
+        # Tool-augmented generation needs a larger budget than single-shot
+        # because the ANSWER step must produce a complete response
+        tag_budget = max(self.max_tokens, 1200)
 
         _I = re.IGNORECASE | re.DOTALL
 
@@ -3984,7 +3987,7 @@ class InnerMonologue:
                         prompt=full_prompt,
                         system=system_prompt,
                         temperature=0.3,
-                        max_tokens=self.max_tokens,
+                        max_tokens=tag_budget,
                     ),
                 )
 
