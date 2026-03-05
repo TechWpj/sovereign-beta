@@ -4031,17 +4031,31 @@ class InnerMonologue:
                             if not tool_input:
                                 tool_input = {"input": bare_val}
 
+                # Extract THOUGHT reasoning for context
+                thought_match = re.search(r'THOUGHT:\s*(.+?)(?=\nACTION:|\Z)', response, re.IGNORECASE | re.DOTALL)
+                thought_text = thought_match.group(1).strip()[:200] if thought_match else ""
+
                 # Execute tool if it's in the allowed list
                 if tool_name in filtered:
                     try:
+                        # Emit real-time: tool about to execute
+                        input_summary = ", ".join(f"{k}={str(v)[:60]}" for k, v in tool_input.items())
+                        if thought_text:
+                            self._emit_thought(f"[{tool_name}] {thought_text}", "act")
+
                         result = self._tool_registry.execute(tool_name, **tool_input)
                         output = str(result.output) if result.success else str(result.error)
                         steps.append({
                             "tool": tool_name,
                             "input": tool_input,
-                            "output": output[:500],
+                            "output": output[:1000],
                             "success": result.success,
                         })
+
+                        # Emit real-time: tool result
+                        status = "ok" if result.success else "error"
+                        self._emit_thought(f"[{tool_name} → {status}] {output[:500]}", "act")
+
                         # Quantum callback: feed tool outcome
                         if getattr(self, '_quantum_layer', None) and settings.TITAN_QUANTUM_ENABLED:
                             try:
@@ -4049,11 +4063,13 @@ class InnerMonologue:
                             except Exception:
                                 pass
                         messages.append(response)
-                        messages.append(f"OBSERVATION: {output[:500]}")
+                        messages.append(f"OBSERVATION: {output[:1000]}")
                     except Exception as exc:
+                        self._emit_thought(f"[{tool_name} → error] {exc}", "act")
                         messages.append(response)
                         messages.append(f"OBSERVATION: Tool error: {exc}")
                 else:
+                    self._emit_thought(f"[{tool_name}] Tool not available for autonomous use", "act")
                     messages.append(response)
                     messages.append(f"OBSERVATION: Tool '{tool_name}' is not available. Available: {', '.join(filtered)}")
             else:
