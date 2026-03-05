@@ -87,8 +87,6 @@ export default function ConsciousnessDialogue({ messages: sseMessages }) {
     }
   }, [handleSend]);
 
-  if (messages.length === 0) return null;
-
   return (
     <div className="border border-titan-border rounded-lg overflow-hidden">
       <div className="flex items-center gap-2 px-3 py-2 bg-titan-surface/50 border-b border-titan-border">
@@ -102,6 +100,11 @@ export default function ConsciousnessDialogue({ messages: sseMessages }) {
       </div>
 
       <div ref={scrollRef} className="max-h-64 overflow-y-auto p-3 space-y-2">
+        {messages.length === 0 && (
+          <div className="flex items-center justify-center h-24 text-xs text-titan-text-muted">
+            No messages yet — start a conversation with consciousness
+          </div>
+        )}
         {messages.map((msg, i) => (
           <div
             key={msg.timestamp + '-' + i}

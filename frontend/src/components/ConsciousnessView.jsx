@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Brain, Shield, Target, BookOpen, User, BarChart3, Clock, RefreshCw } from 'lucide-react';
+import { Brain, Shield, Target, BookOpen, User, BarChart3, Clock, RefreshCw, MessageCircle } from 'lucide-react';
 import { getThoughts, getConsciousnessLedgers, getConsciousnessModes } from '../api/client';
 import SecurityAlertPanel from './SecurityAlertPanel';
+import ConsciousnessDialogue from './ConsciousnessDialogue';
 
 const SUB_TABS = [
   { id: 'all',       label: 'All Thoughts', icon: Brain },
@@ -10,6 +11,7 @@ const SUB_TABS = [
   { id: 'goals',     label: 'Goals',        icon: Target },
   { id: 'security',  label: 'Security',     icon: Shield },
   { id: 'modes',     label: 'Modes',        icon: BarChart3 },
+  { id: 'dialogue',  label: 'Dialogue',     icon: MessageCircle },
 ];
 
 const CATEGORY_COLORS = {
@@ -157,7 +159,7 @@ function ModesView({ modeWeights, modeHistory }) {
   );
 }
 
-export default function ConsciousnessView({ thoughts: liveThoughts, securityAlerts = [] }) {
+export default function ConsciousnessView({ thoughts: liveThoughts, securityAlerts = [], dialogueMessages = [] }) {
   const [activeSubTab, setActiveSubTab] = useState('all');
   const [allThoughts, setAllThoughts] = useState([]);
   const [ledgers, setLedgers] = useState({});
@@ -270,6 +272,10 @@ export default function ConsciousnessView({ thoughts: liveThoughts, securityAler
 
         {activeSubTab === 'modes' && (
           <ModesView modeWeights={modes.mode_weights} modeHistory={modes.mode_history} />
+        )}
+
+        {activeSubTab === 'dialogue' && (
+          <ConsciousnessDialogue messages={dialogueMessages} />
         )}
       </div>
 

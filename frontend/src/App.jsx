@@ -34,7 +34,7 @@ export default function App() {
 
   const { isRecording, isSpeaking, startRecording, stopRecording, speak, stopSpeaking } = useVoice();
 
-  const { thoughts, tasks, timeContext, securityAlerts, submitTask, cancelTask } = useEventStream();
+  const { thoughts, tasks, timeContext, securityAlerts, dialogueMessages, submitTask, cancelTask } = useEventStream();
 
   function handleSend(content) {
     const conv = activeConversation || createConversation();
@@ -87,7 +87,7 @@ export default function App() {
         />
       )}
       {activeTab === 'automations' && <AutomationView />}
-      {activeTab === 'consciousness' && <ConsciousnessView thoughts={thoughts} securityAlerts={securityAlerts} />}
+      {activeTab === 'consciousness' && <ConsciousnessView thoughts={thoughts} securityAlerts={securityAlerts} dialogueMessages={dialogueMessages} />}
     </div>
   );
 }
