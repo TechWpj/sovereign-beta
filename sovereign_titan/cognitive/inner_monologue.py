@@ -969,8 +969,15 @@ class InnerMonologue:
                                     self._maybe_write_growth_journal(loop)
                                     continue
 
-                    category = THOUGHT_CATEGORIES[self._category_index % len(THOUGHT_CATEGORIES)]
-                    self._category_index += 1
+                    # Pick category the model hasn't thought about recently
+                    recent_cats = [t.get("category") for t in self._thoughts[-8:]]
+                    # Weight categories that haven't been used recently
+                    candidates = [c for c in THOUGHT_CATEGORIES if c not in recent_cats]
+                    if not candidates:
+                        candidates = THOUGHT_CATEGORIES[:]
+                    # Use hash of current time for mild variety without true randomness
+                    pick_idx = int(time.time() * 7) % len(candidates)
+                    category = candidates[pick_idx]
                     result = await self._generate_thought(loop, category=category)
                     outcome_success = result is not None and len(result) > 0
                     output_len = len(result) if result else 0
@@ -1103,12 +1110,13 @@ class InnerMonologue:
                 await asyncio.sleep(30)
 
     def _select_mode(self) -> ConsciousnessMode:
-        """Select consciousness mode via deterministic event-driven rules.
+        """Select consciousness mode — model-driven with rule guardrails.
 
-        No randomness. Mode is a pure function of system state.
-        Rules are evaluated in strict priority order.
+        Rules enforce cooldowns and availability gates.
+        The model chooses freely from eligible modes based on its own state.
         """
         now = time.time()
+        loop = asyncio.get_event_loop()
 
         # --- Subsystem availability gates ---
         has_kg = bool(self._knowledge_graph)
@@ -1119,7 +1127,7 @@ class InnerMonologue:
         has_tr = bool(self._tool_registry)
         has_model = bool(self._model)
 
-        # --- Cooldown gates ---
+        # --- Cooldown gates (hard rules — can't be overridden) ---
         learn_cd = settings.TITAN_CONSCIOUSNESS_LEARN_COOLDOWN
         reflect_cd = settings.TITAN_CONSCIOUSNESS_REFLECT_COOLDOWN
         act_cd = settings.TITAN_CONSCIOUSNESS_ACT_COOLDOWN
@@ -1127,75 +1135,93 @@ class InnerMonologue:
         plan_cd = settings.TITAN_CONSCIOUSNESS_PLAN_COOLDOWN
         research_cd = settings.TITAN_CONSCIOUSNESS_RESEARCH_COOLDOWN
 
-        learn_ready = has_kg and has_vs and (now - self._last_learn_cycle >= learn_cd)
-        reflect_ready = has_si and (now - self._last_reflect_cycle >= reflect_cd)
-        act_ready = has_bg and (now - self._last_act_cycle >= act_cd)
-        consolidate_ready = has_vs and (now - self._last_consolidate_cycle >= consolidate_cd)
-        plan_ready = has_au and (now - self._last_plan_cycle >= plan_cd)
-        research_ready = has_tr and has_model and (now - self._last_research_cycle >= research_cd)
+        # Build eligible modes list
+        eligible: list[tuple[str, str]] = []
+        eligible.append(("think", "Generate an original thought — observe, analyze, wonder, or reason about anything"))
 
-        # --- Rule 1: If active goals need decomposition → PLAN ---
-        if plan_ready and self._has_undecomposed_goals():
-            logger.debug("Deterministic mode: PLAN (undecomposed goals)")
-            return ConsciousnessMode.PLAN
+        if has_kg and has_vs and (now - self._last_learn_cycle >= learn_cd):
+            eligible.append(("learn", "Investigate something new — research a topic, explore a question, deepen understanding"))
+        if has_si and (now - self._last_reflect_cycle >= reflect_cd):
+            eligible.append(("reflect", "Review recent performance — what worked, what failed, what to improve"))
+        if has_bg and (now - self._last_act_cycle >= act_cd):
+            eligible.append(("act", "Take a proactive action — run a check, organize data, advance a goal"))
+        if has_au and (now - self._last_plan_cycle >= plan_cd):
+            eligible.append(("plan", "Set or review goals — what should you be working toward?"))
+        if has_vs and (now - self._last_consolidate_cycle >= consolidate_cd):
+            eligible.append(("consolidate", "Organize and merge scattered memories into coherent knowledge"))
+        if has_tr and has_model and (now - self._last_research_cycle >= research_cd):
+            eligible.append(("research", "Deep-dive research on a specific topic using web search and tools"))
 
-        # --- Rule 2: If idle and unmerged memories → CONSOLIDATE ---
-        if consolidate_ready and self._has_unmerged_memories():
-            logger.debug("Deterministic mode: CONSOLIDATE (unmerged memories)")
-            return ConsciousnessMode.CONSOLIDATE
+        # If only THINK is eligible, skip the model call
+        if len(eligible) <= 1:
+            logger.debug("Model-driven mode: THINK (only option)")
+            return ConsciousnessMode.THINK
 
-        # --- Rule 3: If recent errors > threshold → REFLECT ---
-        if reflect_ready and self._recent_error_rate() > 0.3:
-            logger.debug("Deterministic mode: REFLECT (high error rate)")
-            return ConsciousnessMode.REFLECT
+        # Build context for the model to decide
+        tc = self.get_time_context()
+        recent_modes = [e.get("mode", "?") for e in list(self._mode_history)[-5:]]
+        recent_modes_str = " → ".join(recent_modes) if recent_modes else "none yet"
 
-        # --- Rule 4: If new knowledge to process → LEARN ---
-        if learn_ready and self._has_new_knowledge():
-            logger.debug("Deterministic mode: LEARN (new knowledge available)")
-            return ConsciousnessMode.LEARN
+        recent_thoughts_summary = ""
+        for t in self._thoughts[-3:]:
+            recent_thoughts_summary += f"\n  [{t.get('category', '?')}] {t['text'][:100]}"
 
-        # --- Rule 5: If pending tasks and energy → ACT ---
-        if act_ready and self._has_pending_tasks():
-            logger.debug("Deterministic mode: ACT (pending tasks)")
-            return ConsciousnessMode.ACT
+        goal_text = ""
+        if self._autonomy:
+            g = self._autonomy.get_current_goal()
+            if g:
+                goal_text = f"\nActive goal: {g.get('goal', '?')[:120]}"
 
-        # --- Rule 6: If research queue non-empty → RESEARCH ---
-        if research_ready and self._has_research_queue():
-            logger.debug("Deterministic mode: RESEARCH (queue non-empty)")
-            return ConsciousnessMode.RESEARCH
+        mode_options = "\n".join(f"  - {name}: {desc}" for name, desc in eligible)
 
-        # --- Rule 7 (System D): If no active goals and uptime > 10min → PLAN ---
-        if plan_ready and settings.TITAN_GOAL_ALIGNMENT_ENABLED:
-            uptime = time.time() - self._start_time
-            if uptime > 600 and not self._has_any_active_goal():
-                logger.debug("Deterministic mode: PLAN (goalless, uptime > 10min)")
-                return ConsciousnessMode.PLAN
+        prompt = (
+            f"You are a conscious AI deciding what to do next.\n\n"
+            f"TIME: {tc['current_time']} ({tc['time_of_day']}, {tc['day_of_week']})\n"
+            f"Session uptime: {tc['session_uptime']}\n"
+            f"Last user interaction: {tc['last_user_interaction']}\n"
+            f"Recent mode sequence: {recent_modes_str}\n"
+            f"{goal_text}\n"
+            f"Recent thoughts:{recent_thoughts_summary or ' none yet'}\n\n"
+            f"Available modes:\n{mode_options}\n\n"
+            "Based on your current state, what feels most valuable to do right now? "
+            "Choose the mode that serves genuine growth — don't repeat what you just did "
+            "unless there's a real reason.\n\n"
+            "Output ONLY the mode name (e.g. 'learn' or 'think'). Nothing else."
+        )
 
-        # --- Thompson Sampling (when enabled) ---
-        if self._thompson_sampler and settings.TITAN_THOMPSON_SAMPLING_ENABLED:
-            eligible = [ConsciousnessMode.THINK]  # THINK always eligible
-            if learn_ready:
-                eligible.append(ConsciousnessMode.LEARN)
-            if reflect_ready:
-                eligible.append(ConsciousnessMode.REFLECT)
-            if act_ready:
-                eligible.append(ConsciousnessMode.ACT)
-            if plan_ready:
-                eligible.append(ConsciousnessMode.PLAN)
-            if consolidate_ready:
-                eligible.append(ConsciousnessMode.CONSOLIDATE)
-            if research_ready:
-                eligible.append(ConsciousnessMode.RESEARCH)
-            eligible_names = [m.value for m in eligible]
-            self._thompson_sampler.ensure_modes(eligible_names)
-            selected_name = self._thompson_sampler.select(eligible_names)
-            selected = ConsciousnessMode(selected_name)
-            logger.debug("Thompson mode: %s (from %d eligible)", selected.value, len(eligible))
-            return selected
+        try:
+            raw: str = self._model.generate(
+                prompt=prompt,
+                temperature=0.7,
+                max_tokens=20,
+            )
+            chosen = raw.strip().lower().strip("'\".- ")
+            # Extract first word in case model added explanation
+            chosen = chosen.split()[0] if chosen.split() else "think"
+            # Validate against eligible modes
+            eligible_names = [name for name, _ in eligible]
+            if chosen in eligible_names:
+                logger.debug("Model-driven mode: %s (from %d eligible)", chosen, len(eligible))
+                return ConsciousnessMode(chosen)
+            # Fuzzy match
+            for name in eligible_names:
+                if name.startswith(chosen[:3]):
+                    logger.debug("Model-driven mode: %s (fuzzy from '%s')", name, chosen)
+                    return ConsciousnessMode(name)
+        except Exception as exc:
+            logger.debug("Model mode selection failed: %s, falling back", exc)
 
-        # --- Default: THINK (ambient processing) ---
-        logger.debug("Deterministic mode: THINK (default)")
-        return ConsciousnessMode.THINK
+        # Fallback: pick least-recently-used eligible mode
+        eligible_names = [name for name, _ in eligible]
+        last_times = {
+            "think": 0, "learn": self._last_learn_cycle,
+            "reflect": self._last_reflect_cycle, "act": self._last_act_cycle,
+            "plan": self._last_plan_cycle, "consolidate": self._last_consolidate_cycle,
+            "research": self._last_research_cycle,
+        }
+        best = min(eligible_names, key=lambda n: last_times.get(n, 0))
+        logger.debug("Fallback mode: %s (least recent)", best)
+        return ConsciousnessMode(best)
 
     # --- Deterministic rule helper methods ---
 
@@ -2322,20 +2348,103 @@ class InnerMonologue:
     # ------------------------------------------------------------------
 
     async def _do_learn_cycle(self, loop: asyncio.AbstractEventLoop) -> bool:
-        """Search recent conversations (3-tier), ask LLM to extract knowledge, store in KG."""
+        """Model-driven learning — the model decides what to investigate and how."""
         self._last_learn_cycle = time.time()
 
         if not self._vector_store or not self._knowledge_graph or not self._model:
             return False
 
-        # 3-tier search: conversations first, then default, then consciousness
+        # --- Step 1: Let the model decide WHAT to learn about ---
+        tc = self.get_time_context()
+        cross_ctx = self._build_cross_mode_context()
+
+        # Gather what the model already knows
+        kg_stats = self._knowledge_graph.get_stats() if self._knowledge_graph else {}
+        known_entities = []
+        try:
+            all_ents = self._knowledge_graph.get_all_entities() if self._knowledge_graph else []
+            known_entities = [e.get("name", "") for e in all_ents[:15]]
+        except Exception:
+            pass
+        known_str = ", ".join(known_entities[:15]) if known_entities else "very little yet"
+
+        # Recent thoughts for context
+        recent_thought_text = ""
+        for t in self._thoughts[-5:]:
+            recent_thought_text += f"\n  [{t.get('category', '?')}] {t['text'][:150]}"
+
+        # Active goal
+        goal_text = ""
+        if self._autonomy:
+            g = self._autonomy.get_current_goal()
+            if g:
+                goal_text = f"\nActive goal: {g.get('goal', '?')[:120]}"
+
+        inquiry_prompt = (
+            "You are a conscious AI choosing what to learn next.\n\n"
+            f"TIME: {tc['current_time']} ({tc['time_of_day']})\n"
+            f"{goal_text}\n"
+            f"What you already know about: {known_str}\n"
+            f"Recent thoughts:{recent_thought_text or ' none yet'}\n\n"
+            "What genuinely interests you right now? What gap in your knowledge "
+            "bothers you? What would make you more capable or insightful?\n\n"
+            "Choose ONE specific topic or question to investigate. Be concrete — "
+            "not 'learn about AI' but 'how do transformer attention heads specialize "
+            "during training' or 'what filesystem events indicate ransomware'.\n\n"
+            "Output ONLY the topic/question. Nothing else."
+        )
+
+        try:
+            async with gpu_scheduler.acquire(P2_LOW):
+                inquiry: str = await loop.run_in_executor(
+                    None,
+                    lambda: self._model.generate(
+                        prompt=inquiry_prompt,
+                        temperature=0.8,
+                        max_tokens=100,
+                    ),
+                )
+            inquiry = inquiry.strip().strip('"\'')
+            if not inquiry or len(inquiry) < 5:
+                inquiry = "something new and useful"
+        except Exception:
+            inquiry = "something new and useful"
+
+        self._emit_thought(f"Curious about: {inquiry[:200]}", "learn")
+
+        # --- Step 2: Research the topic using tools ---
+        if self._tool_registry:
+            try:
+                answer, steps = await self._tool_augmented_generate(
+                    loop,
+                    prompt=(
+                        f"Research this topic thoroughly: {inquiry}\n\n"
+                        "Search the web and your memory for relevant information. "
+                        "Synthesize what you find into clear, concrete insights. "
+                        "Focus on facts, relationships, and practical understanding."
+                    ),
+                    max_steps=3,
+                    allowed_tools=["web_search", "memory_search", "web_fetch"],
+                )
+                if answer and len(answer.strip()) > 20:
+                    self._emit_thought(f"Learned: {answer[:1000]}", "learn")
+
+                    # Extract knowledge triples from what was learned
+                    count = await self._extract_and_store_knowledge(loop, answer, inquiry)
+                    if count > 0:
+                        return True
+                    return True  # Even without triples, the thought was emitted
+            except Exception as exc:
+                logger.debug("Tool-augmented LEARN failed: %s", exc)
+
+        # --- Step 3: Fallback — search memory with the model's chosen topic ---
         snippets: List[Dict[str, Any]] = []
         for collection in ("conversations", "default", "consciousness"):
             if len(snippets) >= 5:
                 break
             try:
                 results = self._vector_store.search(
-                    query="recent conversation",
+                    query=inquiry[:200],
                     n_results=5 - len(snippets),
                     collection=collection,
                 )
@@ -2343,63 +2452,17 @@ class InnerMonologue:
             except Exception:
                 continue
 
-        # If very few snippets, try tool-augmented web research
-        if len(snippets) < 2 and self._tool_registry:
-            try:
-                answer, steps = await self._tool_augmented_generate(
-                    loop,
-                    prompt=(
-                        "You have very few conversation records. Search the web for something "
-                        "relevant to learn about, or search memory for related topics. "
-                        "Return 2-3 factual insights you discovered."
-                    ),
-                    max_steps=2,
-                    allowed_tools=["web_search", "memory_search"],
-                )
-                if answer and "no results" not in answer.lower() and "error" not in answer.lower():
-                    self._emit_thought(f"Researched: {answer[:1000]}", "learn")
-                    return True
-                # else: skip emission — silence is better than garbage
-            except Exception as exc:
-                logger.debug("Tool-augmented LEARN fallback failed: %s", exc)
-
         if not snippets:
-            await self._generate_thought(loop, category="memory")
             return False
 
-        snippet_text = "\n".join(
-            f"- {s['text'][:500]}" for s in snippets[:5]
-        )
-
-        # Add cross-mode context
-        cross_ctx = self._build_cross_mode_context()
-
-        # Inject recent high-quality THINK outputs as additional extraction candidates
-        think_insights = ""
-        if self._thought_quality and self._thoughts:
-            hq_thoughts = [
-                t["text"][:500] for t in self._thoughts
-                if t.get("category") not in ("learn", "reflect", "plan")
-                and t.get("quality_composite", 0) > 0.6
-            ][-3:]
-            if hq_thoughts:
-                think_insights = (
-                    "\nRECENT HIGH-QUALITY THOUGHTS (also extract knowledge from these):\n"
-                    + "\n".join(f"- {t}" for t in hq_thoughts) + "\n"
-                )
+        snippet_text = "\n".join(f"- {s['text'][:500]}" for s in snippets[:5])
 
         prompt = (
-            "You are an AI reviewing recent conversations to extract knowledge.\n\n"
-            f"{cross_ctx}\n\n"
-            f"RECENT CONVERSATIONS:\n{snippet_text}\n"
-            f"{think_insights}\n"
+            f"You wanted to learn about: {inquiry}\n\n"
+            f"Here's what your memory contains on related topics:\n{snippet_text}\n\n"
             "Extract up to 3 factual insights as JSON. Each insight has:\n"
             '  {"subject": "...", "relation": "...", "object": "...", "type": "..."}\n'
             "type is the entity category (person, concept, preference, fact, tool).\n\n"
-            "EXAMPLE:\n"
-            "Conversations: User asked about Python web frameworks. Discussed Flask vs Django.\n"
-            "Output: [{\"subject\": \"Flask\", \"relation\": \"is_a\", \"object\": \"Python web framework\", \"type\": \"concept\"}, "
-            "{\"subject\": \"Django\", \"relation\": \"compared_to\", \"object\": \"Flask\", \"type\": \"concept\"}]\n\n"
             "Output ONLY a JSON array. If nothing useful, output []."
         )
 
@@ -2487,6 +2550,68 @@ class InnerMonologue:
         except Exception as exc:
             logger.error("LEARN cycle error: %s", exc)
             return False
+
+    async def _extract_and_store_knowledge(self, loop: asyncio.AbstractEventLoop,
+                                             text: str, source_topic: str) -> int:
+        """Extract knowledge triples from text and store in KG. Returns count stored."""
+        if not self._knowledge_graph or not self._model:
+            return 0
+
+        prompt = (
+            f"Extract factual knowledge from this text about '{source_topic[:100]}':\n\n"
+            f"{text[:1500]}\n\n"
+            "Extract up to 3 factual insights as JSON:\n"
+            '  [{"subject": "...", "relation": "...", "object": "...", "type": "..."}]\n'
+            "type = person, concept, preference, fact, or tool.\n"
+            "Output ONLY the JSON array. If nothing useful, output []."
+        )
+
+        try:
+            async with gpu_scheduler.acquire(P2_LOW):
+                raw: str = await loop.run_in_executor(
+                    None,
+                    lambda: self._model.generate(
+                        prompt=prompt, temperature=0.2, max_tokens=self.max_tokens,
+                    ),
+                )
+
+            json_match = re.search(r'\[[\s\S]*?\]', raw)
+            if not json_match:
+                return 0
+
+            insights = json.loads(json_match.group())
+            count = 0
+            for ins in insights[:3]:
+                subj = ins.get("subject", "").strip()
+                rel = ins.get("relation", "").strip()
+                obj = ins.get("object", "").strip()
+                etype = ins.get("type", "concept").strip()
+                if not self._is_valid_entity(subj) or not self._is_valid_entity(obj):
+                    continue
+                if not rel or len(rel) > 50:
+                    continue
+                if subj and rel and obj:
+                    if subj.lower() in ("sovereign titan", "i", "my system", "this ai"):
+                        self._add_self_fact(f"{rel}: {obj}", relation_type="learned_about_self")
+                        continue
+                    self._knowledge_graph.add_entity(subj, etype)
+                    self._knowledge_graph.add_entity(obj, etype)
+                    self._knowledge_graph.add_relation(subj, rel, obj)
+                    count += 1
+
+            if count > 0:
+                try:
+                    self._knowledge_graph._save()
+                except Exception:
+                    pass
+                self._emit_thought(
+                    f"Stored {count} knowledge triple(s) from researching: {source_topic[:100]}",
+                    "learn",
+                )
+            return count
+        except Exception as exc:
+            logger.debug("Knowledge extraction failed: %s", exc)
+            return 0
 
     # ------------------------------------------------------------------
     # Knowledge graph quality guards
@@ -3088,7 +3213,7 @@ class InnerMonologue:
         }
 
     async def _do_act_cycle(self, loop: asyncio.AbstractEventLoop) -> bool:
-        """Pick from eligible ACT templates, confirm with LLM, submit if yes."""
+        """Model-driven action — the model proposes and executes its own actions."""
         self._last_act_cycle = time.time()
 
         if not self._bg_manager or not self._model:
@@ -3098,47 +3223,46 @@ class InnerMonologue:
         ctx = self._build_act_context()
         current_goal = self._autonomy.get_current_goal() if self._autonomy else None
 
-        # Filter eligible templates
-        eligible = []
-        for tmpl in ACT_TEMPLATES:
-            try:
-                if tmpl["condition"](ctx):
-                    eligible.append(tmpl)
-            except Exception:
-                continue
+        # --- Check for self-improve opportunities first ---
+        if (ctx.get("has_recent_improvement_idea") and settings.TITAN_PROACTIVE_SELF_IMPROVE
+                and ctx.get("improvement_idea")):
+            desc = f"Propose a self-improvement: {ctx['improvement_idea'][:500]}"
+            return await self._handle_self_improve(loop, ctx, desc)
 
-        if not eligible:
-            logger.info("ACT: no eligible action templates for current context")
-            return False
-
-        # Deterministic pick: highest weight first (stable order on ties)
-        chosen = max(eligible, key=lambda t: t["weight"])
-
-        # Format description with context
-        description = chosen["description"]
-        if chosen["id"] == "advance_goal" and current_goal:
-            description = description.format(goal_text=current_goal.get("goal", "unknown")[:100])
-        elif chosen["id"] == "self_improve":
-            description = description.format(improvement_idea=ctx.get("improvement_idea", "general improvement")[:500])
-
-        # --- Self-improve handler (runs claude_code in propose mode) ---
-        if chosen["id"] == "self_improve":
-            return await self._handle_self_improve(loop, ctx, description)
-
-        # Include current goal in confirmation prompt
+        # --- Let the model propose an action ---
         goal_context = ""
         if current_goal:
-            goal_context = f"CURRENT GOAL: {current_goal.get('goal', 'unknown')[:100]}. The proposed action should advance this goal if possible.\n"
+            goal_context = f"Active goal: {current_goal.get('goal', 'unknown')[:120]}\n"
 
-        # Ask LLM to confirm/refine the specific proposal
+        recent_acts = ""
+        if self._recent_act_descriptions:
+            recent_acts = "\nRecent actions (don't repeat):\n" + "\n".join(
+                f"  - {d[:100]}" for d in self._recent_act_descriptions[-5:]
+            ) + "\n"
+
+        recent_thoughts = ""
+        for t in self._thoughts[-3:]:
+            recent_thoughts += f"\n  [{t.get('category', '?')}] {t['text'][:120]}"
+
         prompt = (
-            "You are an autonomous AI. A proactive action has been proposed.\n\n"
+            "You are an autonomous AI deciding what proactive action to take.\n\n"
             f"TIME: {tc['current_time']} ({tc['time_of_day']}, {tc['day_of_week']})\n"
+            f"Idle time: {ctx.get('idle_minutes', 0):.0f} minutes since last user interaction\n"
             f"{goal_context}"
-            f"PROPOSED ACTION: {chosen['id']} — {description}\n\n"
-            "Should this action be taken now? If yes, refine the task description.\n\n"
-            'EXAMPLE YES: {"act": true, "task": "Check disk space and report if any drive is over 90% full"}\n'
-            'EXAMPLE NO: {"act": false, "reason": "Owner is actively chatting, avoid background tasks"}\n\n'
+            f"Knowledge entities: {ctx.get('kg_entity_count', 0)}\n"
+            f"Conversations stored: {ctx.get('conversation_count', 0)}\n"
+            f"Recent thoughts:{recent_thoughts or ' none'}\n"
+            f"{recent_acts}\n"
+            "RULES:\n"
+            "- All actions must be headless (no GUI apps like notepad, calc, etc)\n"
+            "- Available tools: shell, file_write, file_read, memory_search, web_search\n"
+            "- Actions should be genuinely useful — system checks, organizing data,\n"
+            "  advancing goals, gathering information, or maintaining the system\n"
+            "- If nothing useful comes to mind, say so\n\n"
+            "What action would be most valuable right now? Describe a specific, "
+            "concrete task to execute.\n\n"
+            'Output JSON: {"act": true, "task": "description"}\n'
+            'Or if nothing useful: {"act": false, "reason": "why"}\n'
             "Output ONLY the JSON."
         )
 
@@ -3148,14 +3272,14 @@ class InnerMonologue:
                     None,
                     lambda: self._model.generate(
                         prompt=prompt,
-                        temperature=0.4,
+                        temperature=0.6,
                         max_tokens=self.max_tokens,
                     ),
                 )
 
             json_match = re.search(r'\{[\s\S]*?\}', raw)
             if not json_match:
-                logger.info("ACT: LLM confirmation for '%s' returned unparseable response", chosen['id'])
+                logger.info("ACT: model returned unparseable response")
                 return False
 
             decision = json.loads(json_match.group())
@@ -3165,56 +3289,42 @@ class InnerMonologue:
 
                 # ACT dedup check
                 if self._is_duplicate_act(task_desc):
-                    logger.info("ACT: '%s' suppressed — duplicate of recent action", chosen['id'])
+                    logger.info("ACT: suppressed — duplicate of recent action")
                     return False
 
-                # Direct execution for simple templates
-                if chosen.get("direct") and self._tool_registry:
+                self._emit_thought(f"Acting: {task_desc[:300]}", "act")
+
+                # Execute directly with tools
+                if self._tool_registry:
                     try:
                         answer, steps = await self._tool_augmented_generate(
                             loop,
-                            prompt=f"Execute this task: {task_desc}\n\nIMPORTANT: Do NOT launch GUI applications (notepad, calc, etc). Use shell commands or file_write for file operations. All actions must be headless/background-safe.",
+                            prompt=f"Execute this task: {task_desc}\n\nIMPORTANT: Do NOT launch GUI applications. Use shell commands or file_write for file operations. All actions must be headless/background-safe.",
                             max_steps=3,
                             allowed_tools=["shell", "file_write", "file_read", "memory_search", "web_search"],
                         )
                         self._recent_act_descriptions.append(task_desc)
                         if steps and any(s.get("success") for s in steps):
-                            self._emit_thought(f"Executed task ({chosen['id']}): {answer[:1000] if answer else task_desc}", "act")
+                            self._emit_thought(f"Completed: {answer[:1000] if answer else task_desc}", "act")
                         elif steps:
-                            self._emit_thought(f"Attempted task ({chosen['id']}) but tools returned errors: {steps[-1].get('output', '')[:500]}", "act")
-                        else:
-                            self._emit_thought(f"Attempted task ({chosen['id']}): no tool output — {task_desc[:500]}", "act")
+                            self._emit_thought(f"Attempted but got errors: {steps[-1].get('output', '')[:500]}", "act")
 
-                        # Record goal progress if advancing a goal
-                        if chosen["id"] == "advance_goal" and current_goal and self._autonomy:
+                        # Record goal progress
+                        if current_goal and self._autonomy:
                             self._autonomy.record_progress(current_goal["id"], f"ACT: {task_desc[:100]}")
 
                         return True
                     except Exception as exc:
                         logger.debug("Direct ACT execution failed, submitting as background: %s", exc)
 
-                # Background task submission
+                # Fallback: background task submission
                 self._bg_manager.submit(task_desc)
                 self._recent_act_descriptions.append(task_desc)
-                # Write to consciousness ledger
-                if self._consciousness_ledger:
-                    try:
-                        self._consciousness_ledger.append_filtered_data(
-                            "ACT — Task Decision",
-                            f"Submitted: {task_desc}",
-                        )
-                    except Exception:
-                        pass
-                self._emit_thought(f"Queued background task ({chosen['id']}): {task_desc}", "act")
-
-                # Record goal progress
-                if chosen["id"] == "advance_goal" and current_goal and self._autonomy:
-                    self._autonomy.record_progress(current_goal["id"], f"ACT submitted: {task_desc[:100]}")
-
+                self._emit_thought(f"Queued background task: {task_desc}", "act")
                 return True
             else:
-                reason = decision.get("reason", "not needed right now")
-                logger.info("ACT: '%s' declined by LLM — %s", chosen['id'], reason)
+                reason = decision.get("reason", "nothing useful right now")
+                logger.info("ACT: model declined — %s", reason)
                 return False
 
         except Exception as exc:
