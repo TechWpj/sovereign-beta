@@ -2357,7 +2357,7 @@ class InnerMonologue:
                     allowed_tools=["web_search", "memory_search"],
                 )
                 if answer and "no results" not in answer.lower() and "error" not in answer.lower():
-                    self._emit_thought(f"Researched: {answer[:200]}", "learn")
+                    self._emit_thought(f"Researched: {answer[:500]}", "learn")
                     return True
                 # else: skip emission — silence is better than garbage
             except Exception as exc:
@@ -2410,7 +2410,7 @@ class InnerMonologue:
                     lambda: self._model.generate(
                         prompt=prompt,
                         temperature=0.2,
-                        max_tokens=300,
+                        max_tokens=self.max_tokens,
                     ),
                 )
 
@@ -3149,7 +3149,7 @@ class InnerMonologue:
                     lambda: self._model.generate(
                         prompt=prompt,
                         temperature=0.4,
-                        max_tokens=300,
+                        max_tokens=self.max_tokens,
                     ),
                 )
 
@@ -3179,11 +3179,11 @@ class InnerMonologue:
                         )
                         self._recent_act_descriptions.append(task_desc)
                         if steps and any(s.get("success") for s in steps):
-                            self._emit_thought(f"Executed task ({chosen['id']}): {answer[:100] if answer else task_desc}", "act")
+                            self._emit_thought(f"Executed task ({chosen['id']}): {answer[:500] if answer else task_desc}", "act")
                         elif steps:
-                            self._emit_thought(f"Attempted task ({chosen['id']}) but tools returned errors: {steps[-1].get('output', '')[:80]}", "act")
+                            self._emit_thought(f"Attempted task ({chosen['id']}) but tools returned errors: {steps[-1].get('output', '')[:300]}", "act")
                         else:
-                            self._emit_thought(f"Attempted task ({chosen['id']}): no tool output — {task_desc[:80]}", "act")
+                            self._emit_thought(f"Attempted task ({chosen['id']}): no tool output — {task_desc[:300]}", "act")
 
                         # Record goal progress if advancing a goal
                         if chosen["id"] == "advance_goal" and current_goal and self._autonomy:
