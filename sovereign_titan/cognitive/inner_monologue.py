@@ -161,9 +161,9 @@ class InnerMonologue:
         "boot":            (["shell", "memory_search"], 1),
         "self_awareness":  (["memory_search", "shell"], 1),
         "environment":     (["shell", "memory_search", "system_map"], 1),
-        "capabilities":    (["shell", "memory_search", "web_search"], 1),
+        "capabilities":    (["shell", "memory_search", "web_search", "claude_code"], 1),
         "temporal":        (["shell", "memory_search"], 1),
-        "planning":        (["memory_search", "web_search", "shell"], 1),
+        "planning":        (["memory_search", "web_search", "shell", "claude_code"], 1),
         "memory":          (["memory_search", "web_search"], 1),
         "curiosity":       (["web_search", "web_fetch", "memory_search"], 2),
         "observation":     (["shell", "memory_search", "screen_capture"], 1),
@@ -3489,7 +3489,7 @@ class InnerMonologue:
             f"Recent thoughts:{recent_thoughts or ' none'}\n"
             f"{recent_acts}\n"
             "HEADLESS ENVIRONMENT — all actions must be non-interactive.\n\n"
-            "AVAILABLE TOOLS: shell, file_write, file_read, memory_search, web_search\n"
+            "AVAILABLE TOOLS: shell, file_write, file_read, memory_search, web_search, claude_code\n"
             "These are the ONLY tools you can use. Do NOT invent other tool names.\n\n"
             "EXAMPLES of GOOD actions:\n"
             "- shell: 'systeminfo' or 'Get-Process' to audit system state\n"
@@ -3498,7 +3498,9 @@ class InnerMonologue:
             "- file_write: create a Python utility script in the workspace\n"
             "- file_read: review a project file for improvement ideas\n"
             "- memory_search: find related knowledge\n"
-            "- shell: 'python -c \"import torch; print(torch.cuda.is_available())\"' to check GPU\n\n"
+            "- shell: 'python -c \"import torch; print(torch.cuda.is_available())\"' to check GPU\n"
+            "- claude_code: delegate coding tasks (modify project files, fix bugs, create scripts).\n"
+            "  Runs in isolated worktree with automatic tests. Prefer over shell+file_write for code changes.\n\n"
             "NEVER do these:\n"
             "- echo/Write-Output/print commands that just output text (useless)\n"
             "- Open GUI apps (notepad, calc, explorer, browsers)\n"
@@ -3552,8 +3554,9 @@ class InnerMonologue:
                                 "- HEADLESS environment — no GUI apps, no interactive prompts\n"
                                 "- NEVER use echo, Write-Output, or Write-Host — they produce nothing useful\n"
                                 "- NEVER use notepad, calc, explorer, Start-Process for GUI apps\n"
-                                "- ONLY use these tools: shell, file_write, file_read, memory_search, web_search\n"
+                                "- ONLY use these tools: shell, file_write, file_read, memory_search, web_search, claude_code\n"
                                 "- Do NOT invent tool names — if you need a tool not listed, use shell instead\n"
+                                "- For code modifications: use claude_code (safe worktree + tests) instead of shell+file_write\n"
                                 "- Only access paths that ACTUALLY EXIST on this system\n"
                                 "- Use file_write to create files, file_read to read files\n"
                                 "- For shell: use commands that gather real data or produce real side effects\n"
@@ -3562,7 +3565,7 @@ class InnerMonologue:
                                 "- After getting data from a tool, analyze it and provide ANSWER with findings\n"
                             ),
                             max_steps=3,
-                            allowed_tools=["shell", "file_write", "file_read", "memory_search", "web_search"],
+                            allowed_tools=["shell", "file_write", "file_read", "memory_search", "web_search", "claude_code"],
                         )
                         self._recent_act_descriptions.append(task_desc)
                         if steps and any(s.get("success") for s in steps):
@@ -4456,6 +4459,10 @@ class InnerMonologue:
                             "run": "shell",
                             "memory": "memory_search",
                             "recall": "memory_search",
+                            "code": "claude_code",
+                            "coding": "claude_code",
+                            "claude": "claude_code",
+                            "code_execute": "claude_code",
                         }
                         alias = _TOOL_ALIASES.get(tool_name)
                         if alias and alias in filtered:
@@ -4986,7 +4993,7 @@ class InnerMonologue:
             "Files": [t for t in tools if t in ("file_read", "file_write", "file_delete")],
             "Web": [t for t in tools if t in ("web_search", "web_fetch")],
             "Media": [t for t in tools if t in ("screen_capture", "audio_control")],
-            "Code": [t for t in tools if t in ("code_execute", "calculator")],
+            "Code": [t for t in tools if t in ("claude_code", "code_execute", "calculator")],
             "Memory": [t for t in tools if t in ("memory_search",)],
             "Infrastructure": [t for t in tools if t in ("container_control",)],
         }

@@ -1156,3 +1156,14 @@ Replaced the fragmented 6-source app discovery with `Get-StartApps` as the prima
 6. **Fixed double-resolution** in `_try_fast_launch()` — passes pre-resolved URI to `system_control` instead of the original app name, eliminating redundant `resolve()` call.
 
 - Files: system/app_discovery.py, tools/system_control.py, agents/react.py, ARCHITECTURE.md
+
+### [2026-03-05] Wire claude_code Into Consciousness Pipelines
+
+The `claude_code` tool was registered in ToolRegistry but only used by the self-improve ACT path. All other consciousness pipelines ignored it, causing the model to fall back to `shell`+`file_write` for coding tasks.
+
+1. **ACT cycle** — added `claude_code` to the decision prompt's AVAILABLE TOOLS list with usage guidance, to the execution prompt's RULES, and to the `allowed_tools` list passed to `_tool_augmented_generate()`.
+2. **THINK cycle** — added `claude_code` to `_THINK_TOOL_MAP` entries for `capabilities` and `planning` categories.
+3. **Tool alias map** — added `code`, `coding`, `claude`, `code_execute` → `claude_code` in `_TOOL_ALIASES` within `_tool_augmented_generate()`.
+4. **Capabilities summary** — updated `_build_capabilities_summary()` Code group to include `claude_code`.
+
+- Files: cognitive/inner_monologue.py, ARCHITECTURE.md
