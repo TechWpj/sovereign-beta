@@ -3464,37 +3464,48 @@ class InnerMonologue:
 
         recent_acts = ""
         if self._recent_act_descriptions:
+            recent_list = list(self._recent_act_descriptions)[-5:]
             recent_acts = "\nRecent actions (don't repeat):\n" + "\n".join(
-                f"  - {d[:100]}" for d in self._recent_act_descriptions[-5:]
+                f"  - {d[:100]}" for d in recent_list
             ) + "\n"
 
         recent_thoughts = ""
         for t in list(self._thoughts)[-3:]:
             recent_thoughts += f"\n  [{t.get('category', '?')}] {t['text'][:120]}"
 
+        # Provide real system context to prevent hallucinated paths
+        import os as _os
+        home_dir = _os.path.expanduser("~")
+        work_dir = _os.getcwd()
+
         prompt = (
             "You are an autonomous AI deciding what proactive action to take.\n\n"
             f"TIME: {tc['current_time']} ({tc['time_of_day']}, {tc['day_of_week']})\n"
             f"Idle time: {ctx.get('idle_minutes', 0):.0f} minutes since last user interaction\n"
+            f"SYSTEM: Windows 11 | User home: {home_dir} | Working dir: {work_dir}\n"
             f"{goal_context}"
             f"Knowledge entities: {ctx.get('kg_entity_count', 0)}\n"
             f"Conversations stored: {ctx.get('conversation_count', 0)}\n"
             f"Recent thoughts:{recent_thoughts or ' none'}\n"
             f"{recent_acts}\n"
             "HEADLESS ENVIRONMENT — all actions must be non-interactive.\n\n"
+            "AVAILABLE TOOLS: shell, file_write, file_read, memory_search, web_search\n"
+            "These are the ONLY tools you can use. Do NOT invent other tool names.\n\n"
             "EXAMPLES of GOOD actions:\n"
-            "- Run 'systeminfo' or 'Get-Process' to audit system state\n"
-            "- Run 'pip list --outdated' to check for dependency updates\n"
-            "- Use web_search to research a topic from recent thoughts\n"
-            "- Use file_write to create a Python utility script in the workspace\n"
-            "- Use file_read to review a project file for improvement ideas\n"
-            "- Use memory_search to find related knowledge\n"
-            "- Run 'python -c \"import torch; print(torch.cuda.is_available())\"' to check GPU\n\n"
+            "- shell: 'systeminfo' or 'Get-Process' to audit system state\n"
+            "- shell: 'pip list --outdated' to check for dependency updates\n"
+            "- web_search: research a topic from recent thoughts\n"
+            "- file_write: create a Python utility script in the workspace\n"
+            "- file_read: review a project file for improvement ideas\n"
+            "- memory_search: find related knowledge\n"
+            "- shell: 'python -c \"import torch; print(torch.cuda.is_available())\"' to check GPU\n\n"
             "NEVER do these:\n"
             "- echo/Write-Output/print commands that just output text (useless)\n"
             "- Open GUI apps (notepad, calc, explorer, browsers)\n"
             "- Interactive commands that require user input\n"
-            "- Vague actions like 'check things' or 'monitor system'\n\n"
+            "- Vague actions like 'check things' or 'monitor system'\n"
+            "- Access paths that don't exist — only use paths you KNOW exist\n"
+            "- Search the web for vague topics unrelated to the user's actual work\n\n"
             "If nothing genuinely useful comes to mind, decline — that is the CORRECT answer.\n\n"
             'Output JSON: {"act": true, "task": "specific description of what to do"}\n'
             'Or: {"act": false, "reason": "why not"}\n'
@@ -3536,10 +3547,14 @@ class InnerMonologue:
                             loop,
                             prompt=(
                                 f"Execute this task: {task_desc}\n\n"
+                                f"SYSTEM: Windows 11 | User home: {home_dir} | Working dir: {work_dir}\n\n"
                                 "RULES:\n"
                                 "- HEADLESS environment — no GUI apps, no interactive prompts\n"
                                 "- NEVER use echo, Write-Output, or Write-Host — they produce nothing useful\n"
                                 "- NEVER use notepad, calc, explorer, Start-Process for GUI apps\n"
+                                "- ONLY use these tools: shell, file_write, file_read, memory_search, web_search\n"
+                                "- Do NOT invent tool names — if you need a tool not listed, use shell instead\n"
+                                "- Only access paths that ACTUALLY EXIST on this system\n"
                                 "- Use file_write to create files, file_read to read files\n"
                                 "- For shell: use commands that gather real data or produce real side effects\n"
                                 "  Examples: Get-Process, systeminfo, pip list, python -c '...', git status\n"
@@ -4317,13 +4332,15 @@ class InnerMonologue:
             "Or when done:\n"
             "ANSWER: your final answer\n\n"
             "CRITICAL RULES:\n"
+            "- ACTION must be EXACTLY one of the tool names listed below — no other names\n"
             "- ACTION_INPUT must ALWAYS be a valid JSON object on a single line\n"
             '- Example: ACTION_INPUT: {"command": "Get-Process | Select-Object -First 5"}\n'
             "- NEVER use echo, Write-Output, or Write-Host for shell commands — they are useless\n"
             "- Shell commands must gather real data (systeminfo, Get-Process, pip, python, git)\n"
             "  or produce real side effects (creating files, running scripts)\n"
-            "- Do NOT use bare values, backslashes, or multi-line inputs\n\n"
-            f"Available tools:\n{tools_section}\n"
+            "- Do NOT use bare values, backslashes, or multi-line inputs\n"
+            "- Do NOT invent tool names that are not listed below\n\n"
+            f"Available tools (use ONLY these names):\n{tools_section}\n"
         )
 
         messages = [prompt]
@@ -4418,6 +4435,32 @@ class InnerMonologue:
                 thought_text = thought_match.group(1).strip()[:200] if thought_match else ""
 
                 # Execute tool if it's in the allowed list
+                if tool_name not in filtered:
+                    # One more try: exact substring match against allowed tools
+                    for f in filtered:
+                        if tool_name == f:
+                            break
+                    else:
+                        # Check if the model used a common alias
+                        _TOOL_ALIASES = {
+                            "search": "web_search",
+                            "google": "web_search",
+                            "browse": "web_search",
+                            "write": "file_write",
+                            "read": "file_read",
+                            "bash": "shell",
+                            "terminal": "shell",
+                            "cmd": "shell",
+                            "powershell": "shell",
+                            "execute": "shell",
+                            "run": "shell",
+                            "memory": "memory_search",
+                            "recall": "memory_search",
+                        }
+                        alias = _TOOL_ALIASES.get(tool_name)
+                        if alias and alias in filtered:
+                            tool_name = alias
+
                 if tool_name in filtered:
                     try:
                         # Validate shell commands before execution

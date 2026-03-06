@@ -1115,3 +1115,44 @@ The `_mode_weights` system (adaptive weight adjustment based on success rates, e
 2. **Updated stale tests** in `test_deterministic_state.py` and `test_consciousness_fixes.py` — tests assumed old deterministic priority-based mode selection; updated to verify eligibility (modes are offered to the model) rather than asserting exact selection outcomes
 
 - Files: cognitive/inner_monologue.py, tests/test_deterministic_state.py, tests/test_consciousness_fixes.py, ARCHITECTURE.md
+
+### [2026-03-05] Training Regime Parser + Diagnostic Training Runner
+
+**New scripts** for parsing the comprehensive training regime document and running diagnostic fine-tuning:
+
+1. **`parse_training_regime.py`** — Parses `newtrainingregime.txt` (270 execution traces across 19 categories) into JSONL training data. Classifies each example by role (tool_calling/reasoning/coding), prepends the appropriate system prompt from `get_role_prompt()`, and outputs per-role + combined JSONL files with parse statistics. Parsed 255/270 examples (15 skipped due to incomplete traces).
+
+2. **`train_with_diagnostics.py`** — Diagnostic training runner for the unified Qwen2.5-14B-Instruct model using QLoRA via DirectML. Collects per-step metrics (loss, LR, grad norm, memory, tokens/sec), per-epoch metrics (val loss, hardest/easiest examples), and post-training analysis (convergence, per-category breakdown). Outputs `training_report.json` with full machine-readable diagnostics.
+
+**Output structure:**
+- `training_data/regime/` — Parsed JSONL files (regime_all.jsonl, per-role splits, stats)
+- `finetuned_models/regime_training/` — Checkpoints, best model, final model, training_report.json
+
+- Files: parse_training_regime.py, train_with_diagnostics.py, ARCHITECTURE.md
+
+### [2026-03-05] UWP App Discovery + list_windows Regex Fix + Fast Launch Cleanup
+
+Three fixes for the "open the xbox app" failure chain:
+
+1. **UWP/AppX app scanning** in `AppDiscovery` — new `_scan_uwp_apps()` method queries `Get-AppxPackage` for installed Store apps (non-framework). Stores them with `shell:AppsFolder\{PackageFamilyName}!App` launch URIs. Includes `_UWP_FRIENDLY_NAMES` mapping for 30+ common Store apps (xbox, store, photos, mail, etc.). The `resolve()` method now accepts `shell:` URIs as valid (skips `os.path.isfile` check).
+
+2. **shell: URI launching** in `SystemControlTool` — `_resolve_program()` returns `shell:` URIs as-is from AppDiscovery. `_start_program()` detects `shell:` prefix and launches via `Start-Process "explorer.exe" -ArgumentList "shell:..."`.
+
+3. **list_windows regex fix** — removed `open` from the second branch (`\b(?:open|running|active)\b.*\b(?:windows?|apps?)\b` → `\b(?:running|active)\b.*\b(?:windows?|apps?)\b`). "open" as a verb ("open the xbox app") was false-matching the `list_windows` execution path. The first branch (`what/list/show...apps...open`) already handles "open" as an adjective.
+
+4. **Fast launch article stripping** — `_try_fast_launch()` now strips leading articles (`the/a/an`) and trailing filler (`app/application/program`) from the extracted app name, so "the xbox app" → "xbox" before calling `AppDiscovery.resolve()`.
+
+- Files: system/app_discovery.py, tools/system_control.py, agents/execution_paths.py, agents/react.py, ARCHITECTURE.md
+
+### [2026-03-05] Get-StartApps as Universal App Catalog
+
+Replaced the fragmented 6-source app discovery with `Get-StartApps` as the primary universal catalog. Both UWP and Win32 AppIDs are now stored as `shell:AppsFolder\{AppID}` URIs and launched via Shell.Application COM.
+
+1. **`_scan_uwp_apps()` → `_scan_start_apps()`** — processes ALL ~190 entries from `Get-StartApps` (49 UWP + 141 Win32), not just the 49 UWP ones. Adds junk filters (URLs, docs, uninstallers). Registers exe stem aliases for GUID-based Win32 entries.
+2. **Deleted `_UWP_FRIENDLY_NAMES`** — `Get-StartApps` already returns correct display names ("Xbox", "Calculator", "Paint", etc.), making the 35+ hardcoded mapping redundant.
+3. **Trimmed `_BUILTIN_ALIASES`** from ~50 to ~25 entries — removed aliases that duplicate Get-StartApps display names (word, excel, powerpoint, paint, notepad, terminal, etc.). Kept genuine shorthand only (calc→calculator, vscode→visual studio code, wt→terminal).
+4. **`_resolve_program()` shell: passthrough** — returns `shell:` URIs immediately without disk I/O checks.
+5. **`_start_program()` shell: early-out** — skips target splitting logic for `shell:` URIs so spaces in paths don't get mangled.
+6. **Fixed double-resolution** in `_try_fast_launch()` — passes pre-resolved URI to `system_control` instead of the original app name, eliminating redundant `resolve()` call.
+
+- Files: system/app_discovery.py, tools/system_control.py, agents/react.py, ARCHITECTURE.md

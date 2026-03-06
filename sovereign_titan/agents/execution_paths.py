@@ -1308,7 +1308,7 @@ class ExecutionPathRouter:
             name="list_windows",
             pattern=re.compile(
                 r'\b(?:what|which|list|show)\b.*\b(?:windows?|apps?)\b.*\b(?:open|running|active)\b|'
-                r'\b(?:open|running|active)\b.*\b(?:windows?|apps?)\b',
+                r'\b(?:running|active)\b.*\b(?:windows?|apps?)\b',
                 re.IGNORECASE,
             ),
             steps=[

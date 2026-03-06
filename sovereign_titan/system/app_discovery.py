@@ -20,12 +20,12 @@ logger = logging.getLogger(__name__)
 class AppDiscovery:
     """Discovers installed applications and resolves human-friendly names to executable paths."""
 
-    # Built-in aliases: common nicknames → canonical app name
+    # Built-in aliases: genuine shorthand only — Get-StartApps provides
+    # canonical display names, so we only need nicknames that differ.
     _BUILTIN_ALIASES: Dict[str, str] = {
         # Editors / IDEs
-        "vscode": "code",
-        "vs code": "code",
-        "visual studio code": "code",
+        "vscode": "visual studio code",
+        "vs code": "visual studio code",
         "npp": "notepad++",
         "notepad plus": "notepad++",
         "notepad plus plus": "notepad++",
@@ -33,14 +33,7 @@ class AppDiscovery:
         "edge": "microsoft edge",
         "ie": "internet explorer",
         # Office
-        "word": "microsoft word",
-        "excel": "microsoft excel",
         "ppt": "microsoft powerpoint",
-        "powerpoint": "microsoft powerpoint",
-        "outlook": "microsoft outlook",
-        "onenote": "microsoft onenote",
-        "access": "microsoft access",
-        "teams": "microsoft teams",
         # Adobe
         "acrobat": "adobe acrobat",
         "photoshop": "adobe photoshop",
@@ -52,17 +45,13 @@ class AppDiscovery:
         "explorer": "file explorer",
         "files": "file explorer",
         "calc": "calculator",
-        "paint": "mspaint",
         "task manager": "taskmgr",
         "taskman": "taskmgr",
-        "notepad": "notepad",
         "snip": "snippingtool",
         "snipping tool": "snippingtool",
-        "terminal": "windows terminal",
-        "wt": "windows terminal",
+        "wt": "terminal",
         # Media
-        "obs": "obs64",
-        "obs studio": "obs64",
+        "obs": "obs studio",
         "vlc": "vlc media player",
         # Games
         "rsi": "rsi launcher",
@@ -181,6 +170,7 @@ class AppDiscovery:
         self._scan_common_locations()
         self._scan_registry()
         self._scan_start_menu()
+        self._scan_start_apps()  # Get-StartApps: universal catalog (UWP + Win32)
         self._merge_known_apps()
         self._merge_well_known_apps()  # Highest priority — fixes fuzzy match errors
 
@@ -199,29 +189,33 @@ class AppDiscovery:
 
         name_lower = name.lower().strip()
 
+        def _valid(path: str) -> bool:
+            """Return True if *path* is a usable value (file on disk or shell: URI)."""
+            return path.startswith("shell:") or os.path.isfile(path)
+
         # 1. Exact match in cache
         if name_lower in self._cache:
             path = self._cache[name_lower]
-            if os.path.isfile(path):
+            if _valid(path):
                 return path
 
         # 2. Alias lookup
         canonical = self._aliases.get(name_lower)
         if canonical and canonical in self._cache:
             path = self._cache[canonical]
-            if os.path.isfile(path):
+            if _valid(path):
                 return path
 
         # 3. Try without common suffixes/prefixes
         for variant in self._name_variants(name_lower):
             if variant in self._cache:
                 path = self._cache[variant]
-                if os.path.isfile(path):
+                if _valid(path):
                     return path
             canon = self._aliases.get(variant)
             if canon and canon in self._cache:
                 path = self._cache[canon]
-                if os.path.isfile(path):
+                if _valid(path):
                     return path
 
         # 4. Substring match — "spotify" in "spotify music", "discord" in "discord inc"
@@ -238,7 +232,7 @@ class AppDiscovery:
                 ratio = shorter / longer if longer else 0
                 if ratio >= 0.8 and ratio > best_sub_ratio:
                     path = self._cache[cached_name]
-                    if os.path.isfile(path):
+                    if _valid(path):
                         best_sub = path
                         best_sub_ratio = ratio
         if best_sub:
@@ -258,12 +252,12 @@ class AppDiscovery:
                 continue
             if match in self._cache:
                 path = self._cache[match]
-                if os.path.isfile(path):
+                if _valid(path):
                     return path
             canonical = self._aliases.get(match)
             if canonical and canonical in self._cache:
                 path = self._cache[canonical]
-                if os.path.isfile(path):
+                if _valid(path):
                     return path
 
         return None
@@ -540,6 +534,67 @@ class AppDiscovery:
                                 self._cache[name] = full_path
             except PermissionError:
                 continue
+
+    # Junk patterns for Get-StartApps entries that are not launchable apps
+    _START_APPS_JUNK_RE = re.compile(
+        r'(?:^https?://)'           # URLs
+        r'|(?:\.(?:html?|url|txt|pdf|chm)$)'  # doc extensions
+        r'|(?:uninstall|documentation|manuals?|faq|readme|read me'
+        r'|samples?|license|release notes|changelog|what\'s new'
+        r'|getting started|help$)',
+        re.IGNORECASE,
+    )
+
+    def _scan_start_apps(self) -> None:
+        """Discover ALL apps via ``Get-StartApps`` (UWP + Win32).
+
+        ``Get-StartApps`` returns the display name and AppUserModelId for
+        every app registered in the Start Menu — both packaged (UWP/MSIX)
+        and classic Win32 shortcuts.  Both kinds can be launched via
+        ``shell:AppsFolder\\{AppID}`` using Shell.Application COM.
+
+        We store every entry as a ``shell:AppsFolder\\{AppID}`` URI,
+        making this the universal app catalog.
+        """
+        cmd = "Get-StartApps | Select-Object Name, AppID | ConvertTo-Json -Compress"
+        try:
+            r = subprocess.run(
+                ["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd],
+                capture_output=True, text=True, timeout=15,
+            )
+            if r.returncode != 0 or not r.stdout.strip():
+                return
+
+            import json
+            data = json.loads(r.stdout)
+            if isinstance(data, dict):
+                data = [data]
+
+            for entry in data:
+                display = (entry.get("Name") or "").strip()
+                app_id = (entry.get("AppID") or "").strip()
+                if not display or not app_id:
+                    continue
+
+                # Skip junk entries (URLs, docs, uninstallers, etc.)
+                if self._START_APPS_JUNK_RE.search(display) or self._START_APPS_JUNK_RE.search(app_id):
+                    continue
+
+                uri = f"shell:AppsFolder\\{app_id}"
+                canonical = display.lower()
+
+                # Store under the display name (e.g. "xbox", "calculator", "discord")
+                self._cache[canonical] = uri
+
+                # For GUID-based Win32 entries like "{GUID}\...\aida64.exe",
+                # register the exe stem as an alias so "aida64" resolves.
+                if app_id.startswith("{") and app_id.lower().endswith(".exe"):
+                    exe_stem = app_id.rsplit("\\", 1)[-1].lower().removesuffix(".exe")
+                    if exe_stem and exe_stem != canonical:
+                        self._aliases[exe_stem] = canonical
+
+        except (subprocess.TimeoutExpired, OSError, Exception) as exc:
+            logger.debug("Start apps scan failed: %s", exc)
 
     def _merge_known_apps(self) -> None:
         """Merge static KNOWN_APPS config as highest-priority overrides."""

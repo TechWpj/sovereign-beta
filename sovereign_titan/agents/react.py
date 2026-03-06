@@ -1778,6 +1778,14 @@ ANSWER FORMATTING:
 
         app_name = match.group(1).strip()
 
+        # Strip articles and filler: "the xbox app" → "xbox"
+        app_name = re.sub(r'^(?:the|a|an)\s+', '', app_name, flags=re.IGNORECASE)
+        app_name = re.sub(r'\s+(?:app|application|program)$', '', app_name, flags=re.IGNORECASE)
+        app_name = app_name.strip()
+
+        if not app_name:
+            return None
+
         # Reject multi-step commands like "open Chrome and play ..."
         if self._MULTI_STEP_KEYWORDS.search(app_name):
             self.logger.debug(
@@ -1798,8 +1806,10 @@ ANSWER FORMATTING:
             "Fast-path app launch: '%s' -> %s", app_name, resolved,
         )
 
-        # Execute system_control directly
-        tool_input = {"action": "start_program", "target": app_name}
+        # Execute system_control directly — pass the pre-resolved URI/path
+        # so system_control doesn't re-resolve (which would double the work
+        # and could yield a different result).
+        tool_input = {"action": "start_program", "target": resolved}
         try:
             result = self.tools.execute("system_control", **tool_input)
         except Exception as exc:

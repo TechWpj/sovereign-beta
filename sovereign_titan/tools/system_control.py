@@ -374,12 +374,17 @@ class SystemControlTool(BaseTool):
         """Resolve a short program name to its full path if needed.
 
         Resolution order:
+        0. shell: URI passthrough (already resolved)
         1. KNOWN_APPS config (instant, no I/O)
         2. Browser path table (known install locations)
         3. Already a full path? return as-is
         4. AppDiscovery (dynamic, fuzzy matching)
         5. _find_program() (walks Program Files, slower)
         """
+        # 0. shell: URIs are already resolved — pass through immediately
+        if name.startswith("shell:"):
+            return name
+
         from sovereign_titan.config import KNOWN_APPS
 
         name_lower = name.lower().strip('"\'').removesuffix(".exe")
@@ -405,12 +410,17 @@ class SystemControlTool(BaseTool):
         if os.path.isfile(name) or "\\" in name or "/" in name:
             return name
 
-        # 4. AppDiscovery (dynamic, supports fuzzy matching)
+        # 4. AppDiscovery (dynamic, supports fuzzy matching + UWP shell: URIs)
         if self._app_discovery:
             discovered = self._app_discovery.resolve(name_lower)
-            if discovered and os.path.isfile(discovered):
-                self.logger.info("Resolved '%s' via AppDiscovery to '%s'", name, discovered)
-                return discovered
+            if discovered:
+                # UWP apps return shell:AppsFolder\... URIs (not file paths)
+                if discovered.startswith("shell:"):
+                    self.logger.info("Resolved '%s' via AppDiscovery to UWP URI '%s'", name, discovered)
+                    return discovered
+                if os.path.isfile(discovered):
+                    self.logger.info("Resolved '%s' via AppDiscovery to '%s'", name, discovered)
+                    return discovered
 
         # 5. Search Program Files for the .exe
         found = self._find_program(name_lower)
@@ -540,7 +550,12 @@ class SystemControlTool(BaseTool):
         # target string. Start-Process needs them separated.
         args = extra.get("arguments", "")
 
-        if not args:
+        # shell: URIs are pre-resolved — skip splitting entirely so spaces
+        # in paths like "shell:AppsFolder\{GUID}\path with spaces\app.exe"
+        # don't get mangled.
+        if target.startswith("shell:"):
+            program = target
+        elif not args:
             # Check if target contains a URL after the program name
             url_match = self._URL_RE.search(target)
             if url_match and url_match.start() > 0:
@@ -586,6 +601,26 @@ class SystemControlTool(BaseTool):
                         msg += f" Did you mean: {', '.join(suggestions)}?"
                 return ToolResult(False, None, msg)
             program = resolved
+
+        # --- UWP shell: URI launch ---
+        # UWP apps use shell:AppsFolder\ URIs. We launch via Shell.Application
+        # COM object which correctly handles the URI (Start-Process and
+        # explorer.exe CLI both mangle the '!' in the App ID).
+        # NOTE: The PowerShell command MUST use newlines (not semicolons) —
+        # single-line semicolon-separated commands silently fail on Windows
+        # due to command-line parsing differences.
+        if program.startswith("shell:"):
+            safe_uri = self._escape_ps(program)
+            cmd = (
+                f'$uri = "{safe_uri}"\n'
+                f'$shell = New-Object -ComObject "Shell.Application"\n'
+                f'$shell.ShellExecute("explorer.exe", $uri)'
+            )
+            self.logger.debug("start_program UWP cmd: %s", cmd)
+            r = self._ps(cmd)
+            if r.returncode == 0:
+                return ToolResult(True, f"Started UWP app: {target}")
+            return ToolResult(False, None, f"Failed to start UWP app '{target}': {r.stderr[:200]}")
 
         # --- Browser profile handling ---
         # Auto-add --profile-directory=Default for Chrome/Edge to skip profile picker
