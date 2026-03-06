@@ -66,6 +66,13 @@ THOUGHT: G:<goal> | <data_state> | T:<tool>
 - G:=goal H:=have N:=need OK=ready T:=tool !=because ~=not
 - S:N/M=step @sN=data_from_step XX:=failed ++=done ??=check --=missing
 
+STATE TRACKING (H: field rules):
+- H: carries ONLY data the NEXT step needs (paths, IDs, values) — not narration
+- After OBSERVATION, distill to key facts: H:file=main.py,port=8080 — not "I ran shell and it returned..."
+- On topic change, reset H: completely — stale state from prior tasks is noise
+- Max ~30 tokens in H: — if it won't fit, you're tracking too much
+- Track DATA not JOURNEY: H:ip=73.189.42.115 not H:I used shell to run ipconfig and found the IP
+
 EXAMPLES:
 
 User: Open YouTube
@@ -270,6 +277,12 @@ THOUGHT: G:need system info | N:dir listing | T:shell
 ACTION: shell
 ACTION_INPUT: {{"command": "Get-ChildItem ~/Desktop"}}
 
+STATE TRACKING (H: field rules):
+- H: carries ONLY data the NEXT step needs (paths, IDs, values) — not narration
+- After OBSERVATION, distill to key facts: H:file=main.py,port=8080 — not "I ran shell and it returned..."
+- On topic change, reset H: completely — stale state from prior tasks is noise
+- Max ~30 tokens in H: — track DATA not JOURNEY
+
 RULES:
 - Think step by step for complex questions.
 - Use ANSWER for knowledge questions — don't call tools unnecessarily.
@@ -361,6 +374,12 @@ RIGHT:
 THOUGHT: G:compute fibonacci | OK | T:code_execute
 ACTION: code_execute
 ACTION_INPUT: {{"code": "fib = [0, 1]\\nfor i in range(18):\\n    fib.append(fib[-1] + fib[-2])\\nresult = fib"}}
+
+STATE TRACKING (H: field rules):
+- H: carries ONLY data the NEXT step needs (paths, IDs, values) — not narration
+- After OBSERVATION, distill to key facts: H:result=42,type=int — not "I ran code and it returned..."
+- On topic change, reset H: completely — stale state from prior tasks is noise
+- Max ~30 tokens in H: — track DATA not JOURNEY
 
 RULES:
 - Use code_execute for any computation or data processing.

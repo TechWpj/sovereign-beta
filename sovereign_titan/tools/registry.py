@@ -29,6 +29,8 @@ from sovereign_titan.tools.encrypted_traffic import EncryptedTrafficTool
 from sovereign_titan.tools.dns_intel import DNSIntelTool
 from sovereign_titan.tools.port_scanner import PortScannerTool
 from sovereign_titan.tools.ids_tool import IDSTool
+from sovereign_titan.tools.ui_inspect import UIInspectTool
+from sovereign_titan.tools.verify_screen import VerifyScreenTool
 
 
 class ToolRegistry:
@@ -74,6 +76,8 @@ class ToolRegistry:
             DNSIntelTool(),
             PortScannerTool(),
             IDSTool(),
+            UIInspectTool(),
+            VerifyScreenTool(),
         ]
 
         for tool in default_tools:

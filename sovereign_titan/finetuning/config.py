@@ -4,11 +4,15 @@ from typing import Any, Dict, List, Optional
 
 
 class FineTuningConfig:
-    """Configuration for fine-tuning."""
+    """Configuration for fine-tuning.
+
+    All presets target Qwen2.5-14B-Instruct on Lambda Labs (NVIDIA A100/H100).
+    Training uses CUDA with bf16, not DirectML.
+    """
 
     def __init__(self,
                  method: str = "lora",
-                 base_model: str = "Qwen/Qwen2.5-3B-Instruct",
+                 base_model: str = "Qwen/Qwen2.5-14B-Instruct",
                  output_dir: str = "./finetuned_models/tool_calling",
                  # Training params
                  epochs: int = 2,
@@ -29,7 +33,9 @@ class FineTuningConfig:
                  target_modules: Optional[List[str]] = None,
                  # Role params
                  role: str = "tool_calling",
-                 format_type: str = "chatml"):
+                 format_type: str = "chatml",
+                 # DPO-specific
+                 beta: float = 0.1):
 
         self.method = method  # lora, qlora, full
         self.base_model = base_model
@@ -51,22 +57,23 @@ class FineTuningConfig:
         self.target_modules = target_modules or ["q_proj", "v_proj", "k_proj", "o_proj"]
         self.role = role
         self.format_type = format_type
+        self.beta = beta
 
     @classmethod
     def tool_calling_preset(cls) -> "FineTuningConfig":
-        """Preset optimized for tool-calling / ReAct fine-tuning.
+        """SFT preset for tool-calling / ReAct fine-tuning.
 
-        Uses Qwen2.5-3B-Instruct — fits on 20GB AMD GPU via DirectML.
-        Targets all attention AND MLP projection layers.
-        LoRA r=32 with constant LR for consistent format learning.
+        Qwen2.5-14B-Instruct on Lambda Labs A100/H100 (80GB VRAM).
+        14B in bf16 = ~28GB. With LoRA + optimizer: ~35GB total.
+        batch_size=4, grad_accum=4 -> effective batch of 16.
         """
         return cls(
             method="lora",
-            base_model="Qwen/Qwen2.5-3B-Instruct",
+            base_model="Qwen/Qwen2.5-14B-Instruct",
             output_dir="./finetuned_models/tool_calling",
             epochs=10,
-            batch_size=2,
-            learning_rate=3e-4,
+            batch_size=4,
+            learning_rate=2e-4,
             warmup_steps=20,
             max_length=1024,
             weight_decay=0.01,
@@ -88,27 +95,25 @@ class FineTuningConfig:
 
     @classmethod
     def reasoning_preset(cls) -> "FineTuningConfig":
-        """Preset optimized for reasoning / analysis fine-tuning.
+        """SFT preset for reasoning / analysis fine-tuning.
 
-        Uses Phi-4-mini-instruct (~3.8B) — fits on 20GB with on-device
-        optimizer. Tighter VRAM: batch_size=1, grad_accum=8.
-        LoRA r=32 with constant LR for consistent format learning.
+        Same 14B base — single generalist model, just different training data.
         """
         return cls(
             method="lora",
-            base_model="microsoft/Phi-4-mini-instruct",
+            base_model="Qwen/Qwen2.5-14B-Instruct",
             output_dir="./finetuned_models/reasoning",
             epochs=10,
-            batch_size=1,
-            learning_rate=3e-4,
+            batch_size=4,
+            learning_rate=2e-4,
             warmup_steps=20,
-            max_length=512,
+            max_length=1024,
             weight_decay=0.01,
             lr_scheduler="constant",
             early_stopping_patience=5,
             eval_steps=30,
             val_ratio=0.10,
-            gradient_accumulation_steps=8,
+            gradient_accumulation_steps=4,
             lora_r=32,
             lora_alpha=64,
             lora_dropout=0.05,
@@ -117,24 +122,22 @@ class FineTuningConfig:
                 "gate_proj", "up_proj", "down_proj",
             ],
             role="reasoning",
-            format_type="phi3",
+            format_type="chatml",
         )
 
     @classmethod
     def coding_preset(cls) -> "FineTuningConfig":
-        """Preset optimized for coding / code-execution fine-tuning.
+        """SFT preset for coding / code-execution fine-tuning.
 
-        Uses Qwen2.5-Coder-3B-Instruct — same architecture as tool_calling
-        model but specialized for code generation. Q4_K_M quantization.
-        LoRA r=32 with constant LR and MLP targets for format learning.
+        Same 14B base — single generalist model.
         """
         return cls(
             method="lora",
-            base_model="Qwen/Qwen2.5-Coder-3B-Instruct",
+            base_model="Qwen/Qwen2.5-14B-Instruct",
             output_dir="./finetuned_models/coding",
             epochs=10,
-            batch_size=2,
-            learning_rate=3e-4,
+            batch_size=4,
+            learning_rate=2e-4,
             warmup_steps=20,
             max_length=1024,
             weight_decay=0.01,
@@ -155,12 +158,87 @@ class FineTuningConfig:
         )
 
     @classmethod
+    def combined_sft_preset(cls) -> "FineTuningConfig":
+        """SFT preset for training on ALL roles combined (757 examples).
+
+        Since we use a single generalist 14B model, this trains on
+        tool_calling + reasoning + coding data together in one run.
+        """
+        return cls(
+            method="lora",
+            base_model="Qwen/Qwen2.5-14B-Instruct",
+            output_dir="./finetuned_models/sft",
+            epochs=8,
+            batch_size=4,
+            learning_rate=2e-4,
+            warmup_steps=30,
+            max_length=1024,
+            weight_decay=0.01,
+            lr_scheduler="cosine",
+            early_stopping_patience=5,
+            eval_steps=40,
+            val_ratio=0.10,
+            gradient_accumulation_steps=4,
+            lora_r=32,
+            lora_alpha=64,
+            lora_dropout=0.05,
+            target_modules=[
+                "q_proj", "v_proj", "k_proj", "o_proj",
+                "gate_proj", "up_proj", "down_proj",
+            ],
+            role="combined",
+            format_type="chatml",
+        )
+
+    @classmethod
+    def dpo_preset(cls) -> "FineTuningConfig":
+        """DPO (Direct Preference Optimization) training preset.
+
+        Runs AFTER SFT. Policy model = SFT model + new LoRA.
+        Reference model = frozen SFT model.
+
+        On A100 80GB: policy (28GB) + reference (28GB) = ~56GB base.
+        With LoRA + optimizer: ~62GB total. batch_size=2 fits.
+
+        Lower LR than SFT to avoid catastrophic forgetting.
+        Fewer epochs — DPO converges faster.
+        """
+        return cls(
+            method="lora",
+            base_model="Qwen/Qwen2.5-14B-Instruct",
+            output_dir="./finetuned_models/dpo",
+            epochs=3,
+            batch_size=2,
+            learning_rate=5e-5,
+            warmup_steps=10,
+            max_length=1024,
+            weight_decay=0.01,
+            lr_scheduler="cosine",
+            early_stopping_patience=3,
+            eval_steps=30,
+            val_ratio=0.10,
+            gradient_accumulation_steps=4,
+            lora_r=32,
+            lora_alpha=64,
+            lora_dropout=0.05,
+            target_modules=[
+                "q_proj", "v_proj", "k_proj", "o_proj",
+                "gate_proj", "up_proj", "down_proj",
+            ],
+            role="dpo",
+            format_type="chatml",
+            beta=0.1,
+        )
+
+    @classmethod
     def for_role(cls, role: str) -> "FineTuningConfig":
         """Return the preset config for a given role name."""
         presets = {
             "tool_calling": cls.tool_calling_preset,
             "reasoning": cls.reasoning_preset,
             "coding": cls.coding_preset,
+            "combined": cls.combined_sft_preset,
+            "dpo": cls.dpo_preset,
         }
         factory = presets.get(role)
         if factory is None:
@@ -168,7 +246,7 @@ class FineTuningConfig:
         return factory()
 
     def to_dict(self) -> Dict[str, Any]:
-        return {
+        d = {
             "method": self.method,
             "base_model": self.base_model,
             "output_dir": self.output_dir,
@@ -190,3 +268,6 @@ class FineTuningConfig:
             "role": self.role,
             "format_type": self.format_type,
         }
+        if self.role == "dpo":
+            d["beta"] = self.beta
+        return d

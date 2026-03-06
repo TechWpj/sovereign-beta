@@ -1189,3 +1189,33 @@ The `claude_code` tool was registered in ToolRegistry but only used by the self-
 - **TestShellUri** (2 tests): shell: URI resolves directly, shell: URI via alias
 
 - Files: agents/prompts.py, tests/test_app_discovery.py, ARCHITECTURE.md
+
+### [2026-03-06] DPO Training Pipeline + Training Data Builder
+
+**Training data builder** (`build_training_data.py`) — aggregates all 13 r4_*.py modules into JSONL files:
+- SFT: 757 examples split by role (363 tool_calling, 294 reasoning, 100 coding) into `training_data/r4_sft_{role}.jsonl`
+- DPO: 471 preference pairs into `training_data/r4_dpo.jsonl` with TRL-compatible prompt/chosen/rejected format
+- Auto-detects role from system prompt content in ChatML traces
+
+**DPO training script** (`train_dpo.py`) — manual DPO training loop for DirectML:
+- Implements DPO loss: `-log(sigma(beta * (log_ratio_chosen - log_ratio_rejected)))`
+- Policy model: base + merged SFT adapter + new LoRA (trainable)
+- Reference model: base + merged SFT adapter (frozen)
+- Per-token log probability computation with prompt masking
+- Cosine LR with warmup, gradient accumulation, early stopping on val preference accuracy
+- Saves adapter weights via DirectML-safe CPU extraction (same as train_specialist.py)
+- CLI: `python train_dpo.py --sft-adapter ./finetuned_models/tool_calling/best --beta 0.1`
+
+**FineTuningConfig presets** updated for Lambda Labs (NVIDIA A100/H100, CUDA):
+- All presets now target Qwen/Qwen2.5-14B-Instruct (single generalist model)
+- Replaced DirectML with CUDA, fp16 with bf16
+- Added `combined_sft_preset()` for training on all roles merged (757 examples)
+- `dpo_preset()`: lr=5e-5, epochs=3, batch_size=2, beta=0.1
+- SFT presets: batch_size=4, grad_accum=4 (effective batch 16)
+- VRAM budget: SFT ~35GB, DPO ~68GB (policy + ref model)
+
+**Tool registry** — added `UIInspectTool` and `VerifyScreenTool` to default registration (32 tools total).
+
+**State tracking rules** — added to all three production prompts (TOOL_CALLING, REASONING, CODING): H: field limited to ~30 tokens, data-only tracking, topic change reset.
+
+- Files: build_training_data.py, train_dpo.py, finetuning/config.py, tools/registry.py, agents/prompts.py, ARCHITECTURE.md
