@@ -1167,3 +1167,25 @@ The `claude_code` tool was registered in ToolRegistry but only used by the self-
 4. **Capabilities summary** — updated `_build_capabilities_summary()` Code group to include `claude_code`.
 
 - Files: cognitive/inner_monologue.py, ARCHITECTURE.md
+
+### [2026-03-06] Prompt Anti-Bleed Refinement + AppDiscovery Test Suite
+
+**Prompt anti-bleed** — the single Qwen2.5-14B model handles Tool Calling, Reasoning, and Coding roles. `TOOL_CALLING_PROMPT` had strong anti-bleed (WRONG/RIGHT examples, "machine parser" explanation). `REASONING_PROMPT` and `CODING_PROMPT` lacked equivalent guards, causing prose like "I'll search for that" instead of `ACTION: web_search`. The `_auto_convert_prose_to_action` fallback catches this after 2 failures — now we prevent it at the prompt level.
+
+1. **REASONING_PROMPT** — added YOUR ROLE block (reasoning mode framing, parser-only markers, no prose tool descriptions) and WRONG/RIGHT examples before RULES
+2. **CODING_PROMPT** — added YOUR ROLE block (coding mode framing, code_execute/claude_code guidance, no non-coding tools in prose), WRONG/RIGHT examples before RULES, and claude_code few-shot example for multi-file refactoring tasks
+
+**AppDiscovery test suite** — first test coverage for `system/app_discovery.py` (critical infrastructure: every "open X" request goes through it).
+
+- **TestResolveExactMatch** (5 tests): exact cache key, case insensitivity, whitespace strip, special chars (7-zip, notepad++)
+- **TestResolveAliasLookup** (7 tests): vscode, rsi, star citizen, calc, edge, 7zip, 7z aliases
+- **TestResolveNameVariants** (4 tests): microsoft prefix strip, spaces removed, .exe suffix, static method
+- **TestResolveSubstringMatch** (4 tests): 80% overlap guard, notepad vs notepad++ blocked (0.78), high overlap passes
+- **TestResolveFuzzyMatch** (4 tests): typo match, first-char mismatch blocked, length guard (±1), no match → None
+- **TestScanStartApps** (6 tests): valid entry parsing, exe stem alias, junk filtered, empty output, nonzero returncode, timeout handled
+- **TestJunkFiltering** (9 tests): URLs, uninstall, documentation, readme, html blocked; normal apps/games pass
+- **TestSuggestSimilar** (2 tests): close match returned, first-char filter
+- **TestBuiltinAliases** (3 tests): key existence, RSI→rsi launcher mapping, all lowercase
+- **TestShellUri** (2 tests): shell: URI resolves directly, shell: URI via alias
+
+- Files: agents/prompts.py, tests/test_app_discovery.py, ARCHITECTURE.md
