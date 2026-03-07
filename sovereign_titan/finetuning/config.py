@@ -19,7 +19,7 @@ class FineTuningConfig:
                  batch_size: int = 2,
                  learning_rate: float = 2e-4,
                  warmup_steps: int = 50,
-                 max_length: int = 1024,
+                 max_length: int = 6000,
                  weight_decay: float = 0.01,
                  lr_scheduler: str = "cosine",
                  early_stopping_patience: int = 2,

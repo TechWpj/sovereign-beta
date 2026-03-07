@@ -197,7 +197,7 @@ def train_role(role: str, dry_run: bool = False) -> None:
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     if device.type == "cuda":
         log(f"GPU: {torch.cuda.get_device_name(0)} "
-            f"({torch.cuda.get_device_properties(0).total_mem / 1024**3:.0f}GB)")
+            f"({torch.cuda.get_device_properties(0).total_memory / 1024**3:.0f}GB)")
     else:
         log("WARNING: No CUDA GPU detected, training on CPU (very slow)")
 
