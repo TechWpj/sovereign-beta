@@ -241,6 +241,12 @@ TITAN_THOUGHT_QUALITY_PERSIST_PATH: str = os.environ.get("TITAN_THOUGHT_QUALITY_
 """File path for thought quality history persistence."""
 
 # ---------------------------------------------------------------------------
+# Transparent Thinking Display
+# ---------------------------------------------------------------------------
+TITAN_STREAM_THOUGHTS: bool = _bool(os.environ.get("TITAN_STREAM_THOUGHTS", "true"))
+"""Stream internal reasoning (TTC, predictions, error deltas, quality gates) to the frontend."""
+
+# ---------------------------------------------------------------------------
 # Cognitive Threading (System A)
 # ---------------------------------------------------------------------------
 TITAN_COGNITIVE_THREADING_ENABLED: bool = _bool(os.environ.get("TITAN_COGNITIVE_THREADING_ENABLED", "true"))

@@ -1219,3 +1219,61 @@ The `claude_code` tool was registered in ToolRegistry but only used by the self-
 **State tracking rules** — added to all three production prompts (TOOL_CALLING, REASONING, CODING): H: field limited to ~30 tokens, data-only tracking, topic change reset.
 
 - Files: build_training_data.py, train_dpo.py, finetuning/config.py, tools/registry.py, agents/prompts.py, ARCHITECTURE.md
+
+### [2026-03-07] TTC + Predictive Coding Cognitive Loop
+
+Full implementation of the Test-Time Compute (TTC) and Predictive Coding (PC) framework upgrade. This replaces the standard THOUGHT→ACTION ReAct loop with a structured cognitive pipeline that forces the model to brainstorm options, predict outcomes, and calculate error deltas.
+
+**Phase 1: Prompt Rewrites (4 Core Engine Prompts)**
+
+1. **Prompt 14 — TOOL_CALLING_PROMPT** (`agents/prompts.py`): Rewrote with full TTC/PC cognitive loop syntax. Model now outputs `[SYSTEM 2: TEST-TIME COMPUTE]` (2-3 option brainstorming with risk/efficiency analysis) → `[PREDICTIVE ANCHOR]` (explicit prediction of expected outcome) → `ACTION/ACTION_INPUT` → `[ERROR DELTA]` (DELTA: ZERO or DELTA: HIGH with explanation of flawed assumption). Updated all examples to demonstrate the new format.
+
+2. **Prompt 2 — THINK Mode** (`cognitive/inner_monologue.py`): Replaced OBSERVE/ANALYZE/SYNTHESIZE/CONCLUDE with Predictive Coding dynamics: MODEL (current mental model) → PREDICT (expected state) → SENSE (actual telemetry) → ERROR UPDATE (delta calculation, discard flawed assumptions).
+
+3. **Prompt 7 — REFLECT Mode** (`cognitive/inner_monologue.py`): Reflection now specifically hunts for High Error Deltas — moments where TTC plans failed or Predictive Anchors didn't match observations. Outputs specific behavioral corrections tied to prediction failures.
+
+4. **Prompt 13 — SECURITY SCAN** (`cognitive/inner_monologue.py`): Redefined security as Predictive Coding threat detection. Calculates Error Delta between baseline network prediction and current reality. Zero delta = nominal; high delta = targeted anomaly report.
+
+**Phase 2: Parser Upgrades** (`agents/react.py`)
+
+- `_parse_response()` now extracts `[SYSTEM 2: TEST-TIME COMPUTE]`, `[PREDICTIVE ANCHOR]`, and `[ERROR DELTA]` markers from model output
+- Extracted fields: `system2_ttc`, `ttc_selection`, `prediction`, `error_delta`, `delta_is_high`
+- Backward-compatible: old THOUGHT/ACTION/ANSWER format still works
+
+**Phase 3: Prediction Capture Engine** (`agents/prediction_capture.py`) — NEW
+
+Autonomous retraining data generator implementing the "Titan Fallback" pipeline:
+- `PredictionCaptureEngine`: Thread-safe engine that tracks interactions and captures HIGH delta events
+- `PredictionEvent` dataclass: timestamp, system2_ttc, prediction, action, observation, error_delta, delta_is_high
+- `CapturedInteraction` dataclass: full interaction with events list, high_delta_count
+- `start_interaction()` / `record_event()` / `end_interaction()`: lifecycle methods
+- Only writes to `failed_predictions.jsonl` if interaction contained HIGH deltas
+- Atomic JSONL append with thread lock
+
+**Phase 4: ReAct Loop Wiring** (`agents/react.py`)
+
+- `__init__`: PredictionCaptureEngine initialized (safe import, no-op if disabled)
+- `_end_capture()` helper: safely ends interaction at any return path
+- `_record_capture_event()` helper: safely records observation events
+- `run()`: start_interaction at entry, record_event after every observation (3 paths: fallback recovery, null-state, normal), end_interaction before all 8 return paths
+- `run_streaming()`: identical wiring — start_interaction, record_event, end_interaction at all return paths
+
+**Data Flow (Titan Fallback Autonomous Retraining):**
+```
+Model outputs [ERROR DELTA: HIGH] → PredictionCaptureEngine.record_event() →
+  Task completes → end_interaction() → if high_delta_count > 0 →
+    Atomic append to failed_predictions.jsonl →
+      Weekly: Upload to Lambda Labs → LoRA update on base weights → GGUF Q8_0 → Local deploy
+```
+
+- Files: agents/prompts.py, agents/react.py, agents/prediction_capture.py, cognitive/inner_monologue.py, r5_training_data/pipeline/training_regime.txt, ARCHITECTURE.md
+
+### [2026-03-07] Transparent Thinking Display (Claude/Gemini-style)
+- Added: `TITAN_STREAM_THOUGHTS` setting (default true) — gates all thinking event emission
+- Added: `_should_stream_thoughts()` static helper on ReActAgent
+- Added: 10 `thinking` yield points in `run_streaming()` — TTC brainstorming (`[System 2]`), predictive anchors (`[Prediction]`), error deltas (`[Error Delta]`), task classification (`[Task Classification]`), planning (`[Planning]`), auto-search decisions (`[Auto-Search]`), quality gate triggers (`[Quality Check]`), refusal intercepts (`[Override]`), duplicate detection (`[Recovery]`), context compression (`[Context]`)
+- Added: `addThinkingToLastMessage` accessor in useConversations.js — appends thinking text to message's `thinking` string field
+- Added: `thinking` event routing in useChat.js event loop
+- Added: `ThinkingBlock` component in MessageBubble.jsx — collapsible purple panel with auto-expand during streaming, auto-collapse when done, pulsing cursor
+- Wired: `addThinkingToLastMessage` through App.jsx → useChat
+- Files: settings.py, agents/react.py, frontend/src/hooks/useConversations.js, frontend/src/hooks/useChat.js, frontend/src/components/MessageBubble.jsx, frontend/src/App.jsx, ARCHITECTURE.md

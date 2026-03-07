@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 import re
+import time
 from typing import TYPE_CHECKING, Any, Dict, Generator, List, Optional
 
 if TYPE_CHECKING:
@@ -291,6 +292,14 @@ ANSWER FORMATTING:
         # DAG task execution (Phase 5) — wired in entry.py
         self._task_planner = None  # TaskPlanner
         self._dag_executor = None  # DAGExecutor
+
+        # Prediction Capture (TTC/PC) — autonomous retraining
+        self._prediction_capture = None  # PredictionCaptureEngine
+        try:
+            from sovereign_titan.agents.prediction_capture import PredictionCaptureEngine
+            self._prediction_capture = PredictionCaptureEngine()
+        except ImportError:
+            pass
 
         # Execution history
         self.history: List[Dict[str, Any]] = []
@@ -1312,6 +1321,32 @@ ANSWER FORMATTING:
                 )
             except Exception as exc:
                 self.logger.debug("Self-improvement feedback failed: %s", exc)
+
+    def _end_capture(
+        self, interaction_id: str, answer: str = "", succeeded: bool = False,
+    ) -> None:
+        """End prediction capture for an interaction (safe no-op if disabled)."""
+        if self._prediction_capture:
+            try:
+                self._prediction_capture.end_interaction(
+                    interaction_id,
+                    final_answer=answer[:2000],
+                    task_succeeded=succeeded,
+                )
+            except Exception as exc:
+                self.logger.debug("Prediction capture end failed: %s", exc)
+
+    def _record_capture_event(
+        self, interaction_id: str, parsed: dict, observation: str = "",
+    ) -> None:
+        """Record a single step in prediction capture (safe no-op if disabled)."""
+        if self._prediction_capture:
+            try:
+                self._prediction_capture.record_event(
+                    interaction_id, parsed, observation[:2000],
+                )
+            except Exception as exc:
+                self.logger.debug("Prediction capture record failed: %s", exc)
 
     def _build_success_nudge(self, tool_name: str, tool_input: dict,
                              result, plan: Optional[str] = None) -> Optional[str]:
@@ -2520,6 +2555,14 @@ ANSWER FORMATTING:
         system_prompt = self._build_system_prompt(query=task)
         action_type = self._classify_task(task)
 
+        # Start prediction capture for this interaction
+        _interaction_id = f"run_{id(task)}_{int(time.time())}"
+        if self._prediction_capture:
+            self._prediction_capture.start_interaction(
+                _interaction_id, task,
+                system_prompt_hash=str(hash(system_prompt[:200])),
+            )
+
         messages = []
 
         # Inject conversation history from session (multi-turn memory)
@@ -2658,6 +2701,7 @@ ANSWER FORMATTING:
                         quality_retried = True
                         continue
 
+                self._end_capture(_interaction_id, sanitized, True)
                 return {
                     "answer": sanitized,
                     "reasoning_trace": reasoning_trace,
@@ -2838,6 +2882,7 @@ ANSWER FORMATTING:
                         observation = str(recovery)
                         messages.append(f"OBSERVATION: {observation}")
                         reasoning_trace[-1]["observation"] = observation
+                        self._record_capture_event(_interaction_id, parsed, observation)
                         continue
 
                     # Check null-state
@@ -2846,6 +2891,7 @@ ANSWER FORMATTING:
                         observation = null_alert
                         messages.append(f"OBSERVATION: {observation}")
                         reasoning_trace[-1]["observation"] = observation
+                        self._record_capture_event(_interaction_id, parsed, observation)
                         continue
 
                 if not result.success and tool_fail_streak >= 2:
@@ -2909,6 +2955,9 @@ ANSWER FORMATTING:
                         messages.append(nudge)
 
                 reasoning_trace[-1]['observation'] = str(result)
+                self._record_capture_event(
+                    _interaction_id, parsed, str(result)[:2000],
+                )
 
             elif parsed['type'] == 'malformed_action':
                 raw = parsed.get('raw_action', '?')
@@ -2921,6 +2970,7 @@ ANSWER FORMATTING:
                 )
                 format_failures += 1
                 if format_failures >= 3:
+                    self._end_capture(_interaction_id, "Repeated format errors", False)
                     return {
                         "answer": "I encountered repeated errors and could not complete the task.",
                         "reasoning_trace": reasoning_trace,
@@ -2947,8 +2997,10 @@ ANSWER FORMATTING:
 
                     if iteration > 0 and answer_text:
                         # After tool calls, extract as answer
+                        _ans = self._sanitize_answer(answer_text)
+                        self._end_capture(_interaction_id, _ans, True)
                         return {
-                            "answer": self._sanitize_answer(answer_text),
+                            "answer": _ans,
                             "reasoning_trace": reasoning_trace,
                             "tools_used": tools_used,
                             "iterations": iteration + 1,
@@ -2962,10 +3014,10 @@ ANSWER FORMATTING:
                     )
                     format_failures += 1
                     if format_failures >= 2:
+                        _ans = self._sanitize_answer(answer_text or response)
+                        self._end_capture(_interaction_id, _ans, False)
                         return {
-                            "answer": self._sanitize_answer(
-                                answer_text or response
-                            ),
+                            "answer": _ans,
                             "reasoning_trace": reasoning_trace,
                             "tools_used": tools_used,
                             "iterations": iteration + 1,
@@ -3017,8 +3069,10 @@ ANSWER FORMATTING:
                                 )
                             continue
                         # Auto-convert failed — bail out
+                        _ans = self._sanitize_answer(response)
+                        self._end_capture(_interaction_id, _ans, False)
                         return {
-                            "answer": self._sanitize_answer(response),
+                            "answer": _ans,
                             "reasoning_trace": reasoning_trace,
                             "tools_used": tools_used,
                             "iterations": iteration + 1,
@@ -3064,6 +3118,7 @@ ANSWER FORMATTING:
                             "Treating unprefixed response as answer after "
                             "successful tool call."
                         )
+                        self._end_capture(_interaction_id, clean, True)
                         return {
                             "answer": clean,
                             "reasoning_trace": reasoning_trace,
@@ -3077,8 +3132,10 @@ ANSWER FORMATTING:
                         "Model not following ReAct format after %d attempts; "
                         "treating raw response as direct answer.", format_failures,
                     )
+                    _ans = self._sanitize_answer(response)
+                    self._end_capture(_interaction_id, _ans, False)
                     return {
-                        "answer": self._sanitize_answer(response),
+                        "answer": _ans,
                         "reasoning_trace": reasoning_trace,
                         "tools_used": tools_used,
                         "iterations": iteration + 1,
@@ -3105,6 +3162,7 @@ ANSWER FORMATTING:
                 self._session.record_turn("assistant", answer)
             except Exception:
                 pass
+        self._end_capture(_interaction_id, answer, False)
         return {
             "answer": answer,
             "reasoning_trace": reasoning_trace,
@@ -3116,6 +3174,12 @@ ANSWER FORMATTING:
     # ------------------------------------------------------------------
     # Streaming run loop
     # ------------------------------------------------------------------
+
+    @staticmethod
+    def _should_stream_thoughts() -> bool:
+        """Check whether transparent thinking display is enabled."""
+        from sovereign_titan import settings
+        return getattr(settings, 'TITAN_STREAM_THOUGHTS', True)
 
     def run_streaming(
         self, task: str, context: Optional[str] = None,
@@ -3241,6 +3305,16 @@ ANSWER FORMATTING:
 
         system_prompt = self._build_system_prompt(override=system_prompt_override, query=task)
         action_type = self._classify_task(task)
+        if self._should_stream_thoughts():
+            yield {"type": "thinking", "content": f"[Task Classification] type={action_type}\n\n"}
+
+        # Start prediction capture for this interaction
+        _interaction_id = f"stream_{id(task)}_{int(time.time())}"
+        if self._prediction_capture:
+            self._prediction_capture.start_interaction(
+                _interaction_id, task,
+                system_prompt_hash=str(hash(system_prompt[:200])),
+            )
 
         messages: List[str] = []
 
@@ -3262,6 +3336,10 @@ ANSWER FORMATTING:
             messages.append(search_ctx)
             yield {"type": "tool_call", "tool": "web_search", "input": {"query": task}}
             yield {"type": "tool_result", "tool": "web_search", "output": "Search results injected as context.", "success": True}
+            if self._should_stream_thoughts():
+                yield {"type": "thinking", "content": "[Auto-Search] Triggered: knowledge-gap query detected, web results injected\n\n"}
+        elif self._should_stream_thoughts():
+            yield {"type": "thinking", "content": "[Auto-Search] Skipped: no knowledge gap detected\n\n"}
 
         # Prepend HUD header to task
         hud = self._build_hud_header()
@@ -3275,6 +3353,8 @@ ANSWER FORMATTING:
         if plan:
             messages.append(plan)
             yield {"type": "plan", "content": plan}
+            if self._should_stream_thoughts():
+                yield {"type": "thinking", "content": f"[Planning] {plan}\n\n"}
 
         format_failures = 0
         tool_fail_streak = 0
@@ -3302,7 +3382,11 @@ ANSWER FORMATTING:
         react_temperature = self._classify_temperature(task)
 
         for iteration in range(self.max_iterations):
+            _pre_compress_len = sum(len(m) for m in messages)
             messages = self._compress_context(messages, iteration)
+            _post_compress_len = sum(len(m) for m in messages)
+            if self._should_stream_thoughts() and _post_compress_len < _pre_compress_len:
+                yield {"type": "thinking", "content": f"[Context] Compressed: {_pre_compress_len} → {_post_compress_len} chars\n\n"}
             full_prompt = "\n\n".join(messages)
 
             yield {"type": "status", "content": "thinking..."}
@@ -3322,6 +3406,16 @@ ANSWER FORMATTING:
                 "Iteration %d | type=%s | raw response (first 300 chars): %s",
                 iteration + 1, parsed['type'], response[:300],
             )
+
+            # Transparent thinking: yield hidden reasoning markers
+            if self._should_stream_thoughts():
+                if parsed.get('system2_ttc'):
+                    yield {"type": "thinking", "content": f"[System 2]\n{parsed['system2_ttc']}\n\n"}
+                if parsed.get('prediction'):
+                    yield {"type": "thinking", "content": f"[Prediction] {parsed['prediction']}\n\n"}
+                if parsed.get('error_delta'):
+                    level = "HIGH" if parsed.get('delta_is_high') else "ZERO"
+                    yield {"type": "thinking", "content": f"[Error Delta] ({level}) {parsed['error_delta']}\n\n"}
 
             if parsed.get("thought"):
                 yield {"type": "thought", "content": parsed["thought"]}
@@ -3361,6 +3455,8 @@ ANSWER FORMATTING:
                         "Use the web_search tool NOW to answer the user's question."
                     )
                     refusal_intercepted = True
+                    if self._should_stream_thoughts():
+                        yield {"type": "thinking", "content": "[Override] Refusal detected, overriding with tool-use prompt\n\n"}
                     continue
 
                 # Quality gate: retry once if answer is too short/repetitive/filler-heavy
@@ -3371,6 +3467,8 @@ ANSWER FORMATTING:
                         self.logger.info(
                             "Quality gate triggered (streaming): %s", quality_hint[:80],
                         )
+                        if self._should_stream_thoughts():
+                            yield {"type": "thinking", "content": f"[Quality Check] {quality_hint}\n\n"}
                         messages.append(
                             f"QUALITY CHECK FAILED: {quality_hint} "
                             f"Rewrite your ANSWER with improved quality."
@@ -3378,6 +3476,7 @@ ANSWER FORMATTING:
                         quality_retried = True
                         continue
 
+                self._end_capture(_interaction_id, sanitized, True)
                 yield {"type": "answer", "content": sanitized}
                 return
 
@@ -3416,16 +3515,17 @@ ANSWER FORMATTING:
                         "Duplicate action detected (%s, %d consecutive); injecting alternative hint.",
                         tool_name, consecutive_dupes,
                     )
+                    if self._should_stream_thoughts():
+                        yield {"type": "thinking", "content": f"[Recovery] Duplicate action detected: {tool_name} (attempt {consecutive_dupes}), redirecting...\n\n"}
                     if consecutive_dupes >= 2:
                         # Model is stuck — force honest answer
                         tried_summary = ", ".join(tried_tools) if tried_tools else "none"
-                        yield {
-                            "type": "answer",
-                            "content": (
-                                f"I tried using {tool_name} multiple times but it kept failing. "
-                                f"Tools attempted: {tried_summary}."
-                            ),
-                        }
+                        _stuck_msg = (
+                            f"I tried using {tool_name} multiple times but it kept failing. "
+                            f"Tools attempted: {tried_summary}."
+                        )
+                        self._end_capture(_interaction_id, _stuck_msg, False)
+                        yield {"type": "answer", "content": _stuck_msg}
                         return
                     messages.append(
                         self._build_duplicate_hint(action_type, tool_name, tried_tools)
@@ -3562,6 +3662,7 @@ ANSWER FORMATTING:
                     if recovery:
                         observation = str(recovery)
                         messages.append(f"OBSERVATION: {observation}")
+                        self._record_capture_event(_interaction_id, parsed, observation)
                         continue
 
                     # Check null-state
@@ -3569,6 +3670,7 @@ ANSWER FORMATTING:
                     if null_alert:
                         observation = null_alert
                         messages.append(f"OBSERVATION: {observation}")
+                        self._record_capture_event(_interaction_id, parsed, observation)
                         continue
 
                 if not result.success and tool_fail_streak >= 2:
@@ -3630,6 +3732,11 @@ ANSWER FORMATTING:
                     if nudge:
                         messages.append(nudge)
 
+                # Record observation for prediction capture
+                self._record_capture_event(
+                    _interaction_id, parsed, str(result)[:2000],
+                )
+
             elif parsed['type'] == 'malformed_action':
                 raw = parsed.get('raw_action', '?')
                 tool_list = ", ".join(sorted(self._KNOWN_TOOLS))
@@ -3641,6 +3748,7 @@ ANSWER FORMATTING:
                 )
                 format_failures += 1
                 if format_failures >= 3:
+                    self._end_capture(_interaction_id, "Repeated format errors", False)
                     yield {
                         "type": "answer",
                         "content": "I encountered repeated errors and could not complete the task.",
@@ -3664,7 +3772,9 @@ ANSWER FORMATTING:
                     )[0].strip()
 
                     if iteration > 0 and answer_text:
-                        yield {"type": "answer", "content": self._sanitize_answer(answer_text)}
+                        _ans = self._sanitize_answer(answer_text)
+                        self._end_capture(_interaction_id, _ans, True)
+                        yield {"type": "answer", "content": _ans}
                         return
                     # On iteration 0, re-prompt instead of extracting nonsense
                     messages.append(
@@ -3674,10 +3784,9 @@ ANSWER FORMATTING:
                     )
                     format_failures += 1
                     if format_failures >= 2:
-                        yield {
-                            "type": "answer",
-                            "content": self._sanitize_answer(answer_text or response),
-                        }
+                        _ans = self._sanitize_answer(answer_text or response)
+                        self._end_capture(_interaction_id, _ans, False)
+                        yield {"type": "answer", "content": _ans}
                         return
                     continue
 
@@ -3742,10 +3851,9 @@ ANSWER FORMATTING:
                                     f"OBSERVATION: Tool {tool_name} failed: {exc}"
                                 )
                             continue
-                        yield {
-                            "type": "answer",
-                            "content": self._sanitize_answer(response),
-                        }
+                        _ans = self._sanitize_answer(response)
+                        self._end_capture(_interaction_id, _ans, False)
+                        yield {"type": "answer", "content": _ans}
                         return
                     else:
                         correction = self._build_prose_correction_prompt(
@@ -3782,6 +3890,7 @@ ANSWER FORMATTING:
                             "Treating unprefixed response as answer after "
                             "successful tool call (streaming)."
                         )
+                        self._end_capture(_interaction_id, clean, True)
                         yield {"type": "answer", "content": clean}
                         return
 
@@ -3791,7 +3900,9 @@ ANSWER FORMATTING:
                         "Model not following ReAct format after %d attempts; "
                         "treating raw response as direct answer.", format_failures,
                     )
-                    yield {"type": "answer", "content": self._sanitize_answer(response)}
+                    _ans = self._sanitize_answer(response)
+                    self._end_capture(_interaction_id, _ans, False)
+                    yield {"type": "answer", "content": _ans}
                     return
 
                 messages.append(response)
@@ -3805,13 +3916,12 @@ ANSWER FORMATTING:
 
         # Max iterations reached
         tried_summary = ", ".join(tried_tools) if tried_tools else "none"
-        yield {
-            "type": "answer",
-            "content": (
-                f"I was unable to complete the task within the allowed iterations. "
-                f"Tools tried: {tried_summary}."
-            ),
-        }
+        _max_iter_msg = (
+            f"I was unable to complete the task within the allowed iterations. "
+            f"Tools tried: {tried_summary}."
+        )
+        self._end_capture(_interaction_id, _max_iter_msg, False)
+        yield {"type": "answer", "content": _max_iter_msg}
 
     # ------------------------------------------------------------------
     # Prose tool-call detection & recovery
@@ -3999,7 +4109,14 @@ ANSWER FORMATTING:
     # ------------------------------------------------------------------
 
     def _parse_response(self, response: str) -> Dict[str, Any]:
-        """Parse the model's response to extract thought, action, or answer."""
+        """Parse the model's response to extract thought, action, or answer.
+
+        Supports both legacy THOUGHT format and new TTC/PC format:
+        - [SYSTEM 2: TEST-TIME COMPUTE] ... Selection: ...
+        - [PREDICTIVE ANCHOR] PREDICTION: ...
+        - ACTION / ACTION_INPUT (unchanged)
+        - [ERROR DELTA] DELTA: ZERO|HIGH ...
+        """
         # Strip corrupted token gibberish before parsing
         response = self._strip_gibberish(response)
 
@@ -4010,12 +4127,43 @@ ANSWER FORMATTING:
 
         _I = re.IGNORECASE | re.DOTALL
 
-        # Extract THOUGHT (case-insensitive)
+        # --- TTC/PC extraction (new cognitive loop markers) ---
+        ttc_match = re.search(
+            r'\[SYSTEM 2[:\s]*TEST-TIME COMPUTE\]\s*(.+?)(?=\[PREDICTIVE|\bACTION:|THOUGHT:|ANSWER:|\Z)',
+            response, _I,
+        )
+        if ttc_match:
+            result['system2_ttc'] = ttc_match.group(1).strip()
+            # Extract the selection line
+            sel = re.search(r'Selection:\s*(.+?)(?:\n|$)', ttc_match.group(1), re.IGNORECASE)
+            if sel:
+                result['ttc_selection'] = sel.group(1).strip()
+
+        pred_match = re.search(
+            r'\[PREDICTIVE ANCHOR\]\s*(?:PREDICTION:\s*)?(.+?)(?=\bACTION:|THOUGHT:|ANSWER:|\Z)',
+            response, _I,
+        )
+        if pred_match:
+            result['prediction'] = pred_match.group(1).strip()
+
+        delta_match = re.search(
+            r'\[ERROR DELTA\]\s*(?:DELTA:\s*)?(.+?)(?=THOUGHT:|ACTION:|ANSWER:|\[SYSTEM 2|\[PREDICTIVE|\Z)',
+            response, _I,
+        )
+        if delta_match:
+            delta_text = delta_match.group(1).strip()
+            result['error_delta'] = delta_text
+            result['delta_is_high'] = 'HIGH' in delta_text.upper()
+
+        # Extract THOUGHT (case-insensitive) — also serves as fallback for TTC
         thought_match = re.search(
             r'THOUGHT:\s*(.+?)(?=ACTION:|ACTION_INPUT:|ANSWER:|\Z)', response, _I,
         )
         if thought_match:
             result['thought'] = thought_match.group(1).strip()
+        elif ttc_match:
+            # Use TTC selection as thought equivalent for downstream compatibility
+            result['thought'] = result.get('ttc_selection', result.get('system2_ttc', ''))
 
         # Check for ANSWER (case-insensitive)
         answer_match = re.search(r'ANSWER:\s*(.+)', response, _I)

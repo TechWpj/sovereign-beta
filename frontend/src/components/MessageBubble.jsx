@@ -3,6 +3,55 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { User, Bot, Brain, Wrench, CheckCircle, XCircle, ChevronDown, ChevronRight, Layers, Sparkles, Volume2, VolumeX } from 'lucide-react';
 
+function ThinkingBlock({ thinking, isStreaming }) {
+  const [expanded, setExpanded] = useState(false);
+  const wasStreaming = useRef(isStreaming);
+
+  // Auto-collapse when streaming finishes
+  useEffect(() => {
+    if (wasStreaming.current && !isStreaming) {
+      setExpanded(false);
+    }
+    wasStreaming.current = isStreaming;
+  }, [isStreaming]);
+
+  // Auto-expand while streaming
+  useEffect(() => {
+    if (isStreaming && thinking) {
+      setExpanded(true);
+    }
+  }, [isStreaming, thinking]);
+
+  if (!thinking) return null;
+
+  return (
+    <div className="mb-3 rounded-lg border border-purple-500/30 bg-purple-500/5 text-xs">
+      <button
+        onClick={() => setExpanded((v) => !v)}
+        className="flex w-full items-center gap-1.5 px-3 py-2 text-purple-300 hover:text-purple-200 transition-colors"
+      >
+        {expanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+        <Brain size={12} />
+        <span className="font-medium">Thinking</span>
+        {isStreaming && (
+          <span className="ml-auto inline-block h-2 w-2 animate-pulse rounded-full bg-purple-400" />
+        )}
+      </button>
+
+      {expanded && (
+        <div className="px-3 pb-3">
+          <pre className="max-h-80 overflow-auto rounded bg-titan-bg/80 p-3 text-titan-text-muted font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-words">
+            {thinking}
+            {isStreaming && (
+              <span className="inline-block h-3 w-1 animate-pulse bg-purple-400 align-middle" />
+            )}
+          </pre>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function PhaseActivity({ phases, isStreaming }) {
   const [expanded, setExpanded] = useState(true);
   const wasStreaming = useRef(isStreaming);
@@ -219,6 +268,9 @@ export default function MessageBubble({ message, isStreaming, onSpeak, isSpeakin
             : 'bg-titan-surface text-titan-text'
         }`}
       >
+        {!isUser && message.thinking && (
+          <ThinkingBlock thinking={message.thinking} isStreaming={isStreaming} />
+        )}
         {!isUser && message.phases && message.phases.length > 0 && (
           <PhaseActivity phases={message.phases} isStreaming={isStreaming} />
         )}

@@ -104,6 +104,22 @@ export function useConversations() {
     });
   }, []);
 
+  const addThinkingToLastMessage = useCallback((convId, text) => {
+    setConversations((prev) => {
+      const next = prev.map((c) => {
+        if (c.id !== convId) return c;
+        const msgs = [...c.messages];
+        const last = msgs[msgs.length - 1];
+        if (!last) return c;
+        const thinking = (last.thinking || '') + text;
+        msgs[msgs.length - 1] = { ...last, thinking };
+        return { ...c, messages: msgs, updatedAt: Date.now() };
+      });
+      saveConversations(next);
+      return next;
+    });
+  }, []);
+
   const activeConversation = conversations.find((c) => c.id === activeId) || null;
 
   return {
@@ -118,5 +134,6 @@ export function useConversations() {
     updateLastMessage,
     addToolCallToLastMessage,
     addPhaseToLastMessage,
+    addThinkingToLastMessage,
   };
 }

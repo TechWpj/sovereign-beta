@@ -23,6 +23,7 @@ export default function App() {
     updateLastMessage,
     addToolCallToLastMessage,
     addPhaseToLastMessage,
+    addThinkingToLastMessage,
   } = useConversations();
 
   const { isStreaming, deepMode, sendMessage, stopStreaming, toggleDeepMode } = useChat({
@@ -30,6 +31,7 @@ export default function App() {
     updateLastMessage,
     addToolCallToLastMessage,
     addPhaseToLastMessage,
+    addThinkingToLastMessage,
   });
 
   const { isRecording, isSpeaking, startRecording, stopRecording, speak, stopSpeaking } = useVoice();

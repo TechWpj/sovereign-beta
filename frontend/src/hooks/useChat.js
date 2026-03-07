@@ -18,7 +18,7 @@ function buildSystemPrompt(tools) {
   return SYSTEM_PROMPT.replace('{TOOLS}', toolLines.join('\n'));
 }
 
-export function useChat({ addMessage, updateLastMessage, addToolCallToLastMessage, addPhaseToLastMessage }) {
+export function useChat({ addMessage, updateLastMessage, addToolCallToLastMessage, addPhaseToLastMessage, addThinkingToLastMessage }) {
   const [isStreaming, setIsStreaming] = useState(false);
   const [deepMode, setDeepMode] = useState(false);
   const abortRef = useRef(null);
@@ -88,6 +88,10 @@ export function useChat({ addMessage, updateLastMessage, addToolCallToLastMessag
             event.type === 'tool_result'
           ) {
             addToolCallToLastMessage(convId, event);
+          } else if (event.type === 'thinking') {
+            if (addThinkingToLastMessage) {
+              addThinkingToLastMessage(convId, event.content);
+            }
           }
         }
       } catch (err) {
@@ -101,7 +105,7 @@ export function useChat({ addMessage, updateLastMessage, addToolCallToLastMessag
         abortRef.current = null;
       }
     },
-    [isStreaming, deepMode, addMessage, updateLastMessage, addToolCallToLastMessage, addPhaseToLastMessage],
+    [isStreaming, deepMode, addMessage, updateLastMessage, addToolCallToLastMessage, addPhaseToLastMessage, addThinkingToLastMessage],
   );
 
   const stopStreaming = useCallback(() => {
