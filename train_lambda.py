@@ -686,11 +686,15 @@ def main():
 
     data_paths = args.data or []
     if not data_paths:
+        # Try r4 combined data first, fall back to legacy regime data
+        r4_combined = os.path.join(SCRIPT_DIR, "training_data", "r4_sft_combined.jsonl")
         regime = os.path.join(SCRIPT_DIR, "training_data", "regime_combined.jsonl")
-        if os.path.exists(regime):
+        if os.path.exists(r4_combined):
+            data_paths.append(r4_combined)
+        elif os.path.exists(regime):
             data_paths.append(regime)
         else:
-            log(f"ERROR: {regime} not found")
+            log(f"ERROR: No training data found. Run: python3 build_training_data.py")
             sys.exit(1)
 
     if args.merge_existing:

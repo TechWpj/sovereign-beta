@@ -49,4 +49,9 @@ print(f'bitsandbytes: {bitsandbytes.__version__} ✓')
 
 echo ""
 echo "=== Setup complete! ==="
-echo "Next: python3 train_lambda.py --data training_data/regime_combined.jsonl"
+echo ""
+echo "Next steps:"
+echo "  1. Build training data:  python3 build_training_data.py"
+echo "  2. SFT training:         python3 train_lambda.py --epochs 8 --eval-steps 40"
+echo "  3. DPO training:         python3 train_dpo.py --sft-adapter finetuned_models/regime_training/best"
+echo "  4. Merge adapter:        python3 merge_adapter.py"

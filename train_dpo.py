@@ -18,12 +18,12 @@ DPO loss:
 The reference model is the SFT adapter (frozen). The policy model starts
 from the same SFT adapter and gets a NEW LoRA layer on top.
 
-VRAM budget (A100 80GB):
-    Policy model (14B bf16):  ~28GB
-    Reference model (14B bf16): ~28GB
-    LoRA adapters + optimizer:  ~4GB
-    Activations/gradients:      ~8GB
-    Total:                     ~68GB  (fits on A100 80GB)
+VRAM budget (A100 40GB with QLoRA 4-bit):
+    Policy model (14B 4-bit):   ~8GB
+    Reference model (14B 4-bit): ~8GB
+    LoRA adapters + optimizer:   ~4GB
+    Activations/gradients:       ~6GB
+    Total:                      ~26GB  (fits on A100 40GB)
 """
 from __future__ import annotations
 
@@ -339,8 +339,8 @@ def train_dpo(
     # Step 2: Load tokenizer and tokenize
     # ------------------------------------------------------------------
     import torch
-    from transformers import AutoModelForCausalLM, AutoTokenizer
-    from peft import LoraConfig, get_peft_model, PeftModel
+    from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
+    from peft import LoraConfig, get_peft_model, PeftModel, prepare_model_for_kbit_training
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     if device.type == "cuda":
@@ -362,26 +362,40 @@ def train_dpo(
     log("Tokenization complete")
 
     # ------------------------------------------------------------------
-    # Step 3: Load models
+    # Step 3: Load models (QLoRA 4-bit for both to fit on A100 40GB)
     # ------------------------------------------------------------------
-    log(f"Loading base model: {config.base_model}...")
+    bnb_config = BitsAndBytesConfig(
+        load_in_4bit=True,
+        bnb_4bit_quant_type="nf4",
+        bnb_4bit_compute_dtype=torch.bfloat16,
+        bnb_4bit_use_double_quant=True,
+    )
+
+    log(f"Loading policy model: {config.base_model} (4-bit NF4)...")
     base_model = AutoModelForCausalLM.from_pretrained(
         config.base_model,
+        quantization_config=bnb_config,
+        device_map={"": 0},
         torch_dtype=torch.bfloat16,
         low_cpu_mem_usage=True,
         trust_remote_code=True,
     )
+    base_model = prepare_model_for_kbit_training(base_model)
+    log(f"  Policy base loaded. GPU mem: {torch.cuda.memory_allocated() / 1024**3:.1f}GB")
 
     if sft_adapter_path and os.path.isdir(sft_adapter_path):
         log(f"Loading SFT adapter from {sft_adapter_path}...")
-        base_model = PeftModel.from_pretrained(base_model, sft_adapter_path)
+        base_model = PeftModel.from_pretrained(base_model, sft_adapter_path, is_trainable=True)
         base_model = base_model.merge_and_unload()
-        log("SFT adapter merged into base model")
+        base_model = prepare_model_for_kbit_training(base_model)
+        log("SFT adapter merged into policy model")
 
-    # Reference model -- frozen copy
-    log("Creating reference model (frozen copy)...")
+    # Reference model -- frozen copy (also 4-bit)
+    log(f"Loading reference model: {config.base_model} (4-bit NF4, frozen)...")
     ref_model = AutoModelForCausalLM.from_pretrained(
         config.base_model,
+        quantization_config=bnb_config,
+        device_map={"": 0},
         torch_dtype=torch.bfloat16,
         low_cpu_mem_usage=True,
         trust_remote_code=True,
@@ -389,6 +403,11 @@ def train_dpo(
     if sft_adapter_path and os.path.isdir(sft_adapter_path):
         ref_model = PeftModel.from_pretrained(ref_model, sft_adapter_path)
         ref_model = ref_model.merge_and_unload()
+
+    ref_model.eval()
+    for p in ref_model.parameters():
+        p.requires_grad = False
+    log(f"  Reference loaded. GPU mem: {torch.cuda.memory_allocated() / 1024**3:.1f}GB")
 
     # Apply new LoRA to policy model
     log("Applying DPO LoRA adapter to policy model...")
@@ -410,16 +429,8 @@ def train_dpo(
     policy_model.enable_input_require_grads()
     policy_model.gradient_checkpointing_enable()
 
-    log("Moving policy model to GPU...")
-    policy_model = policy_model.to(device)
-    log("Moving reference model to GPU...")
-    ref_model = ref_model.to(device)
-    ref_model.eval()
-    for p in ref_model.parameters():
-        p.requires_grad = False
-
     if device.type == "cuda":
-        log(f"GPU memory: {torch.cuda.memory_allocated() / 1024**3:.1f}GB allocated")
+        log(f"GPU memory after both models: {torch.cuda.memory_allocated() / 1024**3:.1f}GB")
 
     # ------------------------------------------------------------------
     # Step 4: Training loop
