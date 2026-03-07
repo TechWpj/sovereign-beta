@@ -1,0 +1,158 @@
+Here is the finalized, updated **Master Execution Guide** for training the Sovereign Titan 14B model. I have completely removed the "minimum" thresholds and optimized the data curation strategy specifically for the elite "Sweet Spot" targets (5,000 SFT examples and ~3,000 DPO pairs) to guarantee maximum performance.
+
+---
+
+# Sovereign Titan 14B: Master Training Regime & Execution Guide
+
+This document outlines the end-to-end pipeline for training a professional, highly autonomous 14B parameter AI agent. It utilizes an 80GB VRAM cloud instance (Lambda Labs) for high-performance training, followed by a conversion pipeline to port the model natively back to a 20GB consumer AMD GPU.
+
+## Phase 1: Hardware & Architecture Strategy
+
+Because you are utilizing an 80GB NVIDIA A100/H100 instance on Lambda Labs for the training phase, you bypass all the memory and hardware bottlenecks associated with local AMD training.
+
+### 1. The Cloud Training Environment (Lambda Labs)
+
+* **Precision:** Train using **Native CUDA** and `bfloat16` (BF16). Do not use 4-bit/8-bit quantization (`bitsandbytes`) or `torch_directml`.
+* **Acceleration:** Enable **Flash Attention 2** in your model loading config. This drastically reduces VRAM usage and speeds up training.
+* **Context Window:** With 80GB VRAM, expand your `max_length` to **4096** or **8192** tokens so the model learns how to parse massive logs and terminal tracebacks.
+
+### 2. The Model Selection (Qwen 2.5 vs. Llama)
+
+* **The Choice:** Use **Qwen2.5-14B-Instruct**. Meta skipped the 10B-30B tier for Llama 3, and DeepSeek-R1 models inject hardcoded `<think>` XML tags that will break Sovereign Titan's regex parsers. Qwen 2.5 natively excels at JSON formatting and strict system prompt adherence.
+* **Required Backend Change:** You must update your inference engine's prompt wrapper. Switch from Llama's `<|start_header_id|>` syntax to Qwen's ChatML syntax (`<|im_start|>system...\n<|im_end|>`).
+
+### 3. The Porting Strategy (Cloud to Local)
+
+* Neural weights are hardware-agnostic. After training on NVIDIA, you will compile the model into a single **GGUF** file using `llama.cpp` scripts.
+* Transfer this GGUF file to your Windows PC. Your local AMD RX 7900 XT will run it natively via the HIP/ROCm backend. Quantizing the final GGUF to **Q8_0** (8-bit) will ensure it fits perfectly into your 20GB VRAM while leaving roughly 6GB for a massive context window.
+
+---
+
+## Phase 2: Data Curation & Volume Requirements
+
+Because you are using a 14B model, data *quality* exponentially outweighs data *quantity*. You will use a two-step training process: **SFT** (Supervised Fine-Tuning to teach format) followed by **DPO** (Direct Preference Optimization to teach professional tone).
+
+### 1. Supervised Fine-Tuning (SFT) Dataset
+
+* **Target Volume (The Sweet Spot):** **5,000 curated examples.**
+* **Data Distribution Strategy:**
+* **1,500 (30%): Tool Calling (Happy Path)** - Flawless execution of standard pipelines (bash, python, browser_interact).
+* **1,500 (30%): Error Recovery (Unhappy Path)** - Model gets a Python traceback or 404 in the `OBSERVATION`, calmly diagnoses it in `THOUGHT`, and tries a new `ACTION`.
+* **1,000 (20%): Complex Reasoning** - Deep architectural explanations and abstract thought without invoking tools.
+* **500 (10%): Refusal & Safety** - Hard, clinical denials of destructive prompts (e.g., "Delete the kernel").
+* **500 (10%): Proactive Background** - Examples of the model initiating chat via SSE during idle states to report on background tasks.
+
+
+
+### 2. Direct Preference Optimization (DPO) Dataset
+
+* **Target Volume (The Sweet Spot):** **2,500 to 3,500 Preference Pairs** (`prompt`, `chosen`, `rejected`).
+* **Engineering "Hard Negatives":** Your `rejected` responses must be plausible but annoying, not complete garbage.
+* *Anti-Sycophancy:* Reject "Sure, I'd be happy to help!" in favor of clinical, direct action execution.
+* *Efficiency:* Reject 4-step meandering workflows in favor of a single, elegant bash command.
+* *Format Bleed:* Reject responses that mix conversational prose into the JSON tool-call schema.
+
+
+* **Length Penalty:** Make your `chosen` answers naturally 20-30% shorter than your `rejected` answers to teach the model to value brevity and speed.
+
+---
+
+## Phase 3: The Execution Pipeline
+
+Training must be done sequentially. **Do not apply DPO directly to the base model.**
+
+### Step 1: Run SFT
+
+Run your standard `train_specialist.py` (updated for CUDA) over your 5,000 SFT examples. You can safely run this for **2 to 3 epochs** to cement the JSON schema formats into the model's weights.
+
+### Step 2: Merge the SFT Model
+
+Use the `peft` library to merge your newly trained SFT LoRA adapters directly into the base Qwen2.5-14B model. Save this merged model to a new directory (e.g., `./titan-14b-sft-merged`). **This directory is your exact starting point for Step 3.**
+
+### Step 3: Run DPO
+
+Use the following highly optimized configuration script to run the Hugging Face `trl` DPOTrainer.
+
+```python
+import torch
+from peft import LoraConfig
+from transformers import AutoModelForCausalLM, AutoTokenizer
+from trl import DPOConfig, DPOTrainer
+
+# 1. Load the MERGED SFT Model 
+model_id = "./titan-14b-sft-merged"
+
+tokenizer = AutoTokenizer.from_pretrained(model_id)
+# CRITICAL FIX: Explicitly set pad token to avoid infinite loop bugs in Qwen
+tokenizer.pad_token = "<|image_pad|>"  
+tokenizer.pad_token_id = 151655
+tokenizer.padding_side = 'right'
+
+# Load with native CUDA, BF16, and Flash Attention 2
+model = AutoModelForCausalLM.from_pretrained(
+    model_id,
+    torch_dtype=torch.bfloat16,
+    device_map="auto",
+    attn_implementation="flash_attention_2"
+)
+
+# 2. LoRA Configuration (Targeting ALL linear layers for maximum logic retention)
+peft_config = LoraConfig(
+    r=64,
+    lora_alpha=128,
+    lora_dropout=0.05,
+    bias="none",
+    task_type="CAUSAL_LM",
+    target_modules=["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]
+)
+
+# 3. DPO Hyperparameters
+dpo_config = DPOConfig(
+    beta=0.1,                          # Divergence penalty: 0.1 is the professional sweet spot
+    learning_rate=5e-6,                # Extremely low LR for DPO stability
+    lr_scheduler_type="cosine",
+    warmup_ratio=0.1,
+    per_device_train_batch_size=4,     # Leveraging 80GB VRAM
+    gradient_accumulation_steps=8,     # Effective Batch Size = 32
+    max_length=4096,                   # Total context window
+    max_prompt_length=2048,            # Max prompt + system prompt length
+    output_dir="./titan-14b-dpo-lora",
+    logging_steps=10,
+    save_steps=100,
+    optim="adamw_torch_fused",         
+    bf16=True,                         
+    remove_unused_columns=False,       
+)
+
+# 4. Initialize Trainer
+trainer = DPOTrainer(
+    model=model,
+    ref_model=None,                    # TRL auto-copies the model to use as reference
+    args=dpo_config,
+    peft_config=peft_config,
+    train_dataset=dataset,             # Dataset containing 'prompt', 'chosen', 'rejected'
+    tokenizer=tokenizer,
+)
+
+# Execute
+trainer.train()
+
+```
+
+### Step 4: Final Merge and Export
+
+Once DPO is complete, merge this final DPO LoRA into your SFT-merged base model. Run `llama.cpp`'s conversion script (`convert_hf_to_gguf.py`) on the result, quantize it to `Q8_0.gguf`, and download it to your Windows machine.
+
+---
+
+## Phase 4: Critical Pre-Flight Checklist & Pitfalls
+
+Before executing your training run, verify these specific technical landmines to prevent wasting compute time on Lambda Labs.
+
+* **[CRITICAL] The EOS/PAD Token Bug:** By default, Qwen 2.5 tokenizers set `pad_token` to be identical to the `eos_token`. Because DPO masks out padding tokens, the model never learns how to stop talking and will infinite-loop. **Fix:** Manually map the `pad_token` to `<|image_pad|>` (ID: 151655) before training, as implemented in the script above.
+* **The TRL "Double EOS" Glitch:** Qwen's ChatML template ends with `<|im_end|>\n`. TRL's data preparer sees the newline character, thinks the sequence is unfinished, and automatically slaps *another* EOS token on. Manually inspect your formatted string dataset to ensure it does not end with `<|im_end|>\n<|im_end|>`.
+* **Strict Epoch Limits:** * SFT can be run for 2 to 3 epochs.
+* **DPO MUST be run for exactly 1 epoch.** If you run DPO for multiple epochs, the model will suffer from "Reward Hacking" and completely forget how to write functional Python code in its attempt to achieve the perfect conversational tone.
+
+
+* **Vibe-Check Your Checkpoints:** DPO can degrade logic if the $\beta$ parameter is slightly off. Set your save steps frequently (e.g., every 50 or 100 steps). Often, the checkpoint saved at 60% to 80% completion is smarter and more stable than the final checkpoint at 100%.
