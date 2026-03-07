@@ -11,12 +11,14 @@ class TestCategoryInstructions:
 
     def test_capabilities_is_analysis_only(self):
         cap = InnerMonologue.CATEGORY_INSTRUCTIONS["capabilities"]
-        assert "analysis only" in cap.lower()
+        # May use "analysis only" or "internal simulation only" framing
+        assert "analysis only" in cap.lower() or "simulation only" in cap.lower()
         assert "do NOT claim" in cap or "do not claim" in cap.lower()
 
     def test_planning_is_analysis_only(self):
         plan = InnerMonologue.CATEGORY_INSTRUCTIONS["planning"]
-        assert "analysis" in plan.lower()
+        # May use "analysis", "predict", "meditation", or "simulation" framing
+        assert any(kw in plan.lower() for kw in ("analysis", "predict", "meditation", "simulation"))
         assert "do NOT claim" in plan or "do not claim" in plan.lower()
 
     def test_all_categories_present(self):

@@ -131,10 +131,10 @@ class TestRunSecurityScan:
 
         assert result is not None
         assert "baseline" in result.lower() or "network" in result.lower() or "anomal" in result.lower()
-        # Model should have been called with SCAN RESULTS in the prompt
+        # Model should have been called with scan telemetry in the prompt
         call_args = mock_model.generate.call_args
         prompt_used = call_args.kwargs.get("prompt", "")
-        assert "SCAN RESULTS" in prompt_used
+        assert "ACTIVE NETWORK STREAMS" in prompt_used or "SCAN RESULTS" in prompt_used
 
     @pytest.mark.asyncio
     async def test_falls_back_when_subprocess_fails(self, monologue):

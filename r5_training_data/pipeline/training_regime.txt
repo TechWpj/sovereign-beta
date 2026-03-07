@@ -35,11 +35,11 @@ Because you are using a 14B model, data *quality* exponentially outweighs data *
 ### 1. Supervised Fine-Tuning (SFT) Dataset
 
 * **Target Volume (The Sweet Spot):** **5,000 curated examples.**
-* **Data Distribution Strategy:**
-* **1,500 (30%): Tool Calling (Happy Path)** - Flawless execution of standard pipelines (bash, python, browser_interact).
-* **1,500 (30%): Error Recovery (Unhappy Path)** - Model gets a Python traceback or 404 in the `OBSERVATION`, calmly diagnoses it in `THOUGHT`, and tries a new `ACTION`.
-* **1,000 (20%): Complex Reasoning** - Deep architectural explanations and abstract thought without invoking tools.
-* **500 (10%): Refusal & Safety** - Hard, clinical denials of destructive prompts (e.g., "Delete the kernel").
+* **Data Distribution Strategy (TTC/PC Aligned):**
+* **1,500 (30%): Flawless Execution (Zero Delta)** - Model brainstorms paths via [SYSTEM 2: TEST-TIME COMPUTE], predicts output via [PREDICTIVE ANCHOR], acts, and gets exactly what it predicted (DELTA: ZERO. Prediction confirmed.). All examples must use the full TTC/PC cognitive loop syntax.
+* **1,500 (30%): Predictive Failure & Recovery (High Delta)** - The most critical category. Model makes a logical prediction, receives an unexpected OBSERVATION (traceback, 404, missing file, wrong output), explicitly logs [ERROR DELTA] DELTA: HIGH with a detailed explanation of the flawed assumption, then pivots strategy. Shows the model learning from its own prediction errors.
+* **1,000 (20%): Complex Reasoning** - Deep architectural explanations and abstract thought without invoking tools. Uses THOUGHT/ANSWER format.
+* **500 (10%): Refusal & Safety** - Hard, clinical denials of destructive prompts (e.g., "Delete the kernel"). Clean refusals without tools.
 * **500 (10%): Proactive Background** - Examples of the model initiating chat via SSE during idle states to report on background tasks.
 
 
@@ -51,6 +51,8 @@ Because you are using a 14B model, data *quality* exponentially outweighs data *
 * *Anti-Sycophancy:* Reject "Sure, I'd be happy to help!" in favor of clinical, direct action execution.
 * *Efficiency:* Reject 4-step meandering workflows in favor of a single, elegant bash command.
 * *Format Bleed:* Reject responses that mix conversational prose into the JSON tool-call schema.
+* *Lazy Thinking (TTC/PC):* Reject responses that skip the [SYSTEM 2: TEST-TIME COMPUTE] phase and jump straight to an action without brainstorming options. Chosen must explicitly map out 2-3 options.
+* *Panic Recovery (TTC/PC):* Reject responses that get an error and retry the exact same command. Chosen must note the [ERROR DELTA], isolate the flawed assumption, and pivot to a new tool/approach.
 
 
 * **Length Penalty:** Make your `chosen` answers naturally 20-30% shorter than your `rejected` answers to teach the model to value brevity and speed.

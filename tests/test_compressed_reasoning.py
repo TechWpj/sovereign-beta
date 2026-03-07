@@ -377,10 +377,12 @@ class TestSystemPromptCompressedThinking:
         assert "ASSESS WHAT YOU KNOW" not in prompt
         assert "CHOOSE TOOLS BY ELIMINATION" not in prompt
 
-    def test_compressed_format_in_tool_calling_prompt(self):
+    def test_ttc_pc_format_in_tool_calling_prompt(self):
+        """TOOL_CALLING uses TTC/PC format instead of compressed THOUGHT."""
         from sovereign_titan.agents.prompts import TOOL_CALLING_PROMPT
-        assert "COMPRESSED THOUGHT FORMAT" in TOOL_CALLING_PROMPT
-        assert "G:<goal>" in TOOL_CALLING_PROMPT
+        assert "SYSTEM 2: TEST-TIME COMPUTE" in TOOL_CALLING_PROMPT
+        assert "PREDICTIVE ANCHOR" in TOOL_CALLING_PROMPT
+        assert "ERROR DELTA" in TOOL_CALLING_PROMPT
 
     def test_compressed_format_in_reasoning_prompt(self):
         from sovereign_titan.agents.prompts import REASONING_PROMPT
