@@ -226,6 +226,10 @@ def create_enhanced_titan(config: Optional[Dict] = None):
     # Plugin manager
     titan.plugins = PluginManager()
 
+    # Novelty Gate (LLM-powered novelty + hallucination filter)
+    from sovereign_titan.cognitive.novelty_gate import NoveltyGate
+    titan._novelty_gate = NoveltyGate()
+
     # Consciousness (Inner Monologue) — must be before API server so it picks them up
     if settings.TITAN_CONSCIOUSNESS_ENABLED:
         titan.inner_monologue = InnerMonologue(config={
@@ -966,6 +970,7 @@ def create_enhanced_titan(config: Optional[Dict] = None):
             ids_engine=titan._ids_engine,
             quantum_layer=titan._quantum_layer,
             consciousness_dialogue=getattr(titan, 'consciousness_dialogue', None),
+            novelty_gate=titan._novelty_gate,
         )
 
     return titan

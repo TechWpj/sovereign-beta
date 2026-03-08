@@ -73,6 +73,8 @@ def monologue():
     m._thoughts = deque(maxlen=100)
     m._mode_efficiency = {mode: deque(maxlen=20) for mode in ConsciousnessMode}
     m._mode_prompt_level = {mode: 0 for mode in ConsciousnessMode}
+    m._novelty_gate = None
+    m._last_kg_additions = deque(maxlen=20)
     return m
 
 

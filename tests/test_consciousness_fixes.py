@@ -70,6 +70,7 @@ def monologue():
     m._broadcast_callbacks = []
     m._broadcast_lock = __import__("threading").Lock()
     m._security_scan_count = 0
+    m._last_scan_indicators = set()
     m._hardware_map = {}
     m._hardware_summary = ""
     m._capabilities_summary = ""
@@ -94,6 +95,8 @@ def monologue():
     m.idle_interval = 90
     m.min_interval = 60
     m.max_tokens = 60
+    m._novelty_gate = None
+    m._last_kg_additions = deque(maxlen=20)
     return m
 
 

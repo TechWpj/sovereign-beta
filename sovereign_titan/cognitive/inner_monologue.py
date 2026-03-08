@@ -29,7 +29,7 @@ import threading
 import time
 from collections import deque
 from datetime import datetime
-from typing import Any, Callable, Deque, Dict, List, Optional, Tuple, TYPE_CHECKING
+from typing import Any, Callable, Deque, Dict, List, Optional, Set, Tuple, TYPE_CHECKING
 
 from sovereign_titan import settings
 from sovereign_titan.cognitive.gpu_scheduler import gpu_scheduler, P2_LOW
@@ -53,6 +53,7 @@ if TYPE_CHECKING:
     from sovereign_titan.cognitive.working_memory import WorkingMemory
     from sovereign_titan.cognitive.metacognitive import MetacognitiveMonitor
     from sovereign_titan.cognitive.temporal_patterns import TemporalPatternStore
+    from sovereign_titan.cognitive.novelty_gate import NoveltyGate
 
 logger = logging.getLogger("InnerMonologue")
 
@@ -380,6 +381,10 @@ class InnerMonologue:
         self._last_plan_cycle: float = 0.0
         self._last_research_cycle: float = 0.0
 
+        # --- Novelty Gate ---
+        self._novelty_gate: Optional["NoveltyGate"] = None
+        self._last_kg_additions: Deque[str] = deque(maxlen=20)
+
         # --- ACT dedup tracking ---
         self._recent_act_descriptions: Deque[str] = deque(maxlen=10)
 
@@ -391,6 +396,7 @@ class InnerMonologue:
 
         # --- NDR deep scan tracking ---
         self._security_scan_count: int = 0
+        self._last_scan_indicators: Set[str] = set()
 
         # --- Self-improvement proposal tracking ---
         self._last_self_improve_time: float = 0.0
@@ -473,6 +479,7 @@ class InnerMonologue:
         proposal_manager=None,
         quantum_layer=None,
         consciousness_dialogue=None,
+        novelty_gate: Optional["NoveltyGate"] = None,
         **kwargs,
     ) -> None:
         """Wire subsystem references so consciousness can drive them."""
@@ -508,6 +515,10 @@ class InnerMonologue:
 
         # Consciousness Dialogue (persistent thread)
         self._consciousness_dialogue = consciousness_dialogue
+
+        # Novelty Gate
+        if novelty_gate is not None:
+            self._novelty_gate = novelty_gate
 
         # Proposal manager for rollback detection
         self._proposal_manager = proposal_manager
@@ -2157,6 +2168,17 @@ class InnerMonologue:
         if not conn_output and not window_output:
             return None  # Both failed — fall back to tool-augmented path
 
+        # --- Indicator-level dedup: suppress model call if scan data unchanged ---
+        current_indicators: Set[str] = set()
+        for line in (conn_output or "").splitlines():
+            stripped = line.strip()
+            if stripped and not stripped.startswith(("---", "Process", "===")):
+                current_indicators.add(stripped)
+        if current_indicators and current_indicators == self._last_scan_indicators:
+            logger.debug("Security scan indicators unchanged — suppressing model call")
+            return None
+        self._last_scan_indicators = current_indicators
+
         # Retrieve last baseline from security sub-ledger
         last_baseline = ""
         try:
@@ -2198,7 +2220,13 @@ class InnerMonologue:
             f"- {anomaly_text}\n\n"
             "Draft a cold, clinical security assessment in 2-4 sentences. Focus "
             "entirely on the Error Delta. If the Delta is zero, state that the "
-            "perimeter is nominal. Do not use tools."
+            "perimeter is nominal. Do not use tools.\n\n"
+            "IMPORTANT: Do NOT invent or name specific malware families unless you "
+            "have concrete evidence (hash, signature, CVE). "
+            "Do NOT attribute traffic to specific processes unless the scan data "
+            "explicitly names them. "
+            "If indicators are unchanged from the previous baseline, state "
+            "'Delta: ZERO — perimeter nominal' and do NOT escalate severity."
         )
 
         # --- Phase 7: Enhanced security pipeline (NetworkMonitor-first) ---
@@ -2293,6 +2321,14 @@ class InnerMonologue:
                 structured_analysis = self._ndr_baseline.build_security_prompt(
                     anomalies, connections,
                 )
+                _hallucination_guard = (
+                    "\n\nIMPORTANT: Do NOT invent or name specific malware families "
+                    "unless you have concrete evidence (hash, signature, CVE). "
+                    "Do NOT attribute traffic to specific processes unless the scan "
+                    "data explicitly names them. "
+                    "If indicators are unchanged from the previous baseline, state "
+                    "'Delta: ZERO — perimeter nominal' and do NOT escalate severity."
+                )
                 if enhanced_sections:
                     enhanced_text = "\n\n".join(enhanced_sections)
                     analysis_prompt = (
@@ -2301,6 +2337,7 @@ class InnerMonologue:
                         "Based on this comprehensive analysis, write a brief security "
                         "assessment (2-4 sentences). Focus on anomalies if any, "
                         "otherwise note the baseline is stable."
+                        + _hallucination_guard
                     )
                 else:
                     analysis_prompt = (
@@ -2308,6 +2345,7 @@ class InnerMonologue:
                         "Based on this structured analysis, write a brief security "
                         "assessment (2-4 sentences). Focus on anomalies if any, "
                         "otherwise note the baseline is stable."
+                        + _hallucination_guard
                     )
 
         # Salience from anomaly level
@@ -2360,6 +2398,17 @@ class InnerMonologue:
         answer = self._clean_thought(answer)
         if not answer or len(answer.strip()) < 10:
             return None
+
+        # Hallucination gate — reject fabricated security claims
+        if self._novelty_gate:
+            h_verdict = await self._novelty_gate.check_hallucination(
+                claim=answer,
+                evidence=analysis_prompt,
+                model=self._model, loop=loop,
+            )
+            if h_verdict == "HALLUCINATED":
+                logger.warning("Security hallucination detected, replacing with safe default")
+                answer = "Delta: ZERO — perimeter nominal. No anomalies supported by scan data."
 
         # Quality gate
         quality_score = None
@@ -2660,6 +2709,16 @@ class InnerMonologue:
         except Exception:
             inquiry = "something new and useful"
 
+        # Novelty gate — redirect textbook topics to experiential learning
+        if self._novelty_gate and inquiry != "something new and useful":
+            n_verdict = await self._novelty_gate.check_novelty(
+                candidate=inquiry,
+                recent_items=known_str.split(", ") if known_str != "very little yet" else [],
+                model=self._model, loop=loop,
+            )
+            if n_verdict == "KNOWN":
+                inquiry = "something unexpected I observed in recent user interactions or runtime events"
+
         self._emit_thought(f"Curious about: {inquiry[:200]}", "learn")
 
         # --- Step 2: Research the topic using tools ---
@@ -2750,6 +2809,18 @@ class InnerMonologue:
                     if subj.lower() in ("sovereign titan", "i", "my system", "this ai"):
                         self._add_self_fact(f"{rel}: {obj}", relation_type="learned_about_self")
                         continue
+                    # Novelty gate — reject KNOWN / DUPLICATE triples
+                    if self._novelty_gate:
+                        triple_str = f"{subj} -- {rel} --> {obj}"
+                        verdict = await self._novelty_gate.check_novelty(
+                            candidate=triple_str,
+                            recent_items=self._last_kg_additions,
+                            model=self._model, loop=loop,
+                        )
+                        if verdict != "NOVEL":
+                            logger.info("KG gate rejected (%s): %s --%s--> %s", verdict, subj, rel, obj)
+                            continue
+                        self._last_kg_additions.append(triple_str)
                     self._knowledge_graph.add_entity(subj, etype)
                     self._knowledge_graph.add_entity(obj, etype)
                     self._knowledge_graph.add_relation(subj, rel, obj)
@@ -2846,6 +2917,18 @@ class InnerMonologue:
                     if subj.lower() in ("sovereign titan", "i", "my system", "this ai"):
                         self._add_self_fact(f"{rel}: {obj}", relation_type="learned_about_self")
                         continue
+                    # Novelty gate — reject KNOWN / DUPLICATE triples
+                    if self._novelty_gate:
+                        triple_str = f"{subj} -- {rel} --> {obj}"
+                        verdict = await self._novelty_gate.check_novelty(
+                            candidate=triple_str,
+                            recent_items=self._last_kg_additions,
+                            model=self._model, loop=loop,
+                        )
+                        if verdict != "NOVEL":
+                            logger.info("KG gate rejected (%s): %s --%s--> %s", verdict, subj, rel, obj)
+                            continue
+                        self._last_kg_additions.append(triple_str)
                     self._knowledge_graph.add_entity(subj, etype)
                     self._knowledge_graph.add_entity(obj, etype)
                     self._knowledge_graph.add_relation(subj, rel, obj)
@@ -3567,6 +3650,21 @@ class InnerMonologue:
                 if self._is_duplicate_act(task_desc):
                     logger.info("ACT: suppressed — duplicate of recent action")
                     return False
+
+                # Hallucination gate: is this task grounded in real context?
+                if self._novelty_gate:
+                    h_verdict = await self._novelty_gate.check_hallucination(
+                        claim=task_desc,
+                        evidence=prompt,
+                        model=self._model, loop=loop,
+                    )
+                    if h_verdict == "HALLUCINATED":
+                        logger.warning("ACT gate rejected hallucinated task: %s", task_desc[:100])
+                        self._emit_thought(
+                            f"Rejected proposed action (not grounded in real system state): {task_desc[:200]}",
+                            "act",
+                        )
+                        return False
 
                 self._emit_thought(f"Acting: {task_desc[:300]}", "act")
 

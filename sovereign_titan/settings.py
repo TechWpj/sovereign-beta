@@ -490,6 +490,9 @@ TITAN_SECURITY_IDS_ENABLED: bool = _bool(os.environ.get("TITAN_SECURITY_IDS_ENAB
 TITAN_SECURITY_IDS_RULES_PATH: str = os.environ.get("TITAN_SECURITY_IDS_RULES_PATH", "")
 """Optional path to custom IDS rules file (JSON)."""
 
+TITAN_SECURITY_ALERT_COOLDOWN: int = int(os.environ.get("TITAN_SECURITY_ALERT_COOLDOWN", "600"))
+"""Seconds to suppress duplicate security alerts for the same indicator (default 10 min)."""
+
 # ---------------------------------------------------------------------------
 # Thompson Sampling Mode Selection (Consciousness Overhaul)
 # ---------------------------------------------------------------------------
@@ -591,3 +594,9 @@ TITAN_QUANTUM_CIRCUIT_LAYERS: int = int(os.environ.get("TITAN_QUANTUM_CIRCUIT_LA
 
 TITAN_QUANTUM_CIRCUIT_PERSIST_PATH: str = os.environ.get("TITAN_QUANTUM_CIRCUIT_PERSIST_PATH", "./titan_quantum_circuit.json")
 """File path for quantum circuit weight persistence."""
+
+# ---------------------------------------------------------------------------
+# Novelty Gate (LLM-powered novelty + hallucination filter)
+# ---------------------------------------------------------------------------
+TITAN_NOVELTY_GATE_ENABLED: bool = _bool(os.environ.get("TITAN_NOVELTY_GATE_ENABLED", "true"))
+"""Enable LLM-powered novelty/hallucination gate for KG ingestion and consciousness loops."""

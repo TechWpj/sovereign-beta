@@ -1277,3 +1277,35 @@ Model outputs [ERROR DELTA: HIGH] → PredictionCaptureEngine.record_event() →
 - Added: `ThinkingBlock` component in MessageBubble.jsx — collapsible purple panel with auto-expand during streaming, auto-collapse when done, pulsing cursor
 - Wired: `addThinkingToLastMessage` through App.jsx → useChat
 - Files: settings.py, agents/react.py, frontend/src/hooks/useConversations.js, frontend/src/hooks/useChat.js, frontend/src/components/MessageBubble.jsx, frontend/src/App.jsx, ARCHITECTURE.md
+
+### [2026-03-07] Security Scan Spiral Fix — Alert Deduplication + Known-Good Allowlist
+- **Root cause**: Security scan cycle (~10 min) re-read same DNS cache, re-triggered same IDS rules, generated duplicate SecurityEvents, and fed the model identical data each cycle. Model escalated language and hallucinated malware families from stale Dish DVR DNS cache entries.
+- Added: `TITAN_SECURITY_ALERT_COOLDOWN` setting (default 600s) — configurable dedup window across all security layers
+- Added: `_KNOWN_GOOD_PARENTS` allowlist in `dns_intel.py` — 27 known-good parent domains (Amazon, Microsoft, Google, Apple, etc.) whose long subdomain labels are legitimate (device IDs, CDN hashes). Skips tunneling and DGA heuristics for these domains.
+- Added: `_reported_threats` dedup dict in `DNSIntelligenceEngine` — suppresses re-reported domain+threat_type within cooldown
+- Added: `_reported_alerts` dedup dict in `IDSEngine.analyze()` — filters duplicate alerts by `rule_id|source_identifier` within cooldown
+- Added: Known-good parent skip in `IDSEngine._eval_dns_txt_payload()` — prevents hex device IDs from matching base64 regex
+- Added: `_last_anomalies` dedup dict in `NDRBaseline.update_baseline()` — suppresses re-reported `process:port:remote` within cooldown
+- Added: Dedup check in `SecurityEventLog.log_event()` — scans recent events for matching `(process, remote, port)` within cooldown
+- Added: `_handled_anomalies` dedup dict in `SecurityResponseEngine.handle_anomalies()` — skips duplicate anomalies within cooldown
+- Added: `_last_scan_indicators` set in `InnerMonologue._run_security_scan()` — suppresses model call entirely when scan indicators are unchanged
+- Added: Anti-hallucination prompt guardrails in all 3 security analysis prompts — instructs model not to invent malware families, not to attribute traffic without evidence, and to report "Delta: ZERO" when baseline unchanged
+- Files: settings.py, security/dns_intel.py, security/ids_engine.py, cognitive/ndr_baseline.py, cognitive/security_events.py, cognitive/security_response.py, cognitive/inner_monologue.py, ARCHITECTURE.md
+
+### [2026-03-07] NoveltyGate — LLM-Powered Novelty + Hallucination Filter
+- **Root cause**: LEARN cycle stored 437 KG entities, most of which were textbook security trivia the model already knew from pretraining weights, near-duplicate clusters, and one outright hallucination. No check was asking "do I already know this?" before committing to persistent state.
+- Added: `cognitive/novelty_gate.py` — `NoveltyGate` class with two async methods:
+  - `check_novelty(candidate, recent_items, model, loop)` → KNOWN | NOVEL | DUPLICATE
+  - `check_hallucination(claim, evidence, model, loop)` → GROUNDED | UNCERTAIN | HALLUCINATED
+  - Both use short structured prompts (temp 0.1, max_tokens 10, P2_LOW GPU priority)
+  - Heuristic fallbacks: Jaccard token overlap >0.7 = DUPLICATE; specific names/CVEs absent from evidence = HALLUCINATED
+- Added: `TITAN_NOVELTY_GATE_ENABLED` setting (default true) — feature flag; when false, methods return pass-through values (NOVEL / GROUNDED)
+- Integrated at 4 call sites in `cognitive/inner_monologue.py`:
+  1. **KG ingestion (fallback path)** in `_do_learn_cycle()` — novelty gate before `kg.add_entity()`/`kg.add_relation()`
+  2. **KG ingestion (tool-augmented path)** in `_extract_and_store_knowledge()` — same novelty gate
+  3. **Security scan** in `_run_security_scan()` — hallucination gate after model generates assessment, replaces fabricated claims with safe default
+  4. **ACT cycle** in `_do_act_cycle()` — hallucination gate on proposed tasks before execution, rejects ungrounded actions
+  5. **LEARN inquiry topic** in `_do_learn_cycle()` — novelty gate redirects textbook topics to experiential learning
+- Added: `_last_kg_additions: Deque[str]` (maxlen=20) in InnerMonologue for recent KG addition tracking
+- Wired: NoveltyGate instantiated in `cli/entry.py`, passed via `wire_subsystems(novelty_gate=...)`
+- Files: cognitive/novelty_gate.py (NEW), settings.py, cognitive/inner_monologue.py, cli/entry.py, tests/test_novelty_gate.py (NEW), ARCHITECTURE.md
