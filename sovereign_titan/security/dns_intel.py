@@ -119,6 +119,40 @@ class DNSReport:
         return "\n".join(lines)
 
 
+# Known-good parent domains whose subdomains legitimately have long labels
+# (e.g., Amazon Minerva device IDs are 64-char SHA-256 hashes under a2z.com).
+# Domains ending with these parents skip tunneling and DGA heuristics.
+_KNOWN_GOOD_PARENTS: Set[str] = {
+    "a2z.com",
+    "amazonaws.com",
+    "amazon.com",
+    "windows.com",
+    "microsoft.com",
+    "microsoftonline.com",
+    "apple.com",
+    "icloud.com",
+    "google.com",
+    "googleapis.com",
+    "gstatic.com",
+    "cloudfront.net",
+    "akamaiedge.net",
+    "akadns.net",
+    "azureedge.net",
+    "trafficmanager.net",
+    "office.com",
+    "office365.com",
+    "live.com",
+    "outlook.com",
+    "xboxlive.com",
+    "xbox.com",
+    "skype.com",
+    "msn.com",
+    "bing.com",
+    "windowsupdate.com",
+    "digicert.com",
+}
+
+
 class DNSIntelligenceEngine:
     """DNS intelligence and threat detection engine."""
 
@@ -126,6 +160,7 @@ class DNSIntelligenceEngine:
         self._threat_domains: Set[str] = set(_BUILTIN_THREAT_DOMAINS)
         self._query_history: Dict[str, List[float]] = defaultdict(list)
         self._threat_feed_path = threat_feed_path
+        self._reported_threats: Dict[str, float] = {}
 
         # Load user-provided threat feed
         if threat_feed_path:
@@ -168,6 +203,9 @@ class DNSIntelligenceEngine:
         if dns_records is None:
             dns_records = self.dump_dns_cache()
 
+        from sovereign_titan import settings
+        cooldown = getattr(settings, "TITAN_SECURITY_ALERT_COOLDOWN", 600)
+
         threats: List[ThreatIndicator] = []
         tunneling_suspects: List[str] = []
         domain_counts: Dict[str, int] = defaultdict(int)
@@ -183,17 +221,17 @@ class DNSIntelligenceEngine:
 
             # Check threat feeds
             threat = self._check_threat_feed(domain)
-            if threat:
+            if threat and not self._is_recently_reported(domain, "feed", now, cooldown):
                 threats.append(threat)
 
             # Check suspicious TLDs
             tld_threat = self._check_suspicious_tld(domain)
-            if tld_threat:
+            if tld_threat and not self._is_recently_reported(domain, "tld", now, cooldown):
                 threats.append(tld_threat)
 
             # Check for DGA-like domains
             dga_threat = self._check_dga(domain)
-            if dga_threat:
+            if dga_threat and not self._is_recently_reported(domain, "dga", now, cooldown):
                 threats.append(dga_threat)
 
         # Tunneling detection
@@ -202,14 +240,15 @@ class DNSIntelligenceEngine:
             self._query_history[domain] = recent  # Cleanup old entries
 
             if self._is_tunneling_suspect(domain, recent):
-                tunneling_suspects.append(domain)
-                threats.append(ThreatIndicator(
-                    domain=domain,
-                    threat_type="tunneling",
-                    confidence=0.7,
-                    description=f"Possible DNS tunneling: {len(recent)} queries in 60s with long labels",
-                    evidence={"query_count_60s": len(recent)},
-                ))
+                if not self._is_recently_reported(domain, "tunnel", now, cooldown):
+                    tunneling_suspects.append(domain)
+                    threats.append(ThreatIndicator(
+                        domain=domain,
+                        threat_type="tunneling",
+                        confidence=0.7,
+                        description=f"Possible DNS tunneling: {len(recent)} queries in 60s with long labels",
+                        evidence={"query_count_60s": len(recent)},
+                    ))
 
         # DoH detection
         doh_detected = False
@@ -401,6 +440,10 @@ class DNSIntelligenceEngine:
 
         Heuristic: high consonant ratio + long random-looking label.
         """
+        # Skip known-good parent domains
+        if DNSIntelligenceEngine._has_known_good_parent(domain):
+            return None
+
         # Get the main label (second-level domain)
         parts = domain.split(".")
         if len(parts) < 2:
@@ -439,8 +482,20 @@ class DNSIntelligenceEngine:
         return None
 
     @staticmethod
+    def _has_known_good_parent(domain: str) -> bool:
+        """Check if domain ends with a known-good parent domain."""
+        for parent in _KNOWN_GOOD_PARENTS:
+            if domain == parent or domain.endswith("." + parent):
+                return True
+        return False
+
+    @staticmethod
     def _is_tunneling_suspect(domain: str, recent_queries: List[float]) -> bool:
         """Check if domain shows DNS tunneling patterns."""
+        # Skip known-good parent domains — their long labels are legitimate
+        if DNSIntelligenceEngine._has_known_good_parent(domain):
+            return False
+
         # High query rate
         if len(recent_queries) > 20:
             return True
@@ -461,6 +516,17 @@ class DNSIntelligenceEngine:
             remote_port = getattr(conn, "remote_port", 0)
             if remote_port == 443 and remote_addr in DOH_PROVIDER_IPS:
                 return True
+        return False
+
+    def _is_recently_reported(
+        self, domain: str, threat_type: str, now: float, cooldown: float,
+    ) -> bool:
+        """Return True if this domain+threat_type was reported within cooldown."""
+        key = f"{domain}|{threat_type}"
+        last = self._reported_threats.get(key)
+        if last is not None and (now - last) < cooldown:
+            return True
+        self._reported_threats[key] = now
         return False
 
     def _load_threat_feed(self, path: str) -> None:

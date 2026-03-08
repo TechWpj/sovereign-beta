@@ -163,6 +163,7 @@ class IDSEngine:
         self._rules: Dict[str, IDSRule] = {}
         self._alerts: List[IDSAlert] = []
         self._max_alerts: int = 1000
+        self._reported_alerts: Dict[str, float] = {}
 
         # Tracking state for behavioral rules
         self._port_scan_tracker: Dict[str, Dict[str, Any]] = defaultdict(
@@ -203,6 +204,20 @@ class IDSEngine:
                 if new_alerts:
                     alerts.extend(new_alerts)
                     rules_triggered.add(rule_id)
+
+        # Deduplicate alerts within cooldown window
+        from sovereign_titan import settings
+        cooldown = getattr(settings, "TITAN_SECURITY_ALERT_COOLDOWN", 600)
+        deduped: List[IDSAlert] = []
+        for alert in alerts:
+            source_id = alert.evidence.get("domain", "") or alert.source_ip
+            key = f"{alert.rule_id}|{source_id}"
+            last = self._reported_alerts.get(key)
+            if last is not None and (now - last) < cooldown:
+                continue
+            self._reported_alerts[key] = now
+            deduped.append(alert)
+        alerts = deduped
 
         # Store alerts
         self._alerts.extend(alerts)
@@ -571,13 +586,24 @@ class IDSEngine:
         if not dns_records:
             return []
 
+        from sovereign_titan.security.dns_intel import _KNOWN_GOOD_PARENTS
+
         alerts: List[IDSAlert] = []
         base64_pattern = re.compile(r"^[A-Za-z0-9+/]{50,}={0,2}$")
 
         for record in dns_records:
             data = getattr(record, "data", "")
-            domain = getattr(record, "domain", "")
+            domain = getattr(record, "domain", "").lower().rstrip(".")
             record_type = getattr(record, "record_type", "")
+
+            # Skip domains under known-good parents
+            skip = False
+            for parent in _KNOWN_GOOD_PARENTS:
+                if domain == parent or domain.endswith("." + parent):
+                    skip = True
+                    break
+            if skip:
+                continue
 
             # Check domain labels for base64
             parts = domain.split(".")

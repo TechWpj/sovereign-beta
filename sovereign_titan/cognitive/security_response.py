@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import logging
 import subprocess
-from typing import Any, Callable, List, Optional
+import time
+from typing import Any, Callable, Dict, List, Optional
 
 from sovereign_titan import settings
 from sovereign_titan.cognitive.security_events import SecurityEvent, SecurityEventLog
@@ -61,6 +62,7 @@ class SecurityResponseEngine:
     ) -> None:
         self._event_log = event_log
         self._broadcast = broadcast_callback
+        self._handled_anomalies: Dict[str, float] = {}
 
     # ------------------------------------------------------------------
     # Safe-process list
@@ -106,6 +108,8 @@ class SecurityResponseEngine:
         """
         events: List[SecurityEvent] = []
         safe_processes = self._get_safe_processes()
+        now = time.time()
+        cooldown = getattr(settings, "TITAN_SECURITY_ALERT_COOLDOWN", 600)
 
         for anomaly in anomalies:
             score: float = getattr(anomaly, "score", 0.0)
@@ -124,6 +128,13 @@ class SecurityResponseEngine:
             remote: str = getattr(anomaly, "remote", "")
             port: int = getattr(anomaly, "port", 0)
             reason: str = getattr(anomaly, "reason", "")
+
+            # --- dedup: skip if handled within cooldown --------------------
+            anomaly_key = f"{process}:{remote}:{port}"
+            last_handled = self._handled_anomalies.get(anomaly_key)
+            if last_handled is not None and (now - last_handled) < cooldown:
+                continue
+            self._handled_anomalies[anomaly_key] = now
 
             # --- create event ----------------------------------------------
             event = SecurityEvent(

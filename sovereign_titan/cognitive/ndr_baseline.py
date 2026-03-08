@@ -141,6 +141,7 @@ class NDRBaseline:
         self._reputations: Dict[str, ProcessReputation] = {}
         self._scan_count: int = 0
         self._last_scan: float = 0.0
+        self._last_anomalies: Dict[str, float] = {}
 
         self._load()
 
@@ -211,7 +212,9 @@ class NDRBaseline:
             time_of_day = _get_time_period()
 
         self._scan_count += 1
-        self._last_scan = time.time()
+        now = time.time()
+        self._last_scan = now
+        cooldown = getattr(settings, "TITAN_SECURITY_ALERT_COOLDOWN", 600)
         anomalies: List[Anomaly] = []
 
         for conn in connections:
@@ -232,6 +235,13 @@ class NDRBaseline:
             # Score this connection for anomalousness
             anomaly_score = self.score_anomaly(process, port, time_of_day)
             if anomaly_score >= 0.3:
+                # Suppress if reported within cooldown window
+                anomaly_key = f"{process}:{port}:{remote}"
+                last_reported = self._last_anomalies.get(anomaly_key)
+                if last_reported is not None and (now - last_reported) < cooldown:
+                    continue
+                self._last_anomalies[anomaly_key] = now
+
                 level = self._get_level(anomaly_score)
                 reason_parts = []
                 if is_new:

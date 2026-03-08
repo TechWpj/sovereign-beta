@@ -88,7 +88,28 @@ class SecurityEventLog:
     # ------------------------------------------------------------------
 
     def log_event(self, event: SecurityEvent) -> SecurityEvent:
-        """Append an event, persist, and return it."""
+        """Append an event, persist, and return it.
+
+        Skips duplicate events (same process, remote, port) within
+        the TITAN_SECURITY_ALERT_COOLDOWN window.
+        """
+        from sovereign_titan import settings
+        cooldown = getattr(settings, "TITAN_SECURITY_ALERT_COOLDOWN", 600)
+        cutoff = time.time() - cooldown
+
+        # Scan recent events for duplicates
+        for existing in reversed(self._events):
+            if existing.timestamp < cutoff:
+                break
+            if (existing.process == event.process
+                    and existing.remote == event.remote
+                    and existing.port == event.port):
+                logger.debug(
+                    "Suppressed duplicate security event: %s -> %s:%s",
+                    event.process, event.remote, event.port,
+                )
+                return existing  # Return the earlier event, don't append
+
         self._events.append(event)
         # Enforce bound — keep the most recent events
         if len(self._events) > _MAX_EVENTS:
