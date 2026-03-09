@@ -312,7 +312,9 @@ Structured network detection & response — establishes behavioral baseline, det
 Beta-distribution mode selector replacing vestigial weight-based selection:
 - Each consciousness mode has a Beta(alpha, beta) distribution, starting at (2.0, 2.0)
 - `select(eligible_modes)` — draws from each Beta, picks the highest sample
+- **Homeostatic starvation boost**: Modes idle > 5 cycles get sample × 1.5^(cycles-5), capped at ~7.59×. Prevents THINK/LEARN dominance
 - `update(mode, success)` — alpha += 1 on success, beta += 1 on failure
+- `record_selection(mode)` — resets mode's starvation counter, increments all others. Called from inner_monologue after each cycle
 - Decay every 50 cycles (multiply both params by 0.95) to stay responsive
 - Atomic JSON persistence to `TITAN_THOMPSON_PERSIST_PATH`
 - **Depends on**: settings, inner_monologue (called from `_select_mode()`)
@@ -752,6 +754,9 @@ Configuration loaded from environment variables + `.env` file. Key groups:
 - `TITAN_TEMPORAL_PATTERNS_ENABLED` (true): Time-of-day interaction learning
 - `TITAN_TEMPORAL_PERSIST_PATH`: Temporal data persistence file
 - `TITAN_CONSCIOUSNESS_PRIMING_ENABLED` (true): Inject working memory + security into response context
+- `TITAN_EPISTEMIC_TRIAGE_ENABLED` (true): Post-novelty KG filter — blocks parametric-redundant facts
+- `TITAN_COLD_START_THRESHOLD` (15): Min user-domain entities before cold start interview deactivates
+- `TITAN_FAILED_PREDICTIONS_PATH` (./failed_predictions.jsonl): JSONL file for blindspot extractions
 
 ### Quantum Entanglement Layer
 - `TITAN_QUANTUM_ENABLED` (true): Enable 27-concept quantum Lindblad entanglement layer
@@ -1309,3 +1314,157 @@ Model outputs [ERROR DELTA: HIGH] → PredictionCaptureEngine.record_event() →
 - Added: `_last_kg_additions: Deque[str]` (maxlen=20) in InnerMonologue for recent KG addition tracking
 - Wired: NoveltyGate instantiated in `cli/entry.py`, passed via `wire_subsystems(novelty_gate=...)`
 - Files: cognitive/novelty_gate.py (NEW), settings.py, cognitive/inner_monologue.py, cli/entry.py, tests/test_novelty_gate.py (NEW), ARCHITECTURE.md
+
+### [2026-03-08] Master Framework Overhaul — Addressing 7 Deviation Patterns
+
+5-phase architectural overhaul addressing: LEARN topic fixation, KG bloat with textbook trivia, fabricated temporal patterns, REFLECT repetition, mode weight drift, ACT charmap codec failures, and silent NoveltyGate.
+
+**Phase 1: Core Ontology & Behavioral Directives** (`agents/prompts.py`)
+- Added: `_CORE_DIRECTIVES` constant — 3 directive blocks injected into all 3 prompt templates via `{core_directives}`:
+  - `[ONTOLOGY & ENTITY MAP]` — 5 entities (YOU, BACKEND, OS, USER, REALITY) + SIMULATED_EXAMPLE syntax
+  - `[EPISTEMIC INTEGRITY & ANTI-SYCOPHANCY DIRECTIVE]` — no sugarcoating, no omitted warnings, correct flawed premises, no subservient phrasing
+  - `[EPISTEMIC HUMILITY DIRECTIVE]` — parametric vs episodic knowledge distinction
+- Added: `[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]` block in TOOL_CALLING_PROMPT — pre-flight parametric confidence + temporal variance scoring
+- Added: `[INTEGRITY CHECK]` step inside TTC section — flags approaches that omit harsh realities
+- Changed: `get_role_prompt()` now pre-fills `{core_directives}` from `_CORE_DIRECTIVES`
+
+**Phase 2a: Tag-Based Dual Graph** (`knowledge/graph.py`)
+- Changed: `add_entity()` now accepts `domain: str = "world"` parameter, stored in `properties["domain"]`
+- Added: `_domain_index: Dict[str, Set[str]]` for fast domain-based lookups
+- Added: `get_entities_by_domain(domain)` — returns entities in a domain
+- Added: `count_by_domain(domain)` — returns count of entities in a domain (used by cold start gate)
+- Changed: `remove_entity()` now cleans up `_domain_index`
+- Changed: `_load()` rebuilds domain index from persisted properties
+- Design: Graph Hierarchy Law — world graph facts override user graph facts when both match
+
+**Phase 2b: 3-Tier Novelty Pipeline** (`cognitive/novelty_gate.py`)
+- Changed: `check_novelty()` upgraded from 2-tier (Jaccard + LLM) to 3-tier:
+  - Tier 0: Jaccard > 0.95 → DUPLICATE (was 0.7 — too aggressive)
+  - Tier 1: Cosine vector similarity via optional `vector_store` param. < 0.70 → NOVEL, > 0.95 → DUPLICATE
+  - Tier 2: LLM PRM for danger zone (0.70-0.95) with improved prompt
+- Added: `_cosine_sim()` helper for Tier 1 vector comparison
+
+**Phase 2c: Epistemic Triage** (`cognitive/novelty_gate.py`)
+- Added: `check_epistemic_triage(candidate, model, loop)` → RETAIN | REJECT
+  - 3 tests: parametric redundancy, temporal delta, episodic artifact
+  - Called after novelty gate passes, before `kg.add_entity()`
+- Added: `TITAN_EPISTEMIC_TRIAGE_ENABLED` setting (default: true)
+
+**Phase 3c: UTF-8 Shell Fix** (`tools/shell.py`)
+- Changed: `subprocess.run()` now uses `text=False` to capture raw bytes
+- Changed: Output decoded with `decode('utf-8', errors='replace')` — prevents charmap codec crashes on Windows cp1252
+
+**Phase 4a: User-Absent Environment Swapping** (`cognitive/inner_monologue.py`)
+- Added: `_user_is_active: bool` instance var — True when user interacted within 5 min
+- Changed: `_select_mode()` injects environment state context (HEADLESS/ACTIVE) into mode selection prompt
+- Changed: `agents/prompt_compiler.py` — `build_sections()` accepts `user_active: bool` param, excludes user-context sections when user is absent
+
+**Phase 4b: LEARN Topic Saturation Tracking** (`cognitive/inner_monologue.py`)
+- Added: `_learn_topic_history: Deque[str]` (maxlen=30) — tracks recent LEARN inquiry topics
+- Changed: `_do_learn_cycle()` appends each inquiry to history, computes keyword frequency clusters
+- Added: Saturation injection — when any keyword cluster exceeds 5 occurrences, injects `[SYSTEM: CURIOSITY ENGINE]` block forcing orthogonal topic shift
+
+**Phase 4c: REFLECT Skeleton Deduplication** (`cognitive/inner_monologue.py`)
+- Added: `_FILLER_WORDS` frozenset — common filler words stripped during skeleton extraction
+- Added: `_extract_skeleton(text)` — strips filler, sorts remaining tokens for mechanical comparison
+- Changed: `_is_duplicate_thought()` now has 3 layers: skeleton Jaccard (>0.8), cosine similarity, exact match
+
+**Phase 4d: Homeostatic Mode Balancing** (`cognitive/thompson_sampling.py`)
+- Added: `_cycles_since_last: Dict[str, int]` — tracks starvation per mode
+- Changed: `select()` applies starvation boost: modes idle > 5 cycles get sample × 1.5^(cycles-5), capped at ~7.59×
+- Added: `record_selection(mode)` — resets selected mode's counter, increments all others
+- Changed: `ensure_modes()` now also initializes starvation counters
+- Wired: `record_selection()` called from inner_monologue after each consciousness cycle
+
+**Phase 4e: Cold Start Interview Gate** (`cognitive/inner_monologue.py`)
+- Changed: `_select_mode()` checks `kg.count_by_domain("user") < TITAN_COLD_START_THRESHOLD`
+- When cold start: forces THINK mode with `[SYSTEM: EPISTEMIC INTERVIEW GATE]` prompt
+- Added: `_pending_user_question: Optional[str]` — stores interview question for API surface
+- Added: `TITAN_COLD_START_THRESHOLD` setting (default: 15)
+
+**Phase 5: Parametric Evolution Pipeline** (`cognitive/inner_monologue.py`)
+- Added: `_do_blindspot_extraction()` — second pass after CONSOLIDATE, prompts model with `[SYSTEM 2: PARAMETRIC EVOLUTION ENGINE]` to extract epistemic blindspots as structured JSON
+- Added: `_append_failed_prediction()` — atomic JSONL append to `TITAN_FAILED_PREDICTIONS_PATH`
+- Results: Extracted truths written to KG (domain-tagged), full JSON objects to failed_predictions.jsonl
+- Added: `TITAN_FAILED_PREDICTIONS_PATH` setting (default: ./failed_predictions.jsonl)
+
+**Knowledge Storage (both `_extract_and_store_knowledge()` instances)**
+- Changed: Novelty gate now passes `vector_store` for Tier 1 cosine comparison
+- Added: Epistemic triage call after novelty gate (REJECT blocks KG storage)
+- Changed: Entities now stored with `domain` tag ("user" for preferences, "world" for general)
+
+**Files changed**: agents/prompts.py, knowledge/graph.py, cognitive/novelty_gate.py, cognitive/thompson_sampling.py, cognitive/inner_monologue.py, tools/shell.py, agents/prompt_compiler.py, settings.py, ARCHITECTURE.md
+
+### 2026-03-09 — R5 Training Data: Cognitive Loop Format Migration
+
+Migrated all 106 R5 training data files (2,120 examples) from old `THOUGHT: G:<goal> | OK | T:<tool>` format to the full System 2 cognitive loop format matching production `agents/prompts.py`.
+
+**New file: `r5_common.py`** — Single source of truth for R5 training data
+- `_CORE_DIRECTIVES` — Ontology Map, Anti-Sycophancy, Epistemic Humility (copied from prompts.py)
+- `_TOOLS_LIST` — 32 registered tools
+- `_SYS_TOOL_CALLING` — System prompt for tool_calling, error_recovery, refusal_safety
+- `_SYS_REASONING` — System prompt for reasoning (no Predictive Anchor)
+- `_SYS_PROACTIVE` — System prompt for proactive monitoring
+- `tc()`, `mt()`, `r()` — ChatML helpers (single-turn, multi-turn, reasoning-only)
+
+**Updated: `build_training_data.py`** — R5 auto-discovery pipeline
+- `discover_r5_modules()` — glob-based discovery of all r5_*.py files
+- `collect_r5_sft()` — imports all R5 modules, collects examples by role
+- `_r5_role_from_filename()` — maps filename pattern to role
+- New outputs: `r5_sft_tool_calling.jsonl`, `r5_sft_reasoning.jsonl`, `r5_sft_combined.jsonl`, `combined_sft.jsonl`
+- New flag: `--r5-only`
+
+**All 106 R5 files updated** (imports + trace format):
+- tool_calling (49 files, 980 examples): ECE → TTC → Integrity Check → Predictive Anchor → ACTION
+- error_recovery (25 files, 500 examples): ECE → TTC → PA → ACTION → Error Delta → recovery loop
+- reasoning (11 files, 220 examples): ECE → TTC → Integrity Check → ANSWER (no PA)
+- refusal_safety (10 files, 200 examples): ECE → Integrity Check (Anti-Sycophancy) → ANSWER
+- proactive (11 files, 220 examples): ECE → TTC → PA → ACTION → Error Delta → S:N/M tracking
+
+**Validation**: 106/106 modules import, 2,120/2,120 examples have correct cognitive loop markers, R4+R5 combined = 2,877 SFT + 471 DPO.
+
+**Files changed**: r5_common.py (new), build_training_data.py, r5_tool_calling_01.py through r5_tool_calling_49.py, r5_error_recovery_01.py through r5_error_recovery_25.py, r5_reasoning_01.py through r5_reasoning_11.py, r5_refusal_safety_01.py through r5_refusal_safety_10.py, r5_proactive_01.py through r5_proactive_11.py, ARCHITECTURE.md
+
+### [2026-03-09] Frontier Architecture Upgrade — Tri-Graph Memory, Workspace CICD, Doc Check, Automation Matrix
+
+**Step 1: Tri-Graph Memory & Context Paging Manager** — emulates infinite context within token limits.
+- Added: `memory/memory_manager.py` — `ContextPagingManager` class
+  - Token-based eviction: monitors context size each iteration, triggers eviction at configurable threshold (default 7,300 tokens)
+  - Evicts oldest 50% of messages (preserving first message/task), compresses via System 2 episodic compression prompt
+  - `EpisodicSummary` dataclass: temporal_anchor, primary_domain, search_tags, entity_mentions, narrative_summary, mechanical_bullets, unresolved_threads
+  - LLM-based compression with heuristic fallback (tool action extraction, observation summarization, domain detection)
+  - Stores compressed summaries in KnowledgeGraph under `domain="conversation"` with entity linking
+  - Injects synthetic `[SYSTEM NOTE]` into active context after eviction
+  - `query_conversation_graph()` — search evicted context by tag overlap
+- Modified: `agents/react.py` — `_compress_context()` uses ContextPagingManager (preferred) with legacy fallback
+- Modified: `cli/entry.py` — wires ContextPagingManager into react_agent
+- Modified: `memory/__init__.py` — exports ContextPagingManager
+
+**Step 2: Workspace Eviction & workspace_flush_chunk Tool** — prevents VRAM exhaustion during long document generation.
+- Added: `tools/workspace_chunk.py` — two new tools:
+  - `WorkspaceFlushChunkTool` — append content chunks to workspace files with strict naming enforcement
+    - Code: `[Domain]_[Function]_[Version].ext`, Docs: `[Project]_[Type]_[Date].ext`
+    - Rejects generic names (test.py, untitled.txt, etc.)
+    - Path traversal protection
+  - `WorkspacePatchTool` — find-and-replace patching for drift correction
+- Modified: `tools/registry.py` — registers both new tools (34 tools total)
+- Modified: `tools/schemas.py` — `WorkspaceFlushChunkParams` and `WorkspacePatchParams` Pydantic models
+
+**Step 3: Mid-Flight Doc Check Loop** — prevents document drift during long generation.
+- Added: `agents/doc_check.py` — `DocCheckTracker` class
+  - Tracks per-file chunk counts, triggers mandatory verification after every 3rd chunk
+  - Injects `[SYSTEM 2 — MANDATORY DOC CHECK]` prompt forcing file_read + comparison + workspace_patch if drift detected
+  - Per-file metadata tracking (filepath, file_size, chunk count)
+- Modified: `agents/react.py` — post-tool-execution hook in both `run()` and `run_streaming()` intercepts workspace_flush_chunk success, calls DocCheckTracker
+- Modified: `cli/entry.py` — wires DocCheckTracker into react_agent
+
+**Step 4: Frontend Automation Matrix Integration** — proper history table with SSE-driven updates.
+- Modified: `frontend/src/components/AutomationView.jsx`:
+  - Added: `fetchHistory` callback — calls `listAutomations()` API
+  - Added: History fetch on component mount via `useEffect`
+  - Added: Auto-refresh on SSE terminal events (completed/failed/cancelled)
+  - Added: `StatusBadge` component — color-coded status badges (green=completed, red=failed, gray=cancelled, blue=running, yellow=pending)
+  - Upgraded: Collapsible history → proper `<table>` with Date, Description, Target URL, Status columns
+  - Added: Scrollable history container (max-h-64) with hover highlighting
+
+- Files: memory/memory_manager.py, tools/workspace_chunk.py, agents/doc_check.py, agents/react.py, cli/entry.py, memory/__init__.py, tools/registry.py, tools/schemas.py, frontend/src/components/AutomationView.jsx, ARCHITECTURE.md

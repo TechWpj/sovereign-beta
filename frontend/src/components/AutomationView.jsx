@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { Play, Square, Check, AlertTriangle, Loader, ChevronDown, ChevronRight, Image, Eye, EyeOff, KeyRound } from 'lucide-react';
-import { startAutomation, confirmAutomation, cancelAutomation } from '../api/client';
+import { startAutomation, confirmAutomation, cancelAutomation, listAutomations } from '../api/client';
 import { getApiKey } from '../lib/storage';
 
 const STATUS_ICONS = {
@@ -140,6 +140,23 @@ function FieldReview({ fields, onConfirm, onCancel }) {
   );
 }
 
+const STATUS_BADGES = {
+  completed: { label: 'Completed', className: 'bg-green-500/20 text-green-400 border-green-500/30' },
+  failed: { label: 'Failed', className: 'bg-red-500/20 text-red-400 border-red-500/30' },
+  cancelled: { label: 'Cancelled', className: 'bg-gray-500/20 text-gray-400 border-gray-500/30' },
+  running: { label: 'Running', className: 'bg-blue-500/20 text-blue-400 border-blue-500/30' },
+  pending: { label: 'Pending', className: 'bg-yellow-500/20 text-yellow-400 border-yellow-500/30' },
+};
+
+function StatusBadge({ status }) {
+  const badge = STATUS_BADGES[status] || STATUS_BADGES.pending;
+  return (
+    <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${badge.className}`}>
+      {badge.label}
+    </span>
+  );
+}
+
 export default function AutomationView() {
   const [input, setInput] = useState('');
   const [headless, setHeadless] = useState(false);
@@ -150,6 +167,22 @@ export default function AutomationView() {
   const [historyExpanded, setHistoryExpanded] = useState(false);
   const logRef = useRef(null);
   const eventSourceRef = useRef(null);
+
+  // Fetch history from backend
+  const fetchHistory = useCallback(async () => {
+    try {
+      const data = await listAutomations();
+      const tasks = data.tasks || data || [];
+      setHistory(tasks);
+    } catch (err) {
+      console.warn('Failed to fetch automation history:', err);
+    }
+  }, []);
+
+  // Fetch history on mount
+  useEffect(() => {
+    fetchHistory();
+  }, [fetchHistory]);
 
   // Auto-scroll log
   useEffect(() => {
@@ -188,6 +221,7 @@ export default function AutomationView() {
         if (data.type === 'completed' || data.type === 'failed' || data.type === 'cancelled') {
           setActiveTask(prev => prev ? { ...prev, state: data.type } : prev);
           es.close();
+          fetchHistory();
         }
       } catch { /* skip malformed */ }
     };
@@ -195,7 +229,7 @@ export default function AutomationView() {
     es.onerror = () => {
       es.close();
     };
-  }, []);
+  }, [fetchHistory]);
 
   const handleStart = async () => {
     if (!input.trim()) return;
@@ -340,23 +374,52 @@ export default function AutomationView() {
         </div>
       </div>
 
-      {/* History (collapsed) */}
+      {/* History table */}
       {history.length > 0 && (
         <div className="border-t border-titan-border px-4 py-2">
           <button
             onClick={() => setHistoryExpanded(!historyExpanded)}
-            className="flex items-center gap-1 text-xs text-titan-text-muted hover:text-titan-text"
+            className="flex items-center gap-1 text-sm font-medium text-titan-text-muted hover:text-titan-text mb-2"
           >
-            {historyExpanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-            {history.length} previous automation{history.length > 1 ? 's' : ''}
+            {historyExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+            Automation History ({history.length})
           </button>
           {historyExpanded && (
-            <div className="mt-2 space-y-1">
-              {history.map((h, i) => (
-                <div key={i} className="text-xs text-titan-text-muted py-1">
-                  {h.description} — {h.state}
-                </div>
-              ))}
+            <div className="overflow-x-auto max-h-64 overflow-y-auto">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="border-b border-titan-border text-left text-titan-text-muted">
+                    <th className="py-2 px-2 font-medium">Date</th>
+                    <th className="py-2 px-2 font-medium">Description</th>
+                    <th className="py-2 px-2 font-medium">Target URL</th>
+                    <th className="py-2 px-2 font-medium text-right">Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {history.map((h, i) => {
+                    const date = h.created_at || h.timestamp
+                      ? new Date(h.created_at || h.timestamp).toLocaleString()
+                      : '—';
+                    const desc = h.description || h.instruction || h.task || '—';
+                    const url = h.target_url || h.url || '—';
+                    const state = h.state || h.status || 'pending';
+                    return (
+                      <tr key={h.task_id || i} className="border-b border-titan-border/50 hover:bg-titan-surface/50">
+                        <td className="py-1.5 px-2 text-titan-text-muted whitespace-nowrap">{date}</td>
+                        <td className="py-1.5 px-2 text-titan-text max-w-xs truncate" title={desc}>{desc}</td>
+                        <td className="py-1.5 px-2 text-titan-accent max-w-xs truncate" title={url}>
+                          {url !== '—' ? (
+                            <a href={url} target="_blank" rel="noopener noreferrer" className="hover:underline">{url}</a>
+                          ) : '—'}
+                        </td>
+                        <td className="py-1.5 px-2 text-right">
+                          <StatusBadge status={state} />
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
           )}
         </div>

@@ -31,6 +31,7 @@ from sovereign_titan.tools.port_scanner import PortScannerTool
 from sovereign_titan.tools.ids_tool import IDSTool
 from sovereign_titan.tools.ui_inspect import UIInspectTool
 from sovereign_titan.tools.verify_screen import VerifyScreenTool
+from sovereign_titan.tools.workspace_chunk import WorkspaceFlushChunkTool, WorkspacePatchTool
 
 
 class ToolRegistry:
@@ -78,6 +79,8 @@ class ToolRegistry:
             IDSTool(),
             UIInspectTool(),
             VerifyScreenTool(),
+            WorkspaceFlushChunkTool(),
+            WorkspacePatchTool(),
         ]
 
         for tool in default_tools:

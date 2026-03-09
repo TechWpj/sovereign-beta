@@ -465,6 +465,40 @@ class LedgerWriteParams(BaseModel):
         extra = "forbid"
 
 
+class WorkspaceFlushChunkParams(BaseModel):
+    """Parameters for workspace_flush_chunk tool."""
+    filename: str = Field(
+        ..., min_length=3, max_length=200,
+        description=(
+            "Target filename with professional naming. "
+            "Code: [Domain]_[Function]_[Version].ext. "
+            "Docs: [Project]_[Type]_[Date].ext."
+        ),
+    )
+    chunk: str = Field(
+        ..., min_length=1, max_length=50000,
+        description="The content chunk to append to the file.",
+    )
+    workspace: str = Field(
+        default="output", max_length=100,
+        description="Subdirectory within workspace root.",
+    )
+
+    class Config:
+        extra = "forbid"
+
+
+class WorkspacePatchParams(BaseModel):
+    """Parameters for workspace_patch tool."""
+    filename: str = Field(..., min_length=3, max_length=200)
+    find: str = Field(..., min_length=1, max_length=10000)
+    replace: str = Field(default="", max_length=10000)
+    workspace: str = Field(default="output", max_length=100)
+
+    class Config:
+        extra = "forbid"
+
+
 # ---------------------------------------------------------------------------
 # Registry mapping: tool_name -> schema class
 # ---------------------------------------------------------------------------
@@ -504,6 +538,8 @@ TOOL_SCHEMAS: Dict[str, type] = {
     "port_scanner": PortScannerParams,
     "ids_scan": IDSParams,
     "quantum_state": QuantumStateParams,
+    "workspace_flush_chunk": WorkspaceFlushChunkParams,
+    "workspace_patch": WorkspacePatchParams,
 }
 
 

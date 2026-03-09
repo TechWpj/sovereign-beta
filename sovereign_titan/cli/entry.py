@@ -281,6 +281,32 @@ def create_enhanced_titan(config: Optional[Dict] = None):
         import logging
         logging.getLogger("entry").debug("PromptCompiler init failed: %s", exc)
 
+    # Wire Tri-Graph ContextPagingManager into react_agent
+    try:
+        from sovereign_titan.memory.memory_manager import ContextPagingManager
+        if hasattr(titan, 'react_agent') and titan.react_agent:
+            kg = getattr(titan, 'knowledge_graph', None)
+            titan.react_agent._context_pager = ContextPagingManager(
+                knowledge_graph=kg,
+                max_context_tokens=settings.TITAN_CONTEXT_LENGTH,
+            )
+    except Exception as exc:
+        import logging
+        logging.getLogger("entry").debug("ContextPagingManager init failed: %s", exc)
+
+    # Wire DocCheckTracker into react_agent (mid-flight doc verification)
+    try:
+        from sovereign_titan.agents.doc_check import DocCheckTracker
+        if hasattr(titan, 'react_agent') and titan.react_agent:
+            pager = getattr(titan.react_agent, '_context_pager', None)
+            titan.react_agent._doc_checker = DocCheckTracker(
+                check_interval=3,
+                context_pager=pager,
+            )
+    except Exception as exc:
+        import logging
+        logging.getLogger("entry").debug("DocCheckTracker init failed: %s", exc)
+
     # Wire PromptRegistry into react_agent (Improvement 6)
     try:
         from sovereign_titan.prompts.registry import PromptRegistry

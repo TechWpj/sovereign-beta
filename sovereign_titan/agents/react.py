@@ -301,6 +301,12 @@ ANSWER FORMATTING:
         except ImportError:
             pass
 
+        # Tri-Graph Context Paging (infinite context emulation)
+        self._context_pager = None  # ContextPagingManager — wired in entry.py
+
+        # Mid-Flight Doc Check (workspace chunk verification)
+        self._doc_checker = None  # DocCheckTracker — wired in entry.py
+
         # Execution history
         self.history: List[Dict[str, Any]] = []
 
@@ -1016,10 +1022,29 @@ ANSWER FORMATTING:
     def _compress_context(self, messages: List[str], iteration: int) -> List[str]:
         """Compress the message list when context grows too large.
 
+        Uses the Tri-Graph ContextPagingManager if available (episodic
+        compression with conversation graph storage).  Falls back to the
+        legacy PROGRESS-line compression otherwise.
+
         Keeps: task (first message), plan (if present), last 2 OBSERVATION
         pairs.  Compresses middle observations into a single PROGRESS line.
         Activates after iteration 3 when total chars > threshold.
         """
+        # --- Tri-Graph paging (preferred path) ---
+        if self._context_pager is not None:
+            model_gen = None
+            if self.model:
+                def model_gen(prompt, system, max_tokens, temperature):
+                    return self.model.generate(
+                        prompt=prompt, system=system,
+                        max_tokens=max_tokens, temperature=temperature,
+                    )
+            messages = self._context_pager.check_and_evict(
+                messages, model_generate=model_gen,
+            )
+            return messages
+
+        # --- Legacy compression fallback ---
         if iteration < self._CONTEXT_COMPRESSION_AFTER:
             return messages
         total = sum(len(m) for m in messages)
@@ -2920,6 +2945,20 @@ ANSWER FORMATTING:
                     )
                     messages.append(f"OBSERVATION: {enhanced_obs}")
 
+                    # Mid-Flight Doc Check: after workspace_flush_chunk
+                    if (tool_name == "workspace_flush_chunk"
+                            and self._doc_checker is not None
+                            and result.success):
+                        _dc_meta = result.metadata or {}
+                        _dc_prompt = self._doc_checker.record_chunk(
+                            filename=tool_input.get("filename", ""),
+                            filepath=_dc_meta.get("filepath", ""),
+                            chunk_size=_dc_meta.get("chunk_size", 0),
+                            file_size=_dc_meta.get("file_size", 0),
+                        )
+                        if _dc_prompt:
+                            messages.append(_dc_prompt)
+
                     # Auto-save significant tool results to context ledger
                     _ledger = getattr(self, '_context_ledger', None)
                     if _ledger and enhanced_obs and len(str(enhanced_obs)) > 50:
@@ -3697,6 +3736,20 @@ ANSWER FORMATTING:
                         enhanced_obs, tool_name=tool_name, task=task,
                     )
                     messages.append(f"OBSERVATION: {enhanced_obs}")
+
+                    # Mid-Flight Doc Check: after workspace_flush_chunk
+                    if (tool_name == "workspace_flush_chunk"
+                            and self._doc_checker is not None
+                            and result.success):
+                        _dc_meta = result.metadata or {}
+                        _dc_prompt = self._doc_checker.record_chunk(
+                            filename=tool_input.get("filename", ""),
+                            filepath=_dc_meta.get("filepath", ""),
+                            chunk_size=_dc_meta.get("chunk_size", 0),
+                            file_size=_dc_meta.get("file_size", 0),
+                        )
+                        if _dc_prompt:
+                            messages.append(_dc_prompt)
 
                     # Auto-save significant tool results to context ledger
                     _ledger = getattr(self, '_context_ledger', None)
