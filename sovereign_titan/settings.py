@@ -99,6 +99,42 @@ TITAN_CODING_CONTEXT_LENGTH: int = int(os.environ.get("TITAN_CODING_CONTEXT_LENG
 TITAN_CODING_GPU_LAYERS: int = int(os.environ.get("TITAN_CODING_GPU_LAYERS", "-1"))
 
 # ---------------------------------------------------------------------------
+# Swarm: Local Agentic Swarm (MoE) — 3 model profiles
+# ---------------------------------------------------------------------------
+TITAN_SWARM_ENABLED: bool = _bool(os.environ.get("TITAN_SWARM_ENABLED", "false"))
+"""Enable local swarm with Titan-Prime (14B GPU) + Titan-Worker (3B CPU) + Vision-Cortex (2B swap)."""
+
+# Titan-Worker (3B CPU-only helper for background tasks, summarization, classification)
+TITAN_WORKER_MODEL_PATH: Optional[str] = os.environ.get("TITAN_WORKER_MODEL_PATH")
+TITAN_WORKER_MODEL_NAME: str = os.environ.get(
+    "TITAN_WORKER_MODEL_NAME", "bartowski/Qwen2.5-3B-Instruct-GGUF",
+)
+TITAN_WORKER_MODEL_FILE: str = os.environ.get(
+    "TITAN_WORKER_MODEL_FILE", "Qwen2.5-3B-Instruct-Q4_K_M.gguf",
+)
+TITAN_WORKER_CONTEXT_LENGTH: int = int(os.environ.get("TITAN_WORKER_CONTEXT_LENGTH", "8192"))
+TITAN_WORKER_GPU_LAYERS: int = int(os.environ.get("TITAN_WORKER_GPU_LAYERS", "0"))
+"""Worker runs on CPU only (n_gpu_layers=0) to preserve VRAM for Prime."""
+
+# Vision-Cortex (2B VLM for visual inspection — dynamically swapped into GPU)
+TITAN_VISION_MODEL_PATH: Optional[str] = os.environ.get("TITAN_VISION_MODEL_PATH")
+TITAN_VISION_MODEL_NAME: str = os.environ.get(
+    "TITAN_VISION_MODEL_NAME", "vikhyatk/moondream2",
+)
+TITAN_VISION_GPU_SWAP: bool = _bool(os.environ.get("TITAN_VISION_GPU_SWAP", "true"))
+"""When true, suspends Prime from VRAM before loading Vision-Cortex, then reloads."""
+
+# ---------------------------------------------------------------------------
+# MCTS Sandboxing (Sequential code verification)
+# ---------------------------------------------------------------------------
+TITAN_MCTS_ENABLED: bool = _bool(os.environ.get("TITAN_MCTS_ENABLED", "true"))
+"""Enable sequential MCTS sandbox for code verification problems."""
+TITAN_MCTS_NUM_PATHS: int = int(os.environ.get("TITAN_MCTS_NUM_PATHS", "3"))
+"""Number of candidate solution paths to generate (1–10)."""
+TITAN_MCTS_SANDBOX_TIMEOUT: int = int(os.environ.get("TITAN_MCTS_SANDBOX_TIMEOUT", "30"))
+"""Per-path sandbox execution timeout in seconds."""
+
+# ---------------------------------------------------------------------------
 # KV Cache / Inference Tuning (Phase 1)
 # ---------------------------------------------------------------------------
 TITAN_FLASH_ATTN: bool = _bool(os.environ.get("TITAN_FLASH_ATTN", "true"))
@@ -600,3 +636,21 @@ TITAN_QUANTUM_CIRCUIT_PERSIST_PATH: str = os.environ.get("TITAN_QUANTUM_CIRCUIT_
 # ---------------------------------------------------------------------------
 TITAN_NOVELTY_GATE_ENABLED: bool = _bool(os.environ.get("TITAN_NOVELTY_GATE_ENABLED", "true"))
 """Enable LLM-powered novelty/hallucination gate for KG ingestion and consciousness loops."""
+
+# ---------------------------------------------------------------------------
+# Epistemic Triage (post-novelty KG filter)
+# ---------------------------------------------------------------------------
+TITAN_EPISTEMIC_TRIAGE_ENABLED: bool = _bool(os.environ.get("TITAN_EPISTEMIC_TRIAGE_ENABLED", "true"))
+"""Enable epistemic triage filter — blocks parametric-redundant facts from KG storage."""
+
+# ---------------------------------------------------------------------------
+# Cold Start Interview Gate
+# ---------------------------------------------------------------------------
+TITAN_COLD_START_THRESHOLD: int = int(os.environ.get("TITAN_COLD_START_THRESHOLD", "15"))
+"""Minimum user-domain entities before cold start interview mode deactivates."""
+
+# ---------------------------------------------------------------------------
+# Failed Predictions Pipeline (Parametric Evolution)
+# ---------------------------------------------------------------------------
+TITAN_FAILED_PREDICTIONS_PATH: str = os.environ.get("TITAN_FAILED_PREDICTIONS_PATH", "./failed_predictions.jsonl")
+"""JSONL file for blindspot extractions from CONSOLIDATE cycles."""

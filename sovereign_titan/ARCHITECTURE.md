@@ -1468,3 +1468,37 @@ Migrated all 106 R5 training data files (2,120 examples) from old `THOUGHT: G:<g
   - Added: Scrollable history container (max-h-64) with hover highlighting
 
 - Files: memory/memory_manager.py, tools/workspace_chunk.py, agents/doc_check.py, agents/react.py, cli/entry.py, memory/__init__.py, tools/registry.py, tools/schemas.py, frontend/src/components/AutomationView.jsx, ARCHITECTURE.md
+
+### [2026-03-09] Blueprint 2: Local Agentic Swarm (MoE) & VRAM Orchestrator
+
+**Step 1: Local Swarm Configuration (3 model profiles)** — Titan-Prime (14B GPU), Titan-Worker (3B CPU), Vision-Cortex (2B dynamic swap).
+- Modified: `settings.py` — 10 new `TITAN_SWARM_*`, `TITAN_WORKER_*`, `TITAN_VISION_*` settings for multi-model swarm
+- Modified: `cognitive/model_nexus.py` — `ModelNexus` class extended:
+  - `init_worker()` — loads 3B model on CPU (n_gpu_layers=0) in background daemon thread
+  - `worker_generate()` — sends prompts to worker model, falls back to primary on failure
+  - `suspend_prime()` — unloads Titan-Prime from VRAM (del + torch.cuda.empty_cache)
+  - `resume_prime()` — reloads Titan-Prime into VRAM from original config
+- Modified: `cli/entry.py` — `init_worker()` called when `TITAN_SWARM_ENABLED=true`
+
+**Step 2: VRAM Swap Manager (Vision-Cortex hot-swap)** — dynamic 14B↔2B model swapping on 20GB GPU.
+- Modified: `cognitive/gpu_scheduler.py` — added `VRAMSwapManager` class:
+  - `visual_inference()` — async context: suspend Prime → load VLM → process image → unload VLM → resume Prime
+  - `_run_vision_sync()` — loads Moondream2 via transformers (torch.float16, CUDA), handles encode_image + answer_question API
+  - `_unload_vision()` — model deletion + `torch.cuda.empty_cache()` + `gc.collect()`
+  - Swap serialization via `asyncio.Lock`, per-swap timing stats
+  - Global singleton: `vram_swap_manager`
+
+**Step 3: Sequential MCTS Sandboxing** — time-sliced code verification preventing KV cache explosion.
+- Added: `agents/mcts_sandbox.py` — `MCTSSandboxEngine` class:
+  - `evaluate()` — generates N candidate solution paths, executes each sequentially in isolated sandbox subprocess, evaluates results, returns only the winning path
+  - `_generate_paths()` — fresh LLM prompt per generation (no accumulated KV state), parses [PATH A/B/C] formatted responses
+  - `_execute_path_isolated()` — runs code in `Sandbox` subprocess, completely isolated from main KV cache. Each subprocess terminates after execution, clearing all trace
+  - `_evaluate_paths()` — two-stage: heuristic scoring (success, output quality, speed) + LLM tie-breaking with fresh minimal prompt
+  - `MCTSPath` / `MCTSResult` dataclasses for structured path tracking
+- Modified: `settings.py` — `TITAN_MCTS_ENABLED`, `TITAN_MCTS_NUM_PATHS`, `TITAN_MCTS_SANDBOX_TIMEOUT`
+- Modified: `agents/react.py`:
+  - Added `_MCTS_TRIGGER_RE` regex for code/math problem detection
+  - Added `_try_mcts_verification()` — intercepts code-verification tasks before ReAct loop
+  - Wired into both `run()` and `run_streaming()` fast-path chains (after DAG, before external AI)
+- Modified: `cli/entry.py` — wires `MCTSSandboxEngine` when `TITAN_MCTS_ENABLED=true`
+- Files: agents/mcts_sandbox.py, settings.py, agents/react.py, cli/entry.py, cognitive/gpu_scheduler.py, cognitive/model_nexus.py, ARCHITECTURE.md

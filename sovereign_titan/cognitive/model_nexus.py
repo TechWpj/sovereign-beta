@@ -677,3 +677,136 @@ class ModelNexus:
             self.current_model = None
             self.logger.info("Model unloaded")
             INTERNAL_LOG.info("ModelNexus", "Model unloaded")
+        # Also unload worker if present
+        if self._worker_backend is not None:
+            self._worker_backend.unload()
+            self._worker_backend = None
+            self.logger.info("Worker model unloaded")
+
+    # ------------------------------------------------------------------
+    # Swarm: Titan-Worker (3B CPU-only background model)
+    # ------------------------------------------------------------------
+
+    _worker_backend: Optional[InferenceBackend] = None
+    _worker_lock: threading.Lock = threading.Lock()
+    _worker_ready: bool = False
+
+    def init_worker(self) -> bool:
+        """Load the Titan-Worker 3B model on CPU in the background.
+
+        This runs entirely on system RAM (n_gpu_layers=0) so it does not
+        compete with Titan-Prime for VRAM. Thread-safe.
+
+        Returns True if the worker loaded successfully.
+        """
+        if not settings.TITAN_SWARM_ENABLED:
+            self.logger.debug("Swarm disabled — skipping worker init")
+            return False
+
+        if self._worker_ready and self._worker_backend is not None:
+            return True  # Already loaded
+
+        if not LLAMA_CPP_AVAILABLE:
+            self.logger.warning("llama-cpp-python not available — cannot load worker")
+            return False
+
+        def _load():
+            try:
+                worker = LlamaCppBackend()
+                worker_config = {
+                    "model_path": settings.TITAN_WORKER_MODEL_PATH,
+                    "model_name": settings.TITAN_WORKER_MODEL_NAME,
+                    "model_file": settings.TITAN_WORKER_MODEL_FILE,
+                    "context_length": settings.TITAN_WORKER_CONTEXT_LENGTH,
+                    "gpu_layers": settings.TITAN_WORKER_GPU_LAYERS,  # 0 = CPU only
+                }
+                self.logger.info(
+                    "Loading Titan-Worker (3B CPU): %s/%s",
+                    settings.TITAN_WORKER_MODEL_NAME,
+                    settings.TITAN_WORKER_MODEL_FILE,
+                )
+                if worker.load(worker_config):
+                    with self._worker_lock:
+                        self._worker_backend = worker
+                        self._worker_ready = True
+                    self.logger.info("Titan-Worker loaded successfully (CPU-only)")
+                else:
+                    self.logger.warning("Titan-Worker failed to load")
+            except Exception as exc:
+                self.logger.warning("Titan-Worker init error: %s", exc)
+
+        # Load in background thread to avoid blocking startup
+        t = threading.Thread(target=_load, name="titan-worker-init", daemon=True)
+        t.start()
+        return True
+
+    def worker_generate(
+        self, prompt: str, system: Optional[str] = None,
+        max_tokens: int = 512, temperature: float = 0.3,
+    ) -> str:
+        """Generate text using the Titan-Worker (3B CPU) model.
+
+        Falls back to the primary model if worker is not available.
+        """
+        if self._worker_ready and self._worker_backend is not None:
+            try:
+                formatted = self._format_prompt(prompt, system)
+                raw = self._worker_backend.generate(
+                    formatted, max_tokens=max_tokens,
+                    temperature=temperature, top_p=0.9,
+                    stop=None,
+                )
+                return raw.get("text", "")
+            except Exception as exc:
+                self.logger.debug("Worker generation failed: %s", exc)
+
+        # Fallback to primary model
+        return self.generate(
+            prompt=prompt, system=system,
+            max_tokens=max_tokens, temperature=temperature,
+        )
+
+    @property
+    def worker_ready(self) -> bool:
+        """True when the Titan-Worker model is loaded and ready."""
+        return self._worker_ready and self._worker_backend is not None
+
+    # ------------------------------------------------------------------
+    # Swarm: VRAM swap helpers (used by gpu_scheduler)
+    # ------------------------------------------------------------------
+
+    def suspend_prime(self) -> bool:
+        """Unload Titan-Prime from VRAM to free space for Vision-Cortex.
+
+        Returns True if the model was successfully suspended.
+        """
+        if self._backend is None:
+            return False
+        try:
+            self._backend.unload()
+            self.logger.info("Titan-Prime suspended from VRAM")
+            return True
+        except Exception as exc:
+            self.logger.error("Failed to suspend Prime: %s", exc)
+            return False
+
+    def resume_prime(self) -> bool:
+        """Reload Titan-Prime back into VRAM after Vision-Cortex is done.
+
+        Returns True if the model was successfully reloaded.
+        """
+        if self._backend is not None and hasattr(self._backend, '_llm') and self._backend._llm is not None:
+            return True  # Already loaded
+
+        try:
+            backend = LlamaCppBackend()
+            if backend.load(self.config):
+                self._backend = backend
+                self.current_model = backend.model_name
+                self.logger.info("Titan-Prime resumed in VRAM")
+                return True
+            self.logger.error("Failed to reload Titan-Prime")
+            return False
+        except Exception as exc:
+            self.logger.error("Prime resume error: %s", exc)
+            return False

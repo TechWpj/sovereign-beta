@@ -307,6 +307,9 @@ ANSWER FORMATTING:
         # Mid-Flight Doc Check (workspace chunk verification)
         self._doc_checker = None  # DocCheckTracker — wired in entry.py
 
+        # MCTS Sandbox (sequential code verification)
+        self._mcts_engine = None  # MCTSSandboxEngine — wired in entry.py
+
         # Execution history
         self.history: List[Dict[str, Any]] = []
 
@@ -2062,6 +2065,73 @@ ANSWER FORMATTING:
             return None
 
     # ------------------------------------------------------------------
+    # MCTS Sandbox (sequential code verification)
+    # ------------------------------------------------------------------
+
+    _MCTS_TRIGGER_RE = re.compile(
+        r'\b(?:solve|compute|calculate|find|evaluate|verify|prove|check|'
+        r'what\s+is|how\s+many|determine)\b.*'
+        r'\b(?:code|program|script|algorithm|function|formula|equation|'
+        r'math|prime|factorial|fibonacci|sort|sum|product|result)\b',
+        re.IGNORECASE,
+    )
+
+    def _try_mcts_verification(self, task: str) -> Optional[Dict[str, Any]]:
+        """Try MCTS sandbox verification for code/math problems.
+
+        Returns a full result dict if MCTS was used and produced a winner,
+        or None to fall through to the normal ReAct loop.
+        """
+        from sovereign_titan import settings
+
+        if not settings.TITAN_MCTS_ENABLED or self._mcts_engine is None:
+            return None
+
+        if not self._MCTS_TRIGGER_RE.search(task):
+            return None
+
+        self.logger.info("MCTS sandbox triggered for: %s", task[:80])
+
+        try:
+            result = self._mcts_engine.evaluate(
+                problem=task,
+                num_paths=settings.TITAN_MCTS_NUM_PATHS,
+            )
+
+            if result.winning_path:
+                answer_parts = []
+                if result.winning_path.reasoning:
+                    answer_parts.append(result.winning_path.reasoning)
+                if result.winning_path.stdout:
+                    answer_parts.append(f"Result: {result.winning_path.stdout}")
+                answer_parts.append(
+                    f"\n[Verified via MCTS: {result.paths_succeeded}/{result.paths_evaluated} "
+                    f"paths succeeded, winner=Path {result.winning_path.id}]"
+                )
+
+                return {
+                    "answer": "\n\n".join(answer_parts),
+                    "reasoning_trace": [
+                        {
+                            "type": "mcts",
+                            "paths_evaluated": result.paths_evaluated,
+                            "paths_succeeded": result.paths_succeeded,
+                            "winner": result.winning_path.id,
+                            "total_time": result.total_time,
+                        }
+                    ],
+                    "tools_used": ["mcts_sandbox"],
+                    "iterations": 1,
+                }
+            else:
+                self.logger.info("MCTS: No winning path, falling through to ReAct")
+                return None
+
+        except Exception as exc:
+            self.logger.warning("MCTS evaluation failed: %s", exc)
+            return None
+
+    # ------------------------------------------------------------------
     # Execution path routing
     # ------------------------------------------------------------------
 
@@ -2536,6 +2606,13 @@ ANSWER FORMATTING:
                         return dag_result
             except Exception as exc:
                 self.logger.debug("DAG check failed: %s", exc)
+
+        # MCTS sandbox: sequential code verification for math/code problems
+        mcts_result = self._try_mcts_verification(task)
+        if mcts_result:
+            self.logger.info("MCTS verification for: %s", task[:60])
+            self._record_session_turn(task, mcts_result.get("answer", ""))
+            return mcts_result
 
         # Fast path: external AI delegation ("ask gemini ...", "use claude ...")
         ext_result = self._try_external_ai(task)
@@ -3303,6 +3380,14 @@ ANSWER FORMATTING:
                         visual_verify_fn=self._visual_verify_start_program,
                     )
                 return
+
+        # MCTS sandbox: sequential code verification for math/code problems
+        mcts_result = self._try_mcts_verification(task)
+        if mcts_result:
+            self.logger.info("MCTS verification (streaming) for: %s", task[:60])
+            yield {"type": "thinking", "content": "[MCTS] Evaluating solution paths..."}
+            yield {"type": "answer", "content": mcts_result["answer"]}
+            return
 
         # Fast path: external AI delegation ("ask gemini ...", "use claude ...")
         ext_result = self._try_external_ai(task)

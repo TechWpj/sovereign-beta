@@ -139,6 +139,10 @@ def create_enhanced_titan(config: Optional[Dict] = None):
     elif titan.cognitive_core and hasattr(titan.cognitive_core, 'model_nexus'):
         model = titan.cognitive_core.model_nexus
 
+        # Initialize Titan-Worker (3B CPU) in background if swarm enabled
+        if settings.TITAN_SWARM_ENABLED:
+            model.init_worker()
+
         titan.react_agent = ReActAgent(
             model, titan.tool_registry, max_iterations=15,
             tool_memory=titan.tool_memory,
@@ -306,6 +310,17 @@ def create_enhanced_titan(config: Optional[Dict] = None):
     except Exception as exc:
         import logging
         logging.getLogger("entry").debug("DocCheckTracker init failed: %s", exc)
+
+    # Wire MCTSSandboxEngine into react_agent (sequential code verification)
+    try:
+        from sovereign_titan.agents.mcts_sandbox import MCTSSandboxEngine
+        from sovereign_titan import settings as _mcts_settings
+        if (hasattr(titan, 'react_agent') and titan.react_agent
+                and _mcts_settings.TITAN_MCTS_ENABLED):
+            titan.react_agent._mcts_engine = MCTSSandboxEngine(model=model)
+    except Exception as exc:
+        import logging
+        logging.getLogger("entry").debug("MCTSSandboxEngine init failed: %s", exc)
 
     # Wire PromptRegistry into react_agent (Improvement 6)
     try:
