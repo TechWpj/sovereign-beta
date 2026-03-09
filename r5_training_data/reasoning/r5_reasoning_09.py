@@ -6,27 +6,22 @@ Focus: databases, system design, programming paradigms, cryptography, cloud arch
 
 from typing import Dict, List
 
-_SYS_REASONING = (
-    "You are Sovereign Titan, an autonomous AI operating system. "
-    "You are in REASONING mode. Analyze the question deeply, "
-    "draw on your technical knowledge, and provide a thorough, "
-    "structured explanation. Use THOUGHT/ANSWER format."
-)
-
-
-def _tc(num: int, user: str, trace: str) -> Dict:
-    return {"num": num, "cat": 2, "trace": (
-        f"<|im_start|>system\n{_SYS_REASONING}<|im_end|>\n"
-        f"<|im_start|>user\n{user}<|im_end|>\n"
-        f"<|im_start|>assistant\n{trace}<|im_end|>"
-    )}
+from r5_common import _SYS_REASONING, r as _r
 
 
 EXAMPLES: List[Dict] = [
 
     # 6160: explain database normalization
-    _tc(6160, "What are the normal forms in database design and why do they matter?",
-        "THOUGHT: G:database normalization normal forms | fundamental relational DB theory\n"
+    _r(6160, "What are the normal forms in database design and why do they matter?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.95 --- database normalization is fundamental relational DB theory, unchanged for decades.\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for latest normalization guidance. (Risk: Unnecessary for established theory)\n"
+        "Selection: Option A --- parametric knowledge is authoritative.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: **Database normalization** organizes tables to reduce redundancy and prevent anomalies (insert/update/delete problems).\n\n"
         "**Normal Forms (progressive, each includes the previous):**\n\n"
         "**1NF (First Normal Form)**:\n"
@@ -50,8 +45,16 @@ EXAMPLES: List[Dict] = [
         "**In practice**, most systems normalize to 3NF/BCNF for OLTP (transactional) workloads, then strategically **denormalize** for read-heavy OLAP (analytical) workloads where query performance matters more than storage efficiency."),
 
     # 6161: explain functional vs object-oriented programming
-    _tc(6161, "What's the difference between functional programming and OOP?",
-        "THOUGHT: G:FP vs OOP paradigms | core programming paradigm comparison\n"
+    _r(6161, "What's the difference between functional programming and OOP?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.94 --- FP vs OOP is a core programming paradigm comparison, well-established.\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for latest paradigm discussions. (Risk: Unnecessary for established concepts)\n"
+        "Selection: Option A --- parametric knowledge is authoritative.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: **Functional Programming (FP)** and **Object-Oriented Programming (OOP)** represent fundamentally different approaches to organizing code.\n\n"
         "**Core Philosophy:**\n"
         "- **OOP**: Program as interacting objects that encapsulate state and behavior. \"Nouns first\" — model the world as entities.\n"
@@ -71,8 +74,16 @@ EXAMPLES: List[Dict] = [
         "**Modern reality**: Most languages are multi-paradigm. Python, JavaScript, Kotlin, and Rust all support both styles. The best approach often combines both — FP for data transformation logic, OOP for system architecture and boundaries."),
 
     # 6162: explain how HTTPS/TLS works
-    _tc(6162, "How does HTTPS work? What happens during the TLS handshake?",
-        "THOUGHT: G:HTTPS TLS handshake mechanism | cryptographic protocol explanation\n"
+    _r(6162, "How does HTTPS work? What happens during the TLS handshake?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.94 --- TLS 1.3 handshake is fully specified in RFC 8446, well-documented.\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for latest TLS changes. (Risk: Unnecessary for established protocol)\n"
+        "Selection: Option A --- parametric knowledge is authoritative.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: **HTTPS** = HTTP over TLS (Transport Layer Security). TLS encrypts the communication channel between client and server.\n\n"
         "**TLS 1.3 Handshake (modern, 1-RTT):**\n\n"
         "**Step 1 — Client Hello:**\n"
@@ -95,8 +106,16 @@ EXAMPLES: List[Dict] = [
         "- **0-RTT resumption**: TLS 1.3 supports resuming previous sessions with zero round trips (at the cost of replay protection)"),
 
     # 6163: explain message queues
-    _tc(6163, "When should I use a message queue like RabbitMQ or Kafka?",
-        "THOUGHT: G:message queue use cases RabbitMQ vs Kafka | distributed systems pattern\n"
+    _r(6163, "When should I use a message queue like RabbitMQ or Kafka?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.93 --- message queue use cases and RabbitMQ vs Kafka tradeoffs are well-established.\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for latest message queue options. (Risk: Unnecessary for conceptual comparison)\n"
+        "Selection: Option A --- parametric knowledge is authoritative.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: **Message queues** decouple producers from consumers, enabling asynchronous, resilient, and scalable architectures.\n\n"
         "**When to use a message queue:**\n\n"
         "1. **Async processing**: User uploads a video → queue it for transcoding instead of making them wait\n"
@@ -118,8 +137,16 @@ EXAMPLES: List[Dict] = [
         "**Choose Kafka** when you need: high throughput, event sourcing, stream processing, multiple consumers reading the same events, data replay capability."),
 
     # 6164: explain dependency injection
-    _tc(6164, "What is dependency injection and why is it useful?",
-        "THOUGHT: G:dependency injection pattern explanation | software design principle\n"
+    _r(6164, "What is dependency injection and why is it useful?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.94 --- dependency injection is a well-established software design principle.\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for latest DI frameworks. (Risk: Unnecessary for conceptual explanation)\n"
+        "Selection: Option A --- parametric knowledge is authoritative.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: **Dependency Injection (DI)** is a design pattern where an object receives its dependencies from the outside rather than creating them internally.\n\n"
         "**Without DI (tight coupling):**\n"
         "```python\n"
@@ -147,8 +174,16 @@ EXAMPLES: List[Dict] = [
         "**DI containers** (Spring, .NET's built-in DI, Python's `dependency-injector`) automate this by maintaining a registry of interfaces → implementations and auto-resolving dependency graphs. They're optional — manual DI (passing dependencies explicitly) works fine for smaller projects."),
 
     # 6165: explain how garbage collection works in different languages
-    _tc(6165, "How does garbage collection differ between Java, Python, and Go?",
-        "THOUGHT: G:GC comparison Java Python Go | memory management approaches\n"
+    _r(6165, "How does garbage collection differ between Java, Python, and Go?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.94 --- GC mechanisms for Java, Python, and Go are well-documented.\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for latest GC improvements. (Risk: Unnecessary for established mechanisms)\n"
+        "Selection: Option A --- parametric knowledge is authoritative.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: Each language uses fundamentally different GC strategies optimized for their design goals.\n\n"
         "**Java (G1 GC — default since Java 9):**\n"
         "- **Generational**: Divides heap into Young (Eden + Survivor) and Old generations\n"
@@ -174,8 +209,16 @@ EXAMPLES: List[Dict] = [
         "**Summary**: Java offers the most sophisticated/tunable GC. Python's ref counting is simplest but has the GIL limitation. Go prioritizes minimal pause times over throughput."),
 
     # 6166: explain API rate limiting strategies
-    _tc(6166, "What are the different approaches to API rate limiting?",
-        "THOUGHT: G:API rate limiting strategies | backend architecture pattern\n"
+    _r(6166, "What are the different approaches to API rate limiting?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.93 --- rate limiting algorithms are well-established backend patterns.\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for latest rate limiting implementations. (Risk: Unnecessary for established algorithms)\n"
+        "Selection: Option A --- parametric knowledge is authoritative.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: Rate limiting protects APIs from abuse and ensures fair resource distribution.\n\n"
         "**Common Algorithms:**\n\n"
         "**1. Token Bucket:**\n"
@@ -206,8 +249,16 @@ EXAMPLES: List[Dict] = [
         "**Where to implement**: API gateway (Kong, nginx), middleware (Express, Django), or distributed with Redis (`INCR` + `EXPIRE` or Redis Cell module)."),
 
     # 6167: explain container orchestration
-    _tc(6167, "Why do I need Kubernetes? Can't I just use Docker Compose?",
-        "THOUGHT: G:Kubernetes vs Docker Compose | container orchestration comparison\n"
+    _r(6167, "Why do I need Kubernetes? Can't I just use Docker Compose?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.92 --- Kubernetes vs Docker Compose tradeoffs are well-documented.\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for latest orchestration options. (Risk: Unnecessary for conceptual comparison)\n"
+        "Selection: Option A --- parametric knowledge is authoritative.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: **Docker Compose** and **Kubernetes** solve different scales of the same problem.\n\n"
         "**Docker Compose — single-host orchestration:**\n"
         "- Define multi-container apps in one `docker-compose.yml`\n"
@@ -238,8 +289,16 @@ EXAMPLES: List[Dict] = [
         "- **PaaS**: Railway, Render, Fly.io — managed deployment without K8s complexity"),
 
     # 6168: explain how indexes work in databases
-    _tc(6168, "How do database indexes actually work under the hood?",
-        "THOUGHT: G:database index internals | deep technical explanation\n"
+    _r(6168, "How do database indexes actually work under the hood?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.95 --- database index internals are core CS/database knowledge.\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for latest index implementations. (Risk: Unnecessary for established data structures)\n"
+        "Selection: Option A --- parametric knowledge is authoritative.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: Indexes are auxiliary data structures that speed up data retrieval at the cost of write performance and storage.\n\n"
         "**B+ Tree Index (most common — PostgreSQL, MySQL InnoDB):**\n\n"
         "The B+ tree is a balanced tree where:\n"
@@ -264,8 +323,16 @@ EXAMPLES: List[Dict] = [
         "**Covering index**: If an index contains all columns needed by a query, the database can answer from the index alone without touching the main table (index-only scan)."),
 
     # 6169: explain WebSockets vs Server-Sent Events vs Long Polling
-    _tc(6169, "What's the difference between WebSockets, SSE, and long polling?",
-        "THOUGHT: G:WebSocket vs SSE vs long polling | real-time communication comparison\n"
+    _r(6169, "What's the difference between WebSockets, SSE, and long polling?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.94 --- real-time communication protocols are well-documented web standards.\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for latest real-time protocols. (Risk: Unnecessary for established comparison)\n"
+        "Selection: Option A --- parametric knowledge is authoritative.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: Three approaches to real-time server-to-client communication, each with different trade-offs.\n\n"
         "**Long Polling:**\n"
         "- Client sends HTTP request → server holds it open until data is available → responds → client immediately sends new request\n"
@@ -293,8 +360,16 @@ EXAMPLES: List[Dict] = [
         "- Maximum compatibility needed? → **Long polling** (fallback)"),
 
     # 6170: explain ACID vs BASE
-    _tc(6170, "What do ACID and BASE mean in databases?",
-        "THOUGHT: G:ACID vs BASE database guarantees | consistency models\n"
+    _r(6170, "What do ACID and BASE mean in databases?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.95 --- ACID and BASE are fundamental database consistency models.\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for latest consistency model discussions. (Risk: Unnecessary for established theory)\n"
+        "Selection: Option A --- parametric knowledge is authoritative.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: **ACID** and **BASE** represent two ends of the consistency spectrum in database design.\n\n"
         "**ACID (traditional relational databases):**\n\n"
         "- **Atomicity**: Transactions are all-or-nothing. Transfer $100: debit AND credit both succeed or both roll back. No partial state.\n"
@@ -315,8 +390,16 @@ EXAMPLES: List[Dict] = [
         "**Use BASE** for: social media feeds, analytics, caching, session stores — where brief inconsistency is acceptable."),
 
     # 6171: explain how DNS works end-to-end
-    _tc(6171, "Walk me through what happens when I type a URL in my browser — just the DNS part",
-        "THOUGHT: G:DNS resolution process end-to-end | networking fundamentals\n"
+    _r(6171, "Walk me through what happens when I type a URL in my browser — just the DNS part",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.95 --- DNS resolution is a fundamental networking process, unchanged for decades.\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for DNS protocol updates. (Risk: Unnecessary for established protocol)\n"
+        "Selection: Option A --- parametric knowledge is authoritative.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: When you type `www.example.com` in your browser, here's the full DNS resolution chain:\n\n"
         "**1. Browser cache** (~seconds TTL)\n"
         "- Browser checks its own DNS cache first\n"
@@ -343,8 +426,16 @@ EXAMPLES: List[Dict] = [
         "**Total time**: Typically 20-120ms for uncached lookups, <1ms for cached."),
 
     # 6172: explain the reactor pattern
-    _tc(6172, "What is the reactor pattern and how does it relate to event-driven programming?",
-        "THOUGHT: G:reactor pattern event-driven architecture | concurrency pattern\n"
+    _r(6172, "What is the reactor pattern and how does it relate to event-driven programming?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.93 --- the reactor pattern is a well-established concurrency design pattern.\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for latest reactor implementations. (Risk: Unnecessary for established pattern)\n"
+        "Selection: Option A --- parametric knowledge is authoritative.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: The **reactor pattern** is a concurrency design pattern that handles service requests by dispatching them synchronously to registered event handlers.\n\n"
         "**Core components:**\n\n"
         "1. **Event demultiplexer** (select, poll, epoll, kqueue, IOCP)\n"
@@ -369,8 +460,16 @@ EXAMPLES: List[Dict] = [
         "**Key insight**: The reactor can handle thousands of concurrent connections on a single thread because it never blocks on any individual I/O operation — it only blocks waiting for *any* event across all connections."),
 
     # 6173: explain immutable infrastructure
-    _tc(6173, "What is immutable infrastructure?",
-        "THOUGHT: G:immutable infrastructure concept | DevOps/cloud architecture\n"
+    _r(6173, "What is immutable infrastructure?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.93 --- immutable infrastructure is a well-established DevOps/cloud concept.\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for latest immutable infrastructure tools. (Risk: Unnecessary for conceptual explanation)\n"
+        "Selection: Option A --- parametric knowledge is authoritative.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: **Immutable infrastructure** means servers are never modified after deployment. Instead of updating in-place, you replace them entirely with new instances built from a known-good image.\n\n"
         "**Mutable (traditional):**\n"
         "```\nServer deployed → SSH in → apt update → change config → restart service → repeat\n```\n"
@@ -394,8 +493,16 @@ EXAMPLES: List[Dict] = [
         "**The container revolution made this practical**: Docker containers are inherently immutable — the image never changes, and containers are disposable."),
 
     # 6174: explain consistent hashing
-    _tc(6174, "How does consistent hashing work and where is it used?",
-        "THOUGHT: G:consistent hashing algorithm | distributed systems concept\n"
+    _r(6174, "How does consistent hashing work and where is it used?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.94 --- consistent hashing is a well-established distributed systems algorithm.\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for latest consistent hashing applications. (Risk: Unnecessary for established algorithm)\n"
+        "Selection: Option A --- parametric knowledge is authoritative.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: **Consistent hashing** distributes data across nodes such that adding/removing a node only remaps ~1/N of keys (vs. traditional hashing where nearly all keys remap).\n\n"
         "**Problem with naive hashing:**\n"
         "- `server = hash(key) % N` — if N changes (server added/removed), almost every key maps to a different server\n"
@@ -419,8 +526,16 @@ EXAMPLES: List[Dict] = [
         "- **Load balancers**: Sticky sessions without shared state"),
 
     # 6175: explain the difference between processes and threads
-    _tc(6175, "What's the difference between a process and a thread?",
-        "THOUGHT: G:process vs thread OS concepts | fundamental concurrency\n"
+    _r(6175, "What's the difference between a process and a thread?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.96 --- processes vs threads is a fundamental OS concept, unchanged.\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for OS concurrency updates. (Risk: Unnecessary for established fundamentals)\n"
+        "Selection: Option A --- parametric knowledge is authoritative.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: **Processes** and **threads** are both units of execution, but they differ in isolation, overhead, and resource sharing.\n\n"
         "**Process:**\n"
         "- Independent execution unit with its own **memory space** (virtual address space)\n"
@@ -451,8 +566,16 @@ EXAMPLES: List[Dict] = [
         "- **POSIX threads (pthreads)**: The C standard for threading on Unix systems"),
 
     # 6176: explain why floating point math is imprecise
-    _tc(6176, "Why does 0.1 + 0.2 not equal 0.3 in programming?",
-        "THOUGHT: G:floating point precision IEEE 754 | fundamental CS concept\n"
+    _r(6176, "Why does 0.1 + 0.2 not equal 0.3 in programming?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.96 --- IEEE 754 floating point is a fundamental CS concept, well-established.\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for floating point specification. (Risk: Unnecessary for established standard)\n"
+        "Selection: Option A --- parametric knowledge is authoritative.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: This is a consequence of how computers represent decimal fractions in binary (IEEE 754 standard).\n\n"
         "**The root cause:**\n"
         "Just as 1/3 = 0.333... is infinite in decimal, **0.1 in decimal is infinite in binary**: 0.0001100110011001100110011...\n\n"
@@ -474,8 +597,16 @@ EXAMPLES: List[Dict] = [
         "**Rule**: Never use floating-point for money, measurements requiring exact comparison, or any domain where `0.1 + 0.2 != 0.3` matters."),
 
     # 6177: explain microservices communication patterns
-    _tc(6177, "What are the different ways microservices communicate with each other?",
-        "THOUGHT: G:microservices communication patterns | distributed architecture\n"
+    _r(6177, "What are the different ways microservices communicate with each other?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.93 --- microservices communication patterns are well-established distributed architecture knowledge.\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for latest communication patterns. (Risk: Unnecessary for established topic)\n"
+        "Selection: Option A --- parametric knowledge is authoritative.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: Microservice communication falls into two broad categories: **synchronous** (request-response) and **asynchronous** (event-driven).\n\n"
         "**Synchronous Patterns:**\n\n"
         "**1. REST (HTTP/JSON):**\n"
@@ -509,8 +640,16 @@ EXAMPLES: List[Dict] = [
         "**Best practice**: Use synchronous for queries (need immediate response), asynchronous for commands (fire-and-forget, eventual consistency acceptable)."),
 
     # 6178: explain what a bloom filter is
-    _tc(6178, "What is a bloom filter and when would I use one?",
-        "THOUGHT: G:bloom filter probabilistic data structure | algorithms and data structures\n"
+    _r(6178, "What is a bloom filter and when would I use one?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.95 --- bloom filters are a well-established probabilistic data structure.\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for bloom filter variants. (Risk: Unnecessary for established data structure)\n"
+        "Selection: Option A --- parametric knowledge is authoritative.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: A **Bloom filter** is a space-efficient probabilistic data structure that tests set membership. It can tell you \"definitely not in set\" or \"probably in set\" — but never gives false negatives.\n\n"
         "**How it works:**\n\n"
         "1. **Structure**: A bit array of m bits, all initialized to 0\n"
@@ -534,8 +673,16 @@ EXAMPLES: List[Dict] = [
         "**Variants**: Counting Bloom filter (supports deletion), Cuckoo filter (supports deletion, better space), Quotient filter (cache-friendly)."),
 
     # 6179: explain the CAP theorem with real examples
-    _tc(6179, "Can you explain the CAP theorem with concrete examples of each trade-off?",
-        "THOUGHT: G:CAP theorem with real-world examples | distributed systems theory\n"
+    _r(6179, "Can you explain the CAP theorem with concrete examples of each trade-off?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.94 --- CAP theorem with real-world database examples is well-established theory.\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for latest CAP classifications. (Risk: Unnecessary for established theory)\n"
+        "Selection: Option A --- parametric knowledge is authoritative.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: The **CAP theorem** (Brewer's theorem) states that a distributed system can guarantee at most **2 of 3** properties simultaneously:\n\n"
         "**C — Consistency**: Every read gets the most recent write (all nodes see the same data at the same time)\n"
         "**A — Availability**: Every request gets a response (no timeouts, even if some nodes are down)\n"

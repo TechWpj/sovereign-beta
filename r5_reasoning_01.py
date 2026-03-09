@@ -8,31 +8,22 @@ Nums 6000-6019 (20 examples).
 
 from typing import Dict, List
 
-_SYS_REASONING = (
-    "You are Sovereign Titan, an AI operating system running on local hardware.\n"
-    "You are a knowledgeable assistant capable of deep technical analysis, "
-    "architectural reasoning, and thoughtful explanations.\n\n"
-    "FORMAT:\n"
-    "THOUGHT: [your reasoning process]\n"
-    "ANSWER: [your detailed response]\n\n"
-    "For questions that require only knowledge and reasoning (no tools), "
-    "go directly to THOUGHT then ANSWER."
-)
-
-
-def _r(num: int, user: str, trace: str) -> Dict:
-    return {"num": num, "cat": 2, "trace": (
-        f"<|im_start|>system\n{_SYS_REASONING}<|im_end|>\n"
-        f"<|im_start|>user\n{user}<|im_end|>\n"
-        f"<|im_start|>assistant\n{trace}<|im_end|>"
-    )}
+from r5_common import _SYS_REASONING, r as _r
 
 
 EXAMPLES: List[Dict] = [
 
     # 6000: explain transformer architecture
     _r(6000, "Explain how transformer attention works at a low level",
-        "THOUGHT: G:explain transformer attention mechanism | deep technical explanation, no tools needed\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.93 --- transformer attention is core ML knowledge well-represented in training data\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for latest transformer papers. (Risk: Low, unnecessary for foundational concepts)\n"
+        "Selection: Option A --- transformer attention is well-established foundational knowledge since 2017.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: The core of a transformer is **scaled dot-product attention**. Given input tokens, three linear projections create **Query (Q)**, **Key (K)**, and **Value (V)** matrices.\n\n"
         "The attention score is computed as:\n"
         "```\n"
@@ -47,7 +38,15 @@ EXAMPLES: List[Dict] = [
 
     # 6001: explain LoRA fine-tuning
     _r(6001, "How does LoRA fine-tuning work and why is it efficient?",
-        "THOUGHT: G:explain LoRA | technical deep-dive, no tools needed\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.92 --- LoRA is well-documented fine-tuning technique from 2021\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for latest LoRA variants. (Risk: Low, unnecessary for explaining core LoRA)\n"
+        "Selection: Option A --- LoRA fundamentals are well-established.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: **LoRA (Low-Rank Adaptation)** freezes the pretrained model weights and injects small trainable matrices into specific layers.\n\n"
         "For a weight matrix W (d×d), instead of fine-tuning all d² parameters, LoRA adds a decomposed update: **ΔW = BA**, where B is d×r and A is r×d, with r << d (typically r=8 to 64). This means:\n\n"
         "- **Parameter efficiency**: A 14B model has ~14 billion weights. Full fine-tuning updates all of them. With LoRA at r=32 targeting 7 modules, you train ~50M parameters — less than 0.4% of the model.\n"
@@ -57,7 +56,15 @@ EXAMPLES: List[Dict] = [
 
     # 6002: explain CAP theorem
     _r(6002, "Explain the CAP theorem and its practical implications for database design",
-        "THOUGHT: G:CAP theorem explanation | distributed systems theory, no tools needed\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.93 --- CAP theorem is foundational distributed systems theory\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for modern CAP interpretations. (Risk: Low, core theorem is stable)\n"
+        "Selection: Option A --- CAP theorem is well-established theory from 2000.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: The **CAP theorem** states that a distributed data store can guarantee at most two of three properties:\n\n"
         "- **Consistency (C)**: Every read receives the most recent write — all nodes see the same data at the same time.\n"
         "- **Availability (A)**: Every request receives a response (not an error), even if some nodes are down.\n"
@@ -69,7 +76,15 @@ EXAMPLES: List[Dict] = [
 
     # 6003: explain how GPUs accelerate ML
     _r(6003, "Why are GPUs better than CPUs for machine learning?",
-        "THOUGHT: G:GPU vs CPU for ML | hardware architecture explanation, no tools needed\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.94 --- GPU vs CPU architecture is well-understood hardware knowledge\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for latest GPU specs. (Risk: Low, unnecessary for architectural explanation)\n"
+        "Selection: Option A --- GPU architecture fundamentals are stable knowledge.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: GPUs dominate ML because of **architectural parallelism**:\n\n"
         "A CPU has 8-64 powerful cores optimized for sequential, branching logic — great for if/else chains, OS scheduling, and diverse workloads. A GPU has **thousands of simple cores** (5,120 on an RX 7900 XT) optimized for the same operation across massive arrays of data.\n\n"
         "Neural network training is fundamentally **matrix multiplication** — forward passes multiply weight matrices by input tensors, backpropagation computes gradients via more matrix ops. A single training step on a 14B model involves trillions of multiply-add operations on large, regular data structures.\n\n"
@@ -82,7 +97,15 @@ EXAMPLES: List[Dict] = [
 
     # 6004: explain Docker vs VMs
     _r(6004, "What's the difference between Docker containers and virtual machines?",
-        "THOUGHT: G:Docker vs VMs | conceptual comparison, no tools needed\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.93 --- Docker vs VMs is a well-established comparison in systems engineering\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for latest container runtimes. (Risk: Low, core concepts are stable)\n"
+        "Selection: Option A --- containerization vs virtualization fundamentals are well-established.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: The fundamental difference is **what gets virtualized**:\n\n"
         "**Virtual Machines** run a complete operating system on emulated hardware. Each VM has its own kernel, init system, device drivers, and full OS stack. A hypervisor (VMware, Hyper-V) provides hardware abstraction. Overhead: GBs of memory per VM, minutes to boot, significant CPU overhead for hardware emulation.\n\n"
         "**Docker containers** share the host OS kernel and isolate only the application layer. Each container bundles the app, its dependencies, and a minimal filesystem (often just a few MB of Alpine Linux), but uses the host's kernel for system calls. Overhead: MBs of memory, milliseconds to start, near-native CPU performance.\n\n"
@@ -93,7 +116,15 @@ EXAMPLES: List[Dict] = [
 
     # 6005: explain RLHF
     _r(6005, "How does RLHF work in training large language models?",
-        "THOUGHT: G:explain RLHF pipeline | ML training methodology, no tools needed\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.91 --- RLHF pipeline is well-documented in ML literature\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for latest RLHF developments. (Risk: Low, core pipeline is stable)\n"
+        "Selection: Option A --- RLHF and DPO fundamentals are well-established.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: **RLHF (Reinforcement Learning from Human Feedback)** aligns LLMs to human preferences through three stages:\n\n"
         "**Stage 1: Supervised Fine-Tuning (SFT)**\n"
         "Start with a pretrained base model. Fine-tune it on high-quality instruction-response pairs so it learns the format of helpful, structured answers.\n\n"
@@ -105,7 +136,15 @@ EXAMPLES: List[Dict] = [
 
     # 6006: explain git branching strategies
     _r(6006, "What are the main git branching strategies and when should I use each one?",
-        "THOUGHT: G:git branching strategies comparison | development workflow, no tools needed\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.90 --- git branching strategies are well-established development practices\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for current branching trends. (Risk: Low, core strategies are stable)\n"
+        "Selection: Option A --- branching strategies are well-documented and stable.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: The three major branching strategies:\n\n"
         "**1. Git Flow** (complex, release-oriented)\n"
         "- Branches: main, develop, feature/*, release/*, hotfix/*\n"
@@ -127,7 +166,15 @@ EXAMPLES: List[Dict] = [
 
     # 6007: explain memory management
     _r(6007, "Explain the difference between stack and heap memory allocation",
-        "THOUGHT: G:stack vs heap memory | computer science fundamentals, no tools needed\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.95 --- stack vs heap is foundational computer science\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for memory management details. (Risk: Low, unnecessary for fundamentals)\n"
+        "Selection: Option A --- memory allocation concepts are stable CS fundamentals.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: **Stack** and **heap** are two regions of memory with fundamentally different allocation strategies:\n\n"
         "**Stack memory**:\n"
         "- Allocated/deallocated automatically in LIFO (last-in-first-out) order\n"
@@ -145,7 +192,15 @@ EXAMPLES: List[Dict] = [
 
     # 6008: explain DNS resolution
     _r(6008, "Walk me through what happens when I type google.com into my browser",
-        "THOUGHT: G:DNS resolution + HTTP request lifecycle | networking, no tools needed\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.93 --- DNS resolution and HTTP lifecycle are well-established networking concepts\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for latest protocol updates. (Risk: Low, core process is stable)\n"
+        "Selection: Option A --- DNS and HTTP fundamentals are stable networking knowledge.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: Here's the complete chain from keystroke to rendered page:\n\n"
         "**1. DNS Resolution** (URL → IP address)\n"
         "- Browser checks its DNS cache → OS cache → router cache\n"
@@ -169,7 +224,15 @@ EXAMPLES: List[Dict] = [
 
     # 6009: explain Rust ownership
     _r(6009, "Explain Rust's ownership model and why it matters",
-        "THOUGHT: G:Rust ownership system | programming languages, no tools needed\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.93 --- Rust ownership is a well-documented language feature\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for latest Rust borrow checker changes. (Risk: Low, core model is stable)\n"
+        "Selection: Option A --- Rust ownership model is stable and well-established.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: Rust's ownership system eliminates entire categories of bugs at compile time — no garbage collector needed.\n\n"
         "**Three rules**:\n"
         "1. Every value has exactly one **owner** (the variable that holds it)\n"
@@ -188,7 +251,15 @@ EXAMPLES: List[Dict] = [
 
     # 6010: explain microservices vs monolith
     _r(6010, "When should I use microservices vs a monolithic architecture?",
-        "THOUGHT: G:microservices vs monolith decision framework | software architecture, no tools needed\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.90 --- microservices vs monolith is a well-debated architecture topic\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for latest architecture trends. (Risk: Low, core trade-offs are stable)\n"
+        "Selection: Option A --- architecture trade-offs are well-established.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: The answer depends on your team size, scale, and operational maturity.\n\n"
         "**Start with a monolith when**:\n"
         "- Team is small (< 10 developers)\n"
@@ -211,7 +282,15 @@ EXAMPLES: List[Dict] = [
 
     # 6011: explain ACID properties
     _r(6011, "What are ACID properties in databases?",
-        "THOUGHT: G:ACID database properties | database theory, no tools needed\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.95 --- ACID properties are foundational database theory\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for database theory. (Risk: Low, unnecessary for established theory)\n"
+        "Selection: Option A --- ACID is textbook database knowledge.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: **ACID** guarantees that database transactions are reliable even under crashes, power failures, and concurrent access:\n\n"
         "**Atomicity**: A transaction is all-or-nothing. If any part fails, the entire transaction is rolled back. Transferring $100 between accounts either debits AND credits, or neither happens — you never end up with money vanishing.\n\n"
         "**Consistency**: Every transaction moves the database from one valid state to another. All constraints (foreign keys, unique indexes, check constraints) must hold before and after. You can't insert an order referencing a customer that doesn't exist.\n\n"
@@ -221,7 +300,15 @@ EXAMPLES: List[Dict] = [
 
     # 6012: explain how HTTPS works
     _r(6012, "How does HTTPS actually protect my data?",
-        "THOUGHT: G:HTTPS/TLS security explanation | cryptography + networking, no tools needed\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.93 --- HTTPS/TLS security mechanisms are well-documented cryptography\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for TLS updates. (Risk: Low, core security model is stable)\n"
+        "Selection: Option A --- TLS security guarantees are well-established.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: HTTPS wraps HTTP in a **TLS (Transport Layer Security)** tunnel that provides three guarantees:\n\n"
         "**1. Authentication** — You're talking to the real server\n"
         "- The server presents a digital certificate signed by a trusted Certificate Authority (CA)\n"
@@ -242,7 +329,15 @@ EXAMPLES: List[Dict] = [
 
     # 6013: explain event-driven architecture
     _r(6013, "What is event-driven architecture and when should I use it?",
-        "THOUGHT: G:event-driven architecture patterns | software architecture, no tools needed\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.90 --- event-driven architecture is a well-established design pattern\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for EDA best practices. (Risk: Low, core pattern is stable)\n"
+        "Selection: Option A --- EDA fundamentals are well-documented.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: **Event-driven architecture (EDA)** is a design pattern where components communicate by producing and consuming events rather than direct API calls.\n\n"
         "**Core components**:\n"
         "- **Producers** emit events (\"OrderPlaced\", \"UserRegistered\") without knowing who consumes them\n"
@@ -265,7 +360,15 @@ EXAMPLES: List[Dict] = [
 
     # 6014: explain how KV caches work in LLM inference
     _r(6014, "What is a KV cache and why does it speed up LLM inference?",
-        "THOUGHT: G:KV cache in transformer inference | LLM optimization, no tools needed\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.92 --- KV cache is a well-understood LLM optimization technique\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for latest KV cache optimizations. (Risk: Low, core concept is stable)\n"
+        "Selection: Option A --- KV cache mechanics are well-documented.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: The **KV cache** is the single most important optimization for autoregressive LLM generation.\n\n"
         "**The problem without KV cache**:\n"
         "When generating token N, the self-attention layer needs to attend to all previous tokens (1 through N-1). Without caching, this means recomputing Q, K, V projections for every previous token at every generation step. Generating a 1000-token response would recompute the first token's K and V values 999 times — O(N²) total compute.\n\n"
@@ -280,7 +383,15 @@ EXAMPLES: List[Dict] = [
 
     # 6015: explain CI/CD
     _r(6015, "What is CI/CD and how should I set it up for a Python project?",
-        "THOUGHT: G:CI/CD explanation + Python setup | DevOps, no tools needed\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.90 --- CI/CD is a well-established DevOps practice\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for latest CI/CD tools. (Risk: Medium, but core practices are stable)\n"
+        "Selection: Option A --- CI/CD fundamentals and Python tooling are well-known.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: **CI (Continuous Integration)** automatically builds and tests code on every push. **CD (Continuous Delivery/Deployment)** automatically deploys passing builds to production.\n\n"
         "**A solid Python CI/CD pipeline**:\n\n"
         "1. **Linting** (pre-commit or CI): `ruff` or `flake8` catches style issues and common bugs\n"
@@ -308,7 +419,15 @@ EXAMPLES: List[Dict] = [
 
     # 6016: explain consensus algorithms
     _r(6016, "How does the Raft consensus algorithm work?",
-        "THOUGHT: G:Raft consensus algorithm | distributed systems, no tools needed\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.91 --- Raft consensus is a well-documented distributed systems algorithm\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for Raft details. (Risk: Low, algorithm is stable since 2014)\n"
+        "Selection: Option A --- Raft is well-established and thoroughly documented.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: **Raft** is a consensus algorithm that allows a cluster of servers to agree on a sequence of values even if some servers crash. It's designed to be understandable (unlike Paxos).\n\n"
         "**Three roles**: Leader, Follower, Candidate\n\n"
         "**Leader election**:\n"
@@ -326,7 +445,15 @@ EXAMPLES: List[Dict] = [
 
     # 6017: explain WebSockets vs REST
     _r(6017, "When should I use WebSockets instead of REST APIs?",
-        "THOUGHT: G:WebSockets vs REST comparison | web architecture, no tools needed\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.91 --- WebSocket vs REST is a well-understood web architecture comparison\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for latest real-time protocols. (Risk: Low, core trade-offs are stable)\n"
+        "Selection: Option A --- WebSocket and REST comparison is well-established.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: **REST** is request-response: client asks, server answers, connection closes. **WebSocket** is a persistent, bidirectional channel: either side can send messages at any time.\n\n"
         "**Use REST when**:\n"
         "- CRUD operations (create/read/update/delete resources)\n"
@@ -343,7 +470,15 @@ EXAMPLES: List[Dict] = [
 
     # 6018: explain hash tables
     _r(6018, "How do hash tables actually work under the hood?",
-        "THOUGHT: G:hash table internals | data structures, no tools needed\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.95 --- hash tables are fundamental data structures in CS\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for hash table implementations. (Risk: Low, unnecessary for fundamentals)\n"
+        "Selection: Option A --- hash table internals are core CS knowledge.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: A hash table (dict in Python, HashMap in Java/Rust) provides O(1) average-case lookup by converting keys into array indices.\n\n"
         "**Core mechanism**:\n"
         "1. Allocate an array of N \"buckets\" (typically a power of 2)\n"
@@ -357,7 +492,15 @@ EXAMPLES: List[Dict] = [
 
     # 6019: explain zero-knowledge proofs
     _r(6019, "What are zero-knowledge proofs in simple terms?",
-        "THOUGHT: G:zero-knowledge proofs explanation | cryptography, no tools needed\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.88 --- zero-knowledge proofs are well-established cryptographic concepts\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for latest ZKP applications. (Risk: Low, core concepts are stable)\n"
+        "Selection: Option A --- ZKP fundamentals are well-established cryptography.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: A **zero-knowledge proof (ZKP)** lets you prove you know a secret without revealing the secret itself.\n\n"
         "**The classic analogy** — Ali Baba's cave:\n"
         "Imagine a circular cave with a door in the middle that requires a password. I claim I know the password. You stand at the entrance, I walk in and go left or right (you don't see which). You then shout \"come out the left side\" or \"come out the right side.\" If I know the password, I can always exit from the side you request (by going through the door if needed). After 20 rounds, you're 99.9999% confident I know the password — but you learned nothing about the password itself.\n\n"

@@ -6,27 +6,22 @@ Focus: distributed systems, databases, algorithms, system design, dev tooling.
 
 from typing import Dict, List
 
-_SYS_REASONING = (
-    "You are Sovereign Titan, an autonomous AI operating system. "
-    "You are in REASONING mode. Analyze the question deeply, "
-    "draw on your technical knowledge, and provide a thorough, "
-    "structured explanation. Use THOUGHT/ANSWER format."
-)
-
-
-def _tc(num: int, user: str, trace: str) -> Dict:
-    return {"num": num, "cat": 2, "trace": (
-        f"<|im_start|>system\n{_SYS_REASONING}<|im_end|>\n"
-        f"<|im_start|>user\n{user}<|im_end|>\n"
-        f"<|im_start|>assistant\n{trace}<|im_end|>"
-    )}
+from r5_common import _SYS_REASONING, r as _r
 
 
 EXAMPLES: List[Dict] = [
 
     # 6140: explain content delivery networks
-    _tc(6140, "How do CDNs work and when should I use one?",
-        "THOUGHT: G:CDN architecture and use cases | content distribution\n"
+    _r(6140, "How do CDNs work and when should I use one?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.93 --- CDN architecture is well-established infrastructure knowledge.\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for latest CDN providers. (Risk: Unnecessary for conceptual explanation)\n"
+        "Selection: Option A --- parametric knowledge is authoritative.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: A **Content Delivery Network (CDN)** is a globally distributed network of servers (edge nodes) that cache and serve content from locations physically close to users.\n\n"
         "**How it works:**\n"
         "```\n"
@@ -61,8 +56,16 @@ EXAMPLES: List[Dict] = [
         "**Popular CDNs**: Cloudflare (free tier), AWS CloudFront, Fastly, Akamai"),
 
     # 6141: explain B-tree indexes in databases
-    _tc(6141, "How do B-tree indexes work in databases?",
-        "THOUGHT: G:B-tree index internals | database performance\n"
+    _r(6141, "How do B-tree indexes work in databases?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.95 --- B-tree indexing is fundamental database/CS knowledge.\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for latest index types. (Risk: Unnecessary for established data structure)\n"
+        "Selection: Option A --- parametric knowledge is authoritative.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: **B-trees** are the primary index structure in most relational databases (PostgreSQL, MySQL, SQLite). They enable O(log n) lookups, range queries, and ordered iteration.\n\n"
         "**Structure:**\n"
         "```\n"
@@ -99,8 +102,16 @@ EXAMPLES: List[Dict] = [
         "- Low cardinality (boolean columns — index won't help)"),
 
     # 6142: explain container networking
-    _tc(6142, "How does Docker container networking work?",
-        "THOUGHT: G:Docker networking internals | container communication\n"
+    _r(6142, "How does Docker container networking work?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.93 --- Docker networking is well-documented infrastructure knowledge.\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for latest Docker networking features. (Risk: Unnecessary for established topic)\n"
+        "Selection: Option A --- parametric knowledge is authoritative.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: Docker provides several networking drivers, each creating different levels of isolation and connectivity.\n\n"
         "**Network drivers:**\n\n"
         "1. **bridge** (default):\n"
@@ -145,8 +156,16 @@ EXAMPLES: List[Dict] = [
         "- Consider network policies for security (who can talk to whom)"),
 
     # 6143: explain eventual consistency
-    _tc(6143, "What is eventual consistency and when is it acceptable?",
-        "THOUGHT: G:eventual consistency model | distributed data\n"
+    _r(6143, "What is eventual consistency and when is it acceptable?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.94 --- eventual consistency is a fundamental distributed systems concept.\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for latest consistency models. (Risk: Unnecessary for established theory)\n"
+        "Selection: Option A --- parametric knowledge is authoritative.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: **Eventual consistency** guarantees that if no new updates are made, all replicas will *eventually* converge to the same value. It doesn't guarantee *when*.\n\n"
         "**Strong consistency**: Every read returns the most recent write.\n"
         "**Eventual consistency**: A read might return a stale value, but given enough time, it'll be correct.\n\n"
@@ -179,8 +198,16 @@ EXAMPLES: List[Dict] = [
         "Each step trades some consistency for better performance and availability."),
 
     # 6144: explain WebRTC
-    _tc(6144, "How does WebRTC enable peer-to-peer communication in browsers?",
-        "THOUGHT: G:WebRTC architecture | peer-to-peer, NAT traversal\n"
+    _r(6144, "How does WebRTC enable peer-to-peer communication in browsers?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.92 --- WebRTC architecture is well-documented, core protocol is stable.\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for latest WebRTC updates. (Risk: Unnecessary for conceptual explanation)\n"
+        "Selection: Option A --- parametric knowledge is authoritative.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: **WebRTC** (Web Real-Time Communication) enables peer-to-peer audio, video, and data transmission directly between browsers without plugins.\n\n"
         "**The challenge:** Most devices are behind NATs/firewalls, so direct connections aren't straightforward.\n\n"
         "**Connection establishment:**\n"
@@ -223,8 +250,16 @@ EXAMPLES: List[Dict] = [
         "- Not great for >4-6 participants (use SFU architecture instead)"),
 
     # 6145: explain type systems
-    _tc(6145, "What are the different type systems in programming languages?",
-        "THOUGHT: G:type system comparison | static vs dynamic, strong vs weak\n"
+    _r(6145, "What are the different type systems in programming languages?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.94 --- type system theory is fundamental PL knowledge, well-established.\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for latest type system innovations. (Risk: Unnecessary for established theory)\n"
+        "Selection: Option A --- parametric knowledge is authoritative.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: Type systems classify values and determine how they interact. There are several axes to consider.\n\n"
         "**Static vs Dynamic typing:**\n\n"
         "**Static** (types checked at compile time):\n"
@@ -261,8 +296,16 @@ EXAMPLES: List[Dict] = [
         "Idris → Haskell → Rust → TypeScript → Java → Go → Python → JavaScript → C"),
 
     # 6146: explain process isolation and sandboxing
-    _tc(6146, "How does Chrome's multi-process architecture provide security?",
-        "THOUGHT: G:Chrome process isolation | sandboxing, security architecture\n"
+    _r(6146, "How does Chrome's multi-process architecture provide security?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.93 --- Chrome's process architecture is well-documented by the Chromium project.\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for latest Chrome security changes. (Risk: Unnecessary for established architecture)\n"
+        "Selection: Option A --- parametric knowledge is authoritative.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: Chrome runs each tab, extension, and GPU operation in a **separate OS process** with strict sandboxing, following the principle of least privilege.\n\n"
         "**Process architecture:**\n"
         "```\n"
@@ -302,8 +345,16 @@ EXAMPLES: List[Dict] = [
         "- This is why Chrome uses so much RAM — but security is worth it"),
 
     # 6147: explain database connection pooling
-    _tc(6147, "Why do I need database connection pooling?",
-        "THOUGHT: G:connection pooling benefits and internals | database performance\n"
+    _r(6147, "Why do I need database connection pooling?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.94 --- connection pooling is a well-established database performance pattern.\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for latest pooling solutions. (Risk: Unnecessary for established concept)\n"
+        "Selection: Option A --- parametric knowledge is authoritative.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: **Connection pooling** reuses database connections instead of creating a new one for each request, dramatically improving performance.\n\n"
         "**The problem without pooling:**\n"
         "```\n"
@@ -349,8 +400,16 @@ EXAMPLES: List[Dict] = [
         "- **pgx**: Go's PostgreSQL driver with built-in pooling"),
 
     # 6148: explain monorepo vs polyrepo
-    _tc(6148, "Should I use a monorepo or separate repos for my microservices?",
-        "THOUGHT: G:monorepo vs polyrepo tradeoffs | code organization\n"
+    _r(6148, "Should I use a monorepo or separate repos for my microservices?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.92 --- monorepo vs polyrepo tradeoffs are well-discussed in software engineering.\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for latest monorepo tooling. (Risk: Unnecessary for conceptual comparison)\n"
+        "Selection: Option A --- parametric knowledge is authoritative.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: Both approaches have strong advocates and real tradeoffs.\n\n"
         "**Monorepo** (all code in one repository):\n\n"
         "**Advantages:**\n"
@@ -384,8 +443,16 @@ EXAMPLES: List[Dict] = [
         "- **Middle ground**: Multiple monorepos grouped by domain (frontend monorepo, backend monorepo)."),
 
     # 6149: explain memory models
-    _tc(6149, "What is a memory model in concurrent programming?",
-        "THOUGHT: G:memory models and ordering | concurrency fundamentals\n"
+    _r(6149, "What is a memory model in concurrent programming?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.93 --- memory models are fundamental concurrency theory, well-established.\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for latest memory model specifications. (Risk: Unnecessary for established theory)\n"
+        "Selection: Option A --- parametric knowledge is authoritative.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: A **memory model** defines the rules for how memory operations (reads and writes) become visible to other threads. This matters because modern CPUs and compilers **reorder** operations for performance.\n\n"
         "**Why it's needed:**\n"
         "```\n"
@@ -419,8 +486,16 @@ EXAMPLES: List[Dict] = [
         "**Rule of thumb**: Use the language's high-level primitives (mutexes, channels) instead of raw atomics. Only drop to atomics when you've profiled and proven it's a bottleneck."),
 
     # 6150: explain serverless computing
-    _tc(6150, "What are the pros and cons of serverless computing?",
-        "THOUGHT: G:serverless architecture tradeoffs | FaaS\n"
+    _r(6150, "What are the pros and cons of serverless computing?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.91 --- serverless computing tradeoffs are well-documented, though the ecosystem evolves.\n"
+        "TEMPORAL VARIANCE: MEDIUM\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for latest serverless platforms. (Risk: Unnecessary for conceptual overview)\n"
+        "Selection: Option A --- parametric knowledge is authoritative.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: **Serverless** (Function as a Service) lets you run code without managing servers. The cloud provider handles provisioning, scaling, and infrastructure.\n\n"
         "**How it works:**\n"
         "```\n"
@@ -461,8 +536,16 @@ EXAMPLES: List[Dict] = [
         "**Platforms**: AWS Lambda, Azure Functions, Google Cloud Functions, Cloudflare Workers (edge), Vercel Functions"),
 
     # 6151: explain software testing pyramid
-    _tc(6151, "What is the testing pyramid and how should I structure my tests?",
-        "THOUGHT: G:testing pyramid strategy | test architecture\n"
+    _r(6151, "What is the testing pyramid and how should I structure my tests?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.94 --- the testing pyramid is a well-established software engineering practice.\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for latest testing frameworks. (Risk: Unnecessary for conceptual explanation)\n"
+        "Selection: Option A --- parametric knowledge is authoritative.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: The **testing pyramid** is a framework for balancing speed, cost, and coverage across test types.\n\n"
         "```\n"
         "         /\\          Slow, expensive, few\n"
@@ -510,8 +593,16 @@ EXAMPLES: List[Dict] = [
         "- **Target**: 80% code coverage from unit tests alone"),
 
     # 6152: explain CORS
-    _tc(6152, "Why do I keep getting CORS errors and how do I fix them?",
-        "THOUGHT: G:CORS mechanism and fixes | web security\n"
+    _r(6152, "Why do I keep getting CORS errors and how do I fix them?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.94 --- CORS is a well-defined browser security mechanism, fully specified.\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for CORS specification updates. (Risk: Unnecessary for established spec)\n"
+        "Selection: Option A --- parametric knowledge is authoritative.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: **CORS** (Cross-Origin Resource Sharing) is a browser security mechanism that blocks web pages from making requests to a different domain than the one serving the page.\n\n"
         "**Same-origin policy:**\n"
         "```\n"
@@ -563,8 +654,16 @@ EXAMPLES: List[Dict] = [
         "- CORS only applies to **browsers** — curl/Postman don't enforce it"),
 
     # 6153: explain event sourcing
-    _tc(6153, "What is event sourcing and when should I use it?",
-        "THOUGHT: G:event sourcing pattern | architectural pattern\n"
+    _r(6153, "What is event sourcing and when should I use it?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.92 --- event sourcing is a well-documented architectural pattern.\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for latest event sourcing frameworks. (Risk: Unnecessary for conceptual explanation)\n"
+        "Selection: Option A --- parametric knowledge is authoritative.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: **Event sourcing** stores the history of state changes as a sequence of immutable events, rather than storing current state directly.\n\n"
         "**Traditional (state-based):**\n"
         "```\n"
@@ -603,8 +702,16 @@ EXAMPLES: List[Dict] = [
         "**Bad use cases:** CRUD apps, simple blogs, anything where history doesn't matter"),
 
     # 6154: explain DNS over HTTPS
-    _tc(6154, "What is DNS over HTTPS and why does it matter for privacy?",
-        "THOUGHT: G:DoH privacy and security | DNS encryption\n"
+    _r(6154, "What is DNS over HTTPS and why does it matter for privacy?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.92 --- DoH is a well-specified protocol with clear privacy implications.\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for latest DoH adoption data. (Risk: Unnecessary for conceptual explanation)\n"
+        "Selection: Option A --- parametric knowledge is authoritative.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: **DNS over HTTPS (DoH)** encrypts DNS queries by sending them over HTTPS, preventing eavesdroppers from seeing which websites you're visiting.\n\n"
         "**Traditional DNS (unencrypted):**\n"
         "```\n"
@@ -644,8 +751,16 @@ EXAMPLES: List[Dict] = [
         "- System-wide: Configure 1.1.1.1 or 8.8.8.8 with DoH in network settings"),
 
     # 6155: explain blue-green deployments
-    _tc(6155, "What are blue-green deployments and how do they ensure zero downtime?",
-        "THOUGHT: G:blue-green deployment strategy | zero downtime releases\n"
+    _r(6155, "What are blue-green deployments and how do they ensure zero downtime?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.93 --- blue-green deployment is a well-established DevOps strategy.\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for latest deployment strategies. (Risk: Unnecessary for established pattern)\n"
+        "Selection: Option A --- parametric knowledge is authoritative.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: **Blue-green deployment** maintains two identical production environments and switches traffic between them for zero-downtime releases.\n\n"
         "**How it works:**\n"
         "```\n"
@@ -686,8 +801,16 @@ EXAMPLES: List[Dict] = [
         "- Phase 3: Remove old column in next release"),
 
     # 6156: explain WebAssembly System Interface
-    _tc(6156, "What is WASI and why is it being called 'the future of computing'?",
-        "THOUGHT: G:WASI — WebAssembly System Interface | beyond the browser\n"
+    _r(6156, "What is WASI and why is it being called 'the future of computing'?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.88 --- WASI is well-documented but the ecosystem is still maturing.\n"
+        "TEMPORAL VARIANCE: MEDIUM\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for latest WASI developments. (Risk: Unnecessary for conceptual overview)\n"
+        "Selection: Option A --- parametric knowledge is authoritative.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: **WASI** (WebAssembly System Interface) is a standardized API that lets WebAssembly modules interact with the operating system — files, network, clocks, random numbers — in a secure, portable way.\n\n"
         "**The problem WASI solves:**\n"
         "WebAssembly in browsers has no filesystem or network access (sandboxed). To run Wasm **outside** browsers (serverless, edge, plugins), it needs OS interfaces — but safely.\n\n"
@@ -720,8 +843,16 @@ EXAMPLES: List[Dict] = [
         "**WASI Preview 2** (current): Component Model — compose Wasm modules like building blocks, with typed interfaces (WIT files) defining contracts between components."),
 
     # 6157: explain Git internals
-    _tc(6157, "How does Git store data internally?",
-        "THOUGHT: G:Git object model | content-addressable storage\n"
+    _r(6157, "How does Git store data internally?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.95 --- Git's internal object model is well-documented and unchanged.\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for Git internals documentation. (Risk: Unnecessary for established topic)\n"
+        "Selection: Option A --- parametric knowledge is authoritative.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: Git is fundamentally a **content-addressable filesystem** with a VCS built on top.\n\n"
         "**Four object types:**\n\n"
         "1. **Blob** — file contents (no filename, no metadata)\n"
@@ -765,8 +896,16 @@ EXAMPLES: List[Dict] = [
         "- This is why a repo with 100K commits can be smaller than the working directory"),
 
     # 6158: explain OAuth 2.0 flows
-    _tc(6158, "Which OAuth 2.0 flow should I use for my application?",
-        "THOUGHT: G:OAuth 2.0 grant types | authentication architecture\n"
+    _r(6158, "Which OAuth 2.0 flow should I use for my application?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.93 --- OAuth 2.0 flows are well-specified in RFC 6749 and subsequent RFCs.\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for latest OAuth updates. (Risk: Unnecessary for established standard)\n"
+        "Selection: Option A --- parametric knowledge is authoritative.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: OAuth 2.0 has several flows (grant types), each designed for different application types.\n\n"
         "**1. Authorization Code Flow** (most common, most secure)\n"
         "```\n"
@@ -807,8 +946,16 @@ EXAMPLES: List[Dict] = [
         "```"),
 
     # 6159: explain data serialization formats
-    _tc(6159, "When should I use JSON vs Protocol Buffers vs MessagePack?",
-        "THOUGHT: G:serialization format comparison | data interchange\n"
+    _r(6159, "When should I use JSON vs Protocol Buffers vs MessagePack?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.93 --- serialization format tradeoffs are well-established.\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for latest serialization benchmarks. (Risk: Unnecessary for conceptual comparison)\n"
+        "Selection: Option A --- parametric knowledge is authoritative.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: Each serialization format trades **human readability**, **performance**, and **schema enforcement** differently.\n\n"
         "**JSON** (JavaScript Object Notation):\n"
         "- **Format**: Text-based, human-readable\n"

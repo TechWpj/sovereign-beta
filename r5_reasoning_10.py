@@ -6,27 +6,22 @@ Focus: security, algorithms, web architecture, operating systems, distributed co
 
 from typing import Dict, List
 
-_SYS_REASONING = (
-    "You are Sovereign Titan, an autonomous AI operating system. "
-    "You are in REASONING mode. Analyze the question deeply, "
-    "draw on your technical knowledge, and provide a thorough, "
-    "structured explanation. Use THOUGHT/ANSWER format."
-)
-
-
-def _tc(num: int, user: str, trace: str) -> Dict:
-    return {"num": num, "cat": 2, "trace": (
-        f"<|im_start|>system\n{_SYS_REASONING}<|im_end|>\n"
-        f"<|im_start|>user\n{user}<|im_end|>\n"
-        f"<|im_start|>assistant\n{trace}<|im_end|>"
-    )}
+from r5_common import r as _r
 
 
 EXAMPLES: List[Dict] = [
 
     # 6180: explain how hash tables work internally
-    _tc(6180, "How do hash tables work under the hood? How do they handle collisions?",
-        "THOUGHT: G:hash table internals and collision handling | fundamental data structure\n"
+    _r(6180, "How do hash tables work under the hood? How do they handle collisions?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.95 --- hash tables are a fundamental data structure, deeply covered in training data.\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge covering mechanism, collision strategies, and language specifics. (Risk: Low)\n"
+        "Option B: web_search for recent hash table developments. (Risk: Unnecessary for established CS theory)\n"
+        "Selection: Option A --- parametric knowledge is authoritative for core data structures.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: A **hash table** (hash map, dictionary) provides average O(1) key-value lookups by converting keys to array indices.\n\n"
         "**Core mechanism:**\n"
         "1. **Hash function**: Converts key → integer hash code (e.g., Python's `hash('hello')` → large integer)\n"
@@ -56,8 +51,16 @@ EXAMPLES: List[Dict] = [
         "- Load factor threshold: 2/3 (~66%)"),
 
     # 6181: explain SQL injection and prevention
-    _tc(6181, "How does SQL injection work and how do I prevent it?",
-        "THOUGHT: G:SQL injection attack and prevention | web security fundamental\n"
+    _r(6181, "How does SQL injection work and how do I prevent it?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.93 --- SQL injection is a well-documented web security fundamental.\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge with attack examples and layered defenses. (Risk: Low)\n"
+        "Option B: web_search for latest SQLi techniques. (Risk: Unnecessary for established attack patterns)\n"
+        "Selection: Option A --- parametric knowledge covers this comprehensively.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: **SQL injection** occurs when user input is directly concatenated into SQL queries, allowing attackers to execute arbitrary SQL.\n\n"
         "**How it works:**\n\n"
         "Vulnerable code:\n"
@@ -92,8 +95,16 @@ EXAMPLES: List[Dict] = [
         "**Key rule**: Never concatenate user input into SQL strings. Always use parameterized queries."),
 
     # 6182: explain how Git works internally
-    _tc(6182, "How does Git actually store data? What are blobs, trees, and commits?",
-        "THOUGHT: G:Git internal object model | version control internals\n"
+    _r(6182, "How does Git actually store data? What are blobs, trees, and commits?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.94 --- Git internals are well-documented and stable, unchanged for years.\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain Git's content-addressable object model from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for Git internal docs. (Risk: Unnecessary for stable architecture)\n"
+        "Selection: Option A --- parametric knowledge is authoritative for Git's core object model.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: Git is fundamentally a **content-addressable filesystem** — it stores objects identified by their SHA-1 hash.\n\n"
         "**Four object types:**\n\n"
         "**1. Blob (Binary Large Object):**\n"
@@ -128,8 +139,16 @@ EXAMPLES: List[Dict] = [
         "- History is a DAG (directed acyclic graph) of commits"),
 
     # 6183: explain CORS in depth
-    _tc(6183, "I keep getting CORS errors. Can you explain what CORS actually is and how to fix it properly?",
-        "THOUGHT: G:CORS explanation and proper configuration | web security\n"
+    _r(6183, "I keep getting CORS errors. Can you explain what CORS actually is and how to fix it properly?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.90 --- CORS is a well-established web security mechanism, though misconfigurations are common.\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain CORS mechanics, preflight flow, and proper fixes from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for latest CORS specification changes. (Risk: Unnecessary for established browser security)\n"
+        "Selection: Option A --- parametric knowledge covers CORS comprehensively.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: **CORS (Cross-Origin Resource Sharing)** is a browser security mechanism that controls which websites can make requests to your API.\n\n"
         "**The Same-Origin Policy:**\n"
         "Browsers block requests from `https://frontend.com` to `https://api.backend.com` by default because they're different **origins** (origin = protocol + host + port).\n\n"
@@ -161,8 +180,16 @@ EXAMPLES: List[Dict] = [
         "**Important**: CORS is enforced by **browsers only** — `curl`, Postman, and server-to-server requests ignore it entirely. CORS is not a security mechanism against attackers — it protects users' browsers from malicious websites."),
 
     # 6184: explain async/await vs threads
-    _tc(6184, "When should I use async/await vs threading in Python?",
-        "THOUGHT: G:async await vs threading Python | concurrency model comparison\n"
+    _r(6184, "When should I use async/await vs threading in Python?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.93 --- Python concurrency models are well-established and thoroughly documented.\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain both models with code examples and a decision guide from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for latest Python concurrency developments. (Risk: Unnecessary for established patterns)\n"
+        "Selection: Option A --- parametric knowledge covers Python concurrency models comprehensively.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: Both enable concurrent execution, but they work fundamentally differently and suit different workloads.\n\n"
         "**Threading (preemptive multitasking):**\n"
         "- OS scheduler switches between threads at arbitrary points\n"
@@ -201,8 +228,16 @@ EXAMPLES: List[Dict] = [
         "**Key gotcha**: Never mix blocking calls in async code. `time.sleep(5)` in an async function blocks the entire event loop. Use `await asyncio.sleep(5)` or `await asyncio.to_thread(blocking_function)`."),
 
     # 6185: explain the OSI model practically
-    _tc(6185, "Can you explain the OSI model in practical terms, not just theory?",
-        "THOUGHT: G:OSI model practical explanation | networking fundamentals\n"
+    _r(6185, "Can you explain the OSI model in practical terms, not just theory?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.92 --- the OSI model is a foundational networking concept, stable and well-documented.\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain each layer with practical tools, protocols, and debugging tips from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for modern OSI model references. (Risk: Unnecessary for established networking fundamentals)\n"
+        "Selection: Option A --- parametric knowledge maps each layer to practical tools and real-world usage.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: The **OSI model** has 7 layers, but in practice only a few matter day-to-day. Let me map each layer to real tools and protocols.\n\n"
         "**Layer 7 — Application** (what you interact with):\n"
         "- Protocols: HTTP, HTTPS, DNS, SMTP, FTP, SSH, WebSocket\n"
@@ -241,8 +276,16 @@ EXAMPLES: List[Dict] = [
         "**Practical debugging tip**: Always start troubleshooting from the bottom up — check physical connection → can you ping? → is the port open? → does the HTTP request work?"),
 
     # 6186: explain database transactions and isolation levels
-    _tc(6186, "What are database transaction isolation levels and when do they matter?",
-        "THOUGHT: G:transaction isolation levels | database concurrency control\n"
+    _r(6186, "What are database transaction isolation levels and when do they matter?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.93 --- transaction isolation levels are core database theory, well-established in SQL standard.\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain isolation levels with concurrency problems and practical usage from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for database isolation level docs. (Risk: Unnecessary for SQL standard concepts)\n"
+        "Selection: Option A --- parametric knowledge covers isolation levels authoritatively.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: **Isolation levels** control how concurrent transactions see each other's changes, balancing consistency vs. performance.\n\n"
         "**Concurrency problems they prevent:**\n\n"
         "1. **Dirty read**: Reading uncommitted data from another transaction (that might roll back)\n"
@@ -268,8 +311,16 @@ EXAMPLES: List[Dict] = [
         "**PostgreSQL's MVCC**: Uses Multi-Version Concurrency Control — readers never block writers. Each transaction sees a snapshot, eliminating most locking. Conflicts are detected at commit time (optimistic concurrency)."),
 
     # 6187: explain how DNS caching and TTL work
-    _tc(6187, "How does DNS caching work and what should I set my TTL to?",
-        "THOUGHT: G:DNS caching and TTL configuration | networking\n"
+    _r(6187, "How does DNS caching work and what should I set my TTL to?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.91 --- DNS caching and TTL are core networking concepts with well-established best practices.\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain DNS cache layers, TTL recommendations, and migration strategy from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for latest DNS TTL guidance. (Risk: Unnecessary for established networking practices)\n"
+        "Selection: Option A --- parametric knowledge covers DNS caching comprehensively.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: **DNS caching** stores query results at multiple levels to avoid repeating the full resolution chain for every request.\n\n"
         "**Cache layers (in order of checking):**\n\n"
         "1. **Application cache**: Browser, curl, applications cache internally (~minutes)\n"
@@ -296,8 +347,16 @@ EXAMPLES: List[Dict] = [
         "**Migration strategy**: Lower TTL to 300 (5 min) at least 24 hours before migration. This ensures all caches have the short TTL by migration time. After switching, wait, then raise TTL back."),
 
     # 6188: explain monads (simplified)
-    _tc(6188, "What is a monad in programming? Can you explain it simply?",
-        "THOUGHT: G:monad explanation simplified | functional programming concept\n"
+    _r(6188, "What is a monad in programming? Can you explain it simply?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.90 --- monads are a well-established functional programming concept, though often poorly explained.\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain with practical examples the user already uses (Promise, Optional, Result) from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for monad tutorials. (Risk: Unnecessary for established FP theory)\n"
+        "Selection: Option A --- parametric knowledge explains monads through familiar patterns.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: A **monad** is a design pattern for chaining operations that involve context (like failure, async, or collections) in a clean, composable way.\n\n"
         "**The simplest analogy**: A monad is a **box with rules**.\n\n"
         "**Three requirements:**\n"
@@ -337,8 +396,16 @@ EXAMPLES: List[Dict] = [
         "**Why monads matter**: They let you compose operations that have side effects (failure, async, multiple values) without manually handling the plumbing at each step. The monad handles the context; you focus on the transformations."),
 
     # 6189: explain container security best practices
-    _tc(6189, "What are the security best practices for Docker containers in production?",
-        "THOUGHT: G:Docker container security best practices | DevSecOps\n"
+    _r(6189, "What are the security best practices for Docker containers in production?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.88 --- container security best practices are well-established but evolve with new tooling.\n"
+        "TEMPORAL VARIANCE: MEDIUM\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain build/ship/run security lifecycle from parametric knowledge. (Risk: Low --- core practices are stable)\n"
+        "Option B: web_search for latest container security advisories. (Risk: Unnecessary for foundational best practices)\n"
+        "Selection: Option A --- parametric knowledge covers the security lifecycle comprehensively.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: Container security spans the entire lifecycle — build, ship, and run.\n\n"
         "**Build phase:**\n\n"
         "1. **Use minimal base images**: `alpine` (5MB) or `distroless` (no shell, no package manager)\n"
@@ -372,8 +439,16 @@ EXAMPLES: List[Dict] = [
         "18. **Immutable containers**: Never SSH into production containers — redeploy instead"),
 
     # 6190: explain event-driven architecture
-    _tc(6190, "What is event-driven architecture and when should I use it?",
-        "THOUGHT: G:event-driven architecture pattern | system design\n"
+    _r(6190, "What is event-driven architecture and when should I use it?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.88 --- event-driven architecture is an established system design pattern, though implementations evolve.\n"
+        "TEMPORAL VARIANCE: MEDIUM\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain EDA patterns, use cases, and tradeoffs from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for latest EDA frameworks. (Risk: Unnecessary for architectural pattern explanation)\n"
+        "Selection: Option A --- parametric knowledge covers EDA patterns comprehensively.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: **Event-driven architecture (EDA)** is a design pattern where system components communicate by producing and consuming events rather than direct API calls.\n\n"
         "**Core concepts:**\n\n"
         "- **Event**: An immutable record that something happened (\"OrderPlaced\", \"UserRegistered\")\n"
@@ -407,8 +482,16 @@ EXAMPLES: List[Dict] = [
         "- **Schema evolution**: Changing event format without breaking consumers"),
 
     # 6191: explain XSS attacks and prevention
-    _tc(6191, "What is XSS and how do I prevent it in my web application?",
-        "THOUGHT: G:XSS cross-site scripting prevention | web security\n"
+    _r(6191, "What is XSS and how do I prevent it in my web application?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.92 --- XSS is a well-documented web security vulnerability with established prevention techniques.\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain XSS types and layered defenses from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for latest XSS attack vectors. (Risk: Unnecessary for established attack taxonomy)\n"
+        "Selection: Option A --- parametric knowledge covers XSS comprehensively.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: **Cross-Site Scripting (XSS)** allows attackers to inject malicious JavaScript into web pages viewed by other users.\n\n"
         "**Three types:**\n\n"
         "**1. Reflected XSS** (non-persistent):\n"
@@ -442,8 +525,16 @@ EXAMPLES: List[Dict] = [
         "**React is mostly safe**: JSX auto-escapes by default. The exception: `dangerouslySetInnerHTML` — never use with user input."),
 
     # 6192: explain binary search and its variations
-    _tc(6192, "Explain binary search and when it's useful beyond sorted arrays",
-        "THOUGHT: G:binary search and applications beyond arrays | algorithms\n"
+    _r(6192, "Explain binary search and when it's useful beyond sorted arrays",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.96 --- binary search is a fundamental algorithm with well-known applications.\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain core algorithm plus advanced applications (search on answer, monotonic functions) from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for binary search variations. (Risk: Unnecessary for core algorithm theory)\n"
+        "Selection: Option A --- parametric knowledge is authoritative for fundamental algorithms.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: **Binary search** eliminates half the search space each step, achieving O(log n) time complexity.\n\n"
         "**Basic binary search:**\n"
         "```python\n"
@@ -480,8 +571,16 @@ EXAMPLES: List[Dict] = [
         "**Prerequisite**: Binary search requires **monotonicity** — the property being searched must go from false to true (or true to false) as you move through the search space."),
 
     # 6193: explain Docker networking modes
-    _tc(6193, "How does Docker networking work? What are the different network modes?",
-        "THOUGHT: G:Docker networking modes explained | container infrastructure\n"
+    _r(6193, "How does Docker networking work? What are the different network modes?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.90 --- Docker networking modes are well-documented container infrastructure concepts.\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain all network modes with use cases from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for latest Docker networking docs. (Risk: Unnecessary for established modes)\n"
+        "Selection: Option A --- parametric knowledge covers Docker networking modes comprehensively.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: Docker provides several networking modes, each with different isolation and connectivity characteristics.\n\n"
         "**Network Modes:**\n\n"
         "**1. Bridge (default):**\n"
@@ -520,8 +619,16 @@ EXAMPLES: List[Dict] = [
         "**Docker Compose networking**: Automatically creates a dedicated bridge network for each compose project. Services reference each other by service name."),
 
     # 6194: explain the differences between REST, GraphQL, and gRPC
-    _tc(6194, "When should I choose REST vs GraphQL vs gRPC for my API?",
-        "THOUGHT: G:REST vs GraphQL vs gRPC comparison | API design\n"
+    _r(6194, "When should I choose REST vs GraphQL vs gRPC for my API?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.90 --- API design patterns are well-established, though ecosystem tooling evolves.\n"
+        "TEMPORAL VARIANCE: MEDIUM\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Compare all three API styles with strengths, weaknesses, and decision matrix from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for latest API style comparisons. (Risk: Unnecessary for established architectural patterns)\n"
+        "Selection: Option A --- parametric knowledge covers API design tradeoffs comprehensively.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: Each API style optimizes for different priorities.\n\n"
         "**REST:**\n"
         "- Resource-oriented: URLs represent entities (`/users/123`)\n"
@@ -558,8 +665,16 @@ EXAMPLES: List[Dict] = [
         "| Multiple teams, different languages | gRPC (code gen) |"),
 
     # 6195: explain memory leaks in different languages
-    _tc(6195, "How do memory leaks happen in garbage-collected languages?",
-        "THOUGHT: G:memory leaks in GC languages | performance debugging\n"
+    _r(6195, "How do memory leaks happen in garbage-collected languages?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.91 --- memory leak patterns in GC languages are well-documented across multiple ecosystems.\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain common leak patterns with code examples and detection tools from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for latest memory profiling techniques. (Risk: Unnecessary for established debugging patterns)\n"
+        "Selection: Option A --- parametric knowledge covers GC memory leak patterns comprehensively.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: Even with garbage collection, memory leaks are possible — they just manifest differently than in C/C++.\n\n"
         "**Definition in GC languages**: A memory leak occurs when objects are **reachable** (referenced) but **no longer needed**. The GC can't collect them because something still holds a reference.\n\n"
         "**Common patterns:**\n\n"
@@ -602,8 +717,16 @@ EXAMPLES: List[Dict] = [
         "**Rule of thumb**: If memory usage grows linearly with time or request count, you have a leak. Take heap snapshots at intervals and look for growing object counts."),
 
     # 6196: explain WebAssembly use cases
-    _tc(6196, "What is WebAssembly and when should I actually use it?",
-        "THOUGHT: G:WebAssembly practical use cases | web platform technology\n"
+    _r(6196, "What is WebAssembly and when should I actually use it?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.87 --- WebAssembly is well-established in browsers but WASI ecosystem is still evolving.\n"
+        "TEMPORAL VARIANCE: MEDIUM\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain Wasm capabilities, browser use cases, and WASI from parametric knowledge. (Risk: Low --- core capabilities are stable)\n"
+        "Option B: web_search for latest Wasm developments and WASI status. (Risk: Unnecessary for architectural overview)\n"
+        "Selection: Option A --- parametric knowledge covers Wasm use cases and limitations comprehensively.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: **WebAssembly (Wasm)** is a binary instruction format designed as a compilation target for languages like C/C++, Rust, Go. It runs in browsers (and increasingly outside them) at near-native speed.\n\n"
         "**What it is:**\n"
         "- A portable, sandboxed execution environment\n"
@@ -635,8 +758,16 @@ EXAMPLES: List[Dict] = [
         "- Binary size can be large for some language runtimes (Go Wasm binaries are ~5MB+)"),
 
     # 6197: explain the publish-subscribe pattern
-    _tc(6197, "What is the pub/sub pattern and how does it differ from observer pattern?",
-        "THOUGHT: G:pub/sub vs observer pattern | design patterns comparison\n"
+    _r(6197, "What is the pub/sub pattern and how does it differ from observer pattern?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.93 --- pub/sub and observer are well-established design patterns with clear distinctions.\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Compare both patterns with code examples and a comparison table from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for design pattern references. (Risk: Unnecessary for established GoF patterns)\n"
+        "Selection: Option A --- parametric knowledge is authoritative for classic design patterns.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: Both patterns enable one-to-many communication, but they differ in coupling and scope.\n\n"
         "**Observer Pattern:**\n"
         "- Subject directly notifies registered observers\n"
@@ -678,8 +809,16 @@ EXAMPLES: List[Dict] = [
         "**Use pub/sub** when: Services are distributed, need to scale independently, or require reliability guarantees."),
 
     # 6198: explain zero-copy and memory-mapped I/O
-    _tc(6198, "What is zero-copy I/O and why does it matter for performance?",
-        "THOUGHT: G:zero-copy I/O and memory-mapped files | systems performance\n"
+    _r(6198, "What is zero-copy I/O and why does it matter for performance?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.91 --- zero-copy I/O and mmap are core systems programming concepts, well-documented.\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain traditional vs zero-copy data paths with real-world examples from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for zero-copy I/O references. (Risk: Unnecessary for established OS concepts)\n"
+        "Selection: Option A --- parametric knowledge covers systems I/O patterns authoritatively.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: **Zero-copy I/O** eliminates unnecessary data copies between kernel and user space, dramatically improving throughput for I/O-heavy applications.\n\n"
         "**Traditional file read (4 copies, 4 context switches):**\n"
         "```\n"
@@ -716,8 +855,16 @@ EXAMPLES: List[Dict] = [
         "**When zero-copy matters**: Large file serving, streaming, message brokers, databases — anywhere you're moving data from storage to network without transforming it."),
 
     # 6199: explain circuit breaker pattern
-    _tc(6199, "What is the circuit breaker pattern in microservices?",
-        "THOUGHT: G:circuit breaker pattern | microservices resilience\n"
+    _r(6199, "What is the circuit breaker pattern in microservices?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.85 --- circuit breaker is a well-established distributed systems resilience pattern.\n"
+        "TEMPORAL VARIANCE: MEDIUM\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain the three-state model with implementation and fallback strategies from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for latest circuit breaker libraries. (Risk: Unnecessary for architectural pattern explanation)\n"
+        "Selection: Option A --- parametric knowledge covers the circuit breaker pattern comprehensively.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: The **circuit breaker** pattern prevents cascading failures in distributed systems by stopping calls to a failing service.\n\n"
         "**The problem it solves:**\n"
         "Service A calls Service B. Service B is down. Without a circuit breaker:\n"

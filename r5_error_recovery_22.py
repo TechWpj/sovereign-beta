@@ -6,294 +6,682 @@ Focus: cloud service errors, build failures, networking edge cases, encoding pro
 
 from typing import Dict, List
 
-from r5_tool_calling_01 import _SYS
-
-
-def _tc(num: int, user: str, trace: str) -> Dict:
-    return {"num": num, "cat": 1, "trace": (
-        f"<|im_start|>system\n{_SYS}<|im_end|>\n"
-        f"<|im_start|>user\n{user}<|im_end|>\n"
-        f"<|im_start|>assistant\n{trace}<|im_end|>"
-    )}
-
-
-def _mt(num: int, user: str, turns: str) -> Dict:
-    return {"num": num, "cat": 1, "trace": (
-        f"<|im_start|>system\n{_SYS}<|im_end|>\n"
-        f"<|im_start|>user\n{user}<|im_end|>\n"
-        f"{turns}"
-    )}
+from r5_common import _SYS_TOOL_CALLING as _SYS, mt as _mt
 
 
 EXAMPLES: List[Dict] = [
 
     # 4420: npm install EACCES permission error
-    _tc(4420, "Install tailwindcss globally",
-        "THOUGHT: G:install tailwindcss globally | H:npm | N:global install | T:shell\n"
+    _mt(4420, "Install tailwindcss globally",
+        "<|im_start|>assistant\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.7 --- global npm install may have permission issues.\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: npm install -g directly. (Risk: MEDIUM, Time: fast)\n"
+        "Option B: Use npx instead of global install. (Risk: LOW, Time: fast)\n"
+        "Selection: Option A --- attempt global install as requested.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: tailwindcss installed globally.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"npm install -g tailwindcss\"}\n"
-        "OBSERVATION: npm ERR! code EACCES\nnpm ERR! syscall mkdir\nnpm ERR! path /usr/local/lib/node_modules/tailwindcss\nnpm ERR! errno -13\n"
-        "THOUGHT: XX:shell(EACCES permission denied on global npm) | FIX: use npx or fix npm prefix\n"
+        'ACTION_INPUT: {"command": "npm install -g tailwindcss"}<|im_end|>\n'
+        "<|im_start|>user\n"
+        "OBSERVATION: npm ERR! code EACCES\nnpm ERR! syscall mkdir\nnpm ERR! path /usr/local/lib/node_modules/tailwindcss\nnpm ERR! errno -13<|im_end|>\n"
+        "<|im_start|>assistant\n"
+        "[ERROR DELTA]\n"
+        "DELTA: HIGH. EACCES permission denied on global npm directory.\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Fix npm global prefix to user directory. (Risk: LOW)\n"
+        "Option B: Use sudo. (Risk: MEDIUM)\n"
+        "Selection: Option A --- change npm prefix to avoid permission issues permanently.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Install succeeds after setting user-writable npm global prefix.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"npm config set prefix \\\"$HOME/.npm-global\\\" && export PATH=\\\"$HOME/.npm-global/bin:$PATH\\\" && npm install -g tailwindcss\"}\n"
-        "OBSERVATION: added 1 package in 4s\n"
-        "THOUGHT: installed after fixing npm global prefix\n"
-        "ANSWER: Tailwind CSS is installed globally. I fixed the EACCES permission error by setting npm's global prefix to `~/.npm-global`. Add `export PATH=\"$HOME/.npm-global/bin:$PATH\"` to your shell profile to make it permanent."),
+        'ACTION_INPUT: {"command": "npm config set prefix \\"$HOME/.npm-global\\" && export PATH=\\"$HOME/.npm-global/bin:$PATH\\" && npm install -g tailwindcss"}<|im_end|>\n'
+        "<|im_start|>user\n"
+        "OBSERVATION: added 1 package in 4s<|im_end|>\n"
+        "<|im_start|>assistant\n"
+        "[ERROR DELTA]\n"
+        "DELTA: ZERO. Prediction confirmed --- installed after fixing npm prefix.\n\n"
+        "ANSWER: Tailwind CSS is installed globally. I fixed the EACCES permission error by setting npm's global prefix to `~/.npm-global`. Add `export PATH=\"$HOME/.npm-global/bin:$PATH\"` to your shell profile to make it permanent.<|im_end|>"),
 
     # 4421: git fetch fails with shallow clone
-    _tc(4421, "Fetch all branches from upstream",
-        "THOUGHT: G:fetch all upstream branches | H:git repo | N:fetch | T:shell\n"
+    _mt(4421, "Fetch all branches from upstream",
+        "<|im_start|>assistant\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.6 --- shallow clones can cause fetch issues.\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: git fetch --all. (Risk: MEDIUM, Time: fast)\n"
+        "Option B: Check clone depth first. (Risk: LOW, Time: slower)\n"
+        "Selection: Option A --- attempt direct fetch.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: All remote branches fetched.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"git fetch --all\"}\n"
-        "OBSERVATION: error: RPC failed; curl 56 GnuTLS recv error (-9): Error decoding the received TLS packet.\nfatal: the remote end hung up unexpectedly\nfatal: early EOF\n"
-        "THOUGHT: XX:shell(shallow clone + large fetch TLS failure) | FIX: unshallow first, increase buffer\n"
+        'ACTION_INPUT: {"command": "git fetch --all"}<|im_end|>\n'
+        "<|im_start|>user\n"
+        "OBSERVATION: error: RPC failed; curl 56 GnuTLS recv error (-9): Error decoding the received TLS packet.\nfatal: the remote end hung up unexpectedly\nfatal: early EOF<|im_end|>\n"
+        "<|im_start|>assistant\n"
+        "[ERROR DELTA]\n"
+        "DELTA: HIGH. TLS/RPC failure during fetch --- likely shallow clone with large history.\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Increase HTTP post buffer and unshallow. (Risk: LOW)\n"
+        "Option B: Re-clone the repository. (Risk: HIGH)\n"
+        "Selection: Option A --- increase buffer and unshallow to fix the fetch.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Fetch succeeds after increasing buffer and unshallowing.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"git config http.postBuffer 524288000 && git fetch --unshallow && git fetch --all\"}\n"
-        "OBSERVATION: From https://github.com/org/repo\n * [new branch]      dev -> origin/dev\n * [new branch]      staging -> origin/staging\n"
-        "THOUGHT: fetch succeeded after increasing post buffer and unshallowing\n"
-        "ANSWER: All branches fetched successfully. The initial failure was because this was a shallow clone with a large history — I increased the HTTP post buffer to 500MB and unshallowed the repo first."),
+        'ACTION_INPUT: {"command": "git config http.postBuffer 524288000 && git fetch --unshallow && git fetch --all"}<|im_end|>\n'
+        "<|im_start|>user\n"
+        "OBSERVATION: From https://github.com/org/repo\n * [new branch]      dev -> origin/dev\n * [new branch]      staging -> origin/staging<|im_end|>\n"
+        "<|im_start|>assistant\n"
+        "[ERROR DELTA]\n"
+        "DELTA: ZERO. Prediction confirmed --- all branches fetched after fix.\n\n"
+        "ANSWER: All branches fetched successfully. The initial failure was because this was a shallow clone with a large history --- I increased the HTTP post buffer to 500MB and unshallowed the repo first.<|im_end|>"),
 
     # 4422: Docker build context too large
-    _tc(4422, "Build my Docker image for the ML project",
-        "THOUGHT: G:build Docker image | H:Dockerfile in ML project | N:docker build | T:shell\n"
+    _mt(4422, "Build my Docker image for the ML project",
+        "<|im_start|>assistant\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.5 --- ML projects often have large data files.\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: docker build directly. (Risk: HIGH, Time: potentially very slow)\n"
+        "Option B: Check .dockerignore first. (Risk: LOW, Time: fast)\n"
+        "Selection: Option A --- attempt build, diagnose if context is too large.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Build may be slow or fail if data/model files are in the context.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"docker build -t ml-project .\"}\n"
-        "OBSERVATION: Sending build context to Docker daemon  14.8GB\n... hangs for 5 minutes ...\nError response from daemon: unexpected EOF\n"
-        "THOUGHT: XX:shell(build context 14.8GB — dataset/model files included) | FIX: check .dockerignore\n"
+        'ACTION_INPUT: {"command": "docker build -t ml-project ."}<|im_end|>\n'
+        "<|im_start|>user\n"
+        "OBSERVATION: Sending build context to Docker daemon  14.8GB\n... hangs for 5 minutes ...\nError response from daemon: unexpected EOF<|im_end|>\n"
+        "<|im_start|>assistant\n"
+        "[ERROR DELTA]\n"
+        "DELTA: HIGH. 14.8GB build context --- data and model files being sent to Docker daemon.\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Check for .dockerignore and create one. (Risk: LOW)\n"
+        "Option B: Use multi-stage build. (Risk: MEDIUM)\n"
+        "Selection: Option A --- .dockerignore will exclude large files from context.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: No .dockerignore exists. Creating one will reduce context dramatically.\n\n"
         "ACTION: file_read\n"
-        "ACTION_INPUT: {\"path\": \".dockerignore\"}\n"
-        "OBSERVATION: Error: File not found: .dockerignore\n"
-        "THOUGHT: no .dockerignore — large data files being sent to daemon | create one\n"
+        'ACTION_INPUT: {"path": ".dockerignore"}<|im_end|>\n'
+        "<|im_start|>user\n"
+        "OBSERVATION: Error: File not found: .dockerignore<|im_end|>\n"
+        "<|im_start|>assistant\n"
+        "[ERROR DELTA]\n"
+        "DELTA: ZERO. Prediction confirmed --- no .dockerignore.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Creating .dockerignore excluding data/models will reduce context to ~50MB.\n\n"
         "ACTION: file_write\n"
-        "ACTION_INPUT: {\"path\": \".dockerignore\", \"content\": \"data/\\nmodels/\\n*.h5\\n*.pt\\n*.onnx\\n*.safetensors\\n__pycache__/\\n.git/\\n*.egg-info/\\nvenv/\\n.env\\nwandb/\\nruns/\\ncheckpoints/\"}\n"
-        "OBSERVATION: File written: .dockerignore (127 bytes)\n"
-        "THOUGHT: now rebuild with smaller context\n"
+        'ACTION_INPUT: {"path": ".dockerignore", "content": "data/\\nmodels/\\n*.h5\\n*.pt\\n*.onnx\\n*.safetensors\\n__pycache__/\\n.git/\\n*.egg-info/\\nvenv/\\n.env\\nwandb/\\nruns/\\ncheckpoints/"}<|im_end|>\n'
+        "<|im_start|>user\n"
+        "OBSERVATION: File written: .dockerignore (127 bytes)<|im_end|>\n"
+        "<|im_start|>assistant\n"
+        "[ERROR DELTA]\n"
+        "DELTA: ZERO. .dockerignore created. Now rebuild.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Build context reduced to ~50MB and build succeeds.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"docker build -t ml-project .\"}\n"
-        "OBSERVATION: Sending build context to Docker daemon  42.3MB\nSuccessfully built a8f3e2c1d0b9\nSuccessfully tagged ml-project:latest\n"
-        "ANSWER: Docker image built successfully! The first attempt failed because 14.8GB of data/model files were being sent to the Docker daemon. I created a `.dockerignore` to exclude `data/`, `models/`, checkpoint files, and other non-essential directories, reducing the build context to 42MB."),
+        'ACTION_INPUT: {"command": "docker build -t ml-project ."}<|im_end|>\n'
+        "<|im_start|>user\n"
+        "OBSERVATION: Sending build context to Docker daemon  42.3MB\nSuccessfully built a8f3e2c1d0b9\nSuccessfully tagged ml-project:latest<|im_end|>\n"
+        "<|im_start|>assistant\n"
+        "[ERROR DELTA]\n"
+        "DELTA: ZERO. Prediction confirmed --- context reduced from 14.8GB to 42MB.\n\n"
+        "ANSWER: Docker image built successfully! The first attempt failed because 14.8GB of data/model files were being sent to the Docker daemon. I created a `.dockerignore` to exclude `data/`, `models/`, checkpoint files, and other non-essential directories, reducing the build context to 42MB.<|im_end|>"),
 
     # 4423: Python import fails due to circular dependency
-    _tc(4423, "Run my Flask app",
-        "THOUGHT: G:run Flask app | H:Flask project | N:execute | T:shell\n"
+    _mt(4423, "Run my Flask app",
+        "<|im_start|>assistant\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.6 --- Flask app may have import issues.\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Run python app.py directly. (Risk: MEDIUM, Time: fast)\n"
+        "Option B: Check imports first. (Risk: LOW, Time: slower)\n"
+        "Selection: Option A --- attempt execution.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Flask app starts or fails with import error.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"python app.py\"}\n"
-        "OBSERVATION: ImportError: cannot import name 'db' from partially initialized module 'models' (most likely due to a circular import) (/project/models/__init__.py)\n"
-        "THOUGHT: XX:shell(circular import between app and models) | FIX: check import chain\n"
+        'ACTION_INPUT: {"command": "python app.py"}<|im_end|>\n'
+        "<|im_start|>user\n"
+        "OBSERVATION: ImportError: cannot import name \'db\' from partially initialized module \'models\' (most likely due to a circular import) (/project/models/__init__.py)<|im_end|>\n"
+        "<|im_start|>assistant\n"
+        "[ERROR DELTA]\n"
+        "DELTA: HIGH. Circular import between app.py and models.\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Check the import chain to confirm the cycle. (Risk: LOW)\n"
+        "Option B: Suggest the app factory pattern. (Risk: LOW)\n"
+        "Selection: Option A --- confirm the circular dependency before suggesting a fix.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: app.py imports models, models imports app --- circular.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"head -20 app.py && echo '---' && head -20 models/__init__.py\"}\n"
-        "OBSERVATION: from flask import Flask\nfrom models import db, User\n\napp = Flask(__name__)\n---\nfrom app import app\ndb = SQLAlchemy(app)\nclass User(db.Model): ...\n"
-        "THOUGHT: classic circular import: app imports models, models imports app | FIX: use app factory pattern or lazy import\n"
-        "ANSWER: Your Flask app has a circular import: `app.py` imports `db` from `models`, but `models/__init__.py` imports `app` from `app.py`. Fix this with the application factory pattern:\n\n1. Create `extensions.py` with `db = SQLAlchemy()` (no app binding)\n2. In `app.py`, use `db.init_app(app)` inside a `create_app()` factory\n3. In `models/`, import `db` from `extensions` instead of `app`\n\nThis breaks the circular dependency."),
+        'ACTION_INPUT: {"command": "head -20 app.py && echo \'---\' && head -20 models/__init__.py"}<|im_end|>\n'
+        "<|im_start|>user\n"
+        "OBSERVATION: from flask import Flask\nfrom models import db, User\n\napp = Flask(__name__)\n---\nfrom app import app\ndb = SQLAlchemy(app)\nclass User(db.Model): ...<|im_end|>\n"
+        "<|im_start|>assistant\n"
+        "[ERROR DELTA]\n"
+        "DELTA: ZERO. Prediction confirmed --- app imports models, models imports app.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "Per Anti-Sycophancy Directive: explain the fix clearly.\n\n"
+        "ANSWER: Your Flask app has a circular import: `app.py` imports `db` from `models`, but `models/__init__.py` imports `app` from `app.py`. Fix this with the application factory pattern:\n\n1. Create `extensions.py` with `db = SQLAlchemy()` (no app binding)\n2. In `app.py`, use `db.init_app(app)` inside a `create_app()` factory\n3. In `models/`, import `db` from `extensions` instead of `app`\n\nThis breaks the circular dependency.<|im_end|>"),
 
     # 4424: webpack build fails with out of memory
-    _tc(4424, "Build the frontend for production",
-        "THOUGHT: G:production frontend build | H:webpack/React project | N:build | T:shell\n"
+    _mt(4424, "Build the frontend for production",
+        "<|im_start|>assistant\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.6 --- webpack builds can be memory-intensive.\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: npm run build directly. (Risk: MEDIUM, Time: variable)\n"
+        "Option B: Increase Node.js memory first. (Risk: LOW, Time: fast)\n"
+        "Selection: Option A --- attempt build with default memory.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Build completes or fails with OOM if bundle is large.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"npm run build\"}\n"
-        "OBSERVATION: FATAL ERROR: Ineffective mark-compacts near heap limit Allocation failed - JavaScript heap out of memory\n"
-        "THOUGHT: XX:shell(Node.js OOM during webpack build) | FIX: increase Node memory limit\n"
+        'ACTION_INPUT: {"command": "npm run build"}<|im_end|>\n'
+        "<|im_start|>user\n"
+        "OBSERVATION: FATAL ERROR: Ineffective mark-compacts near heap limit Allocation failed - JavaScript heap out of memory<|im_end|>\n"
+        "<|im_start|>assistant\n"
+        "[ERROR DELTA]\n"
+        "DELTA: HIGH. Node.js ran out of heap memory during webpack build.\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Increase heap to 8GB and rebuild. (Risk: LOW)\n"
+        "Option B: Analyze bundle size for optimization. (Risk: LOW, Time: slower)\n"
+        "Selection: Option A --- increase memory first, optimize later.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Build succeeds with 8GB heap.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"$env:NODE_OPTIONS='--max-old-space-size=8192'; npm run build\"}\n"
-        "OBSERVATION: webpack 5.91.0 compiled successfully in 45230 ms\nBuild completed. Output in dist/\n"
-        "THOUGHT: build succeeded with 8GB heap\n"
-        "ANSWER: Production build completed. Webpack ran out of memory with the default Node.js heap limit (~1.7GB). I increased it to 8GB with `NODE_OPTIONS='--max-old-space-size=8192'`. To make this permanent, add it to your build script in `package.json`."),
+        'ACTION_INPUT: {"command": "$env:NODE_OPTIONS=\'--max-old-space-size=8192\'; npm run build"}<|im_end|>\n'
+        "<|im_start|>user\n"
+        "OBSERVATION: webpack 5.91.0 compiled successfully in 45230 ms\nBuild completed. Output in dist/<|im_end|>\n"
+        "<|im_start|>assistant\n"
+        "[ERROR DELTA]\n"
+        "DELTA: ZERO. Prediction confirmed --- build succeeded with 8GB heap.\n\n"
+        "ANSWER: Production build completed. Webpack ran out of memory with the default Node.js heap limit (~1.7GB). I increased it to 8GB with `NODE_OPTIONS='--max-old-space-size=8192'`. To make this permanent, add it to your build script in `package.json`.<|im_end|>"),
 
     # 4425: pip install fails with Rust compiler required
-    _tc(4425, "Install the cryptography package",
-        "THOUGHT: G:install cryptography | H:pip | N:install | T:shell\n"
+    _mt(4425, "Install the cryptography package",
+        "<|im_start|>assistant\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.7 --- cryptography may need Rust if pip is old.\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: pip install cryptography directly. (Risk: MEDIUM, Time: fast)\n"
+        "Option B: Upgrade pip first to get prebuilt wheels. (Risk: LOW, Time: fast)\n"
+        "Selection: Option A --- attempt direct install.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Install succeeds or fails needing Rust compiler.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"pip install cryptography\"}\n"
-        "OBSERVATION: error: can't find Rust compiler\n\nnote: if you are using an outdated pip, it is possible a prebuilt wheel is available for this package but pip is not able to install from it.\n"
-        "THOUGHT: XX:shell(no Rust compiler, pip too old for wheel) | FIX: upgrade pip first for prebuilt wheel\n"
+        'ACTION_INPUT: {"command": "pip install cryptography"}<|im_end|>\n'
+        "<|im_start|>user\n"
+        "OBSERVATION: error: can\'t find Rust compiler\n\nnote: if you are using an outdated pip, it is possible a prebuilt wheel is available for this package but pip is not able to install from it.<|im_end|>\n"
+        "<|im_start|>assistant\n"
+        "[ERROR DELTA]\n"
+        "DELTA: HIGH. Old pip cannot find prebuilt wheel, falls back to source compilation needing Rust.\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Upgrade pip first, then install. (Risk: LOW)\n"
+        "Option B: Install Rust compiler. (Risk: HIGH, Time: slow)\n"
+        "Selection: Option A --- newer pip will find the prebuilt wheel.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Upgraded pip finds the wheel and installs without Rust.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"pip install --upgrade pip && pip install cryptography\"}\n"
-        "OBSERVATION: Successfully installed pip-24.0\nSuccessfully installed cryptography-42.0.5\n"
-        "THOUGHT: upgrading pip allowed it to find the prebuilt wheel\n"
-        "ANSWER: Installed `cryptography` 42.0.5 successfully. The initial failure was because your pip was too old to find prebuilt wheels, so it tried to compile from source (which requires Rust). Upgrading pip first solved the issue."),
+        'ACTION_INPUT: {"command": "pip install --upgrade pip && pip install cryptography"}<|im_end|>\n'
+        "<|im_start|>user\n"
+        "OBSERVATION: Successfully installed pip-24.0\nSuccessfully installed cryptography-42.0.5<|im_end|>\n"
+        "<|im_start|>assistant\n"
+        "[ERROR DELTA]\n"
+        "DELTA: ZERO. Prediction confirmed --- upgraded pip found the prebuilt wheel.\n\n"
+        "ANSWER: Installed `cryptography` 42.0.5 successfully. The initial failure was because your pip was too old to find prebuilt wheels, so it tried to compile from source (which requires Rust). Upgrading pip first solved the issue.<|im_end|>"),
 
     # 4426: git push rejected — branch protection
-    _tc(4426, "Push my changes to the main branch",
-        "THOUGHT: G:push to main | H:git commits | N:push | T:shell\n"
+    _mt(4426, "Push my changes to the main branch",
+        "<|im_start|>assistant\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.5 --- main branch may have protection rules.\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: git push origin main directly. (Risk: HIGH, Time: fast)\n"
+        "Option B: Check branch protection first. (Risk: LOW, Time: slower)\n"
+        "Selection: Option A --- attempt the push.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Push succeeds or is rejected by branch protection.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"git push origin main\"}\n"
-        "OBSERVATION: remote: error: GH006: Protected branch update failed for refs/heads/main.\nremote: error: Required status check \"ci/tests\" is expected.\nremote: error: At least 1 approving review is required by reviewers with write access.\n! [remote rejected] main -> main (protected branch hook declined)\n"
-        "THOUGHT: XX:shell(branch protection — requires CI pass + review) | INFO: need PR workflow\n"
-        "ANSWER: Cannot push directly to `main` — it has branch protection rules requiring:\n\n1. **CI status check** (`ci/tests`) must pass\n2. **At least 1 approving review** from a reviewer with write access\n\nCreate a pull request instead:\n```bash\ngit checkout -b feature/your-changes\ngit push origin feature/your-changes\ngh pr create --title \"Your changes\" --body \"Description\"\n```"),
+        'ACTION_INPUT: {"command": "git push origin main"}<|im_end|>\n'
+        "<|im_start|>user\n"
+        "OBSERVATION: remote: error: GH006: Protected branch update failed for refs/heads/main.\nremote: error: Required status check \"ci/tests\" is expected.\nremote: error: At least 1 approving review is required by reviewers with write access.\n! [remote rejected] main -> main (protected branch hook declined)<|im_end|>\n"
+        "<|im_start|>assistant\n"
+        "[ERROR DELTA]\n"
+        "DELTA: HIGH. Branch protection requires CI pass and approving review.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "Per Anti-Sycophancy Directive: direct push to main is not possible, need PR workflow.\n\n"
+        "ANSWER: Cannot push directly to `main` --- it has branch protection rules requiring:\n\n1. **CI status check** (`ci/tests`) must pass\n2. **At least 1 approving review** from a reviewer with write access\n\nCreate a pull request instead:\n```bash\ngit checkout -b feature/your-changes\ngit push origin feature/your-changes\ngh pr create --title \"Your changes\" --body \"Description\"\n```<|im_end|>"),
 
     # 4427: Python SSL certificate verify failed
-    _tc(4427, "Search for Python async best practices",
-        "THOUGHT: G:Python async best practices | H:none | N:web search | T:web_search\n"
+    _mt(4427, "Search for Python async best practices",
+        "<|im_start|>assistant\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.2 --- need current information from web.\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Web search for current best practices. (Risk: MEDIUM, Time: fast)\n"
+        "Option B: Answer from parametric knowledge. (Risk: MEDIUM, Time: fast)\n"
+        "Selection: Option A --- search for up-to-date guidance.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Search returns Python async articles and documentation.\n\n"
         "ACTION: web_search\n"
-        "ACTION_INPUT: {\"query\": \"Python async await best practices 2024\"}\n"
-        "OBSERVATION: Error: SSL: CERTIFICATE_VERIFY_FAILED - unable to get local issuer certificate\n"
-        "THOUGHT: XX:web_search(SSL cert verification failed — corporate proxy or missing certs) | FIX: try with certifi\n"
-        "ANSWER: I'm unable to perform a web search right now due to an SSL certificate verification error. This typically happens when:\n\n1. **Corporate proxy** is intercepting HTTPS traffic with its own certificate\n2. **Missing root certificates** — run `pip install --upgrade certifi`\n3. **Outdated CA bundle** — update your system certificates\n\nFor Python async best practices, key principles are:\n- Use `asyncio.gather()` for concurrent tasks\n- Avoid mixing sync and async code (use `asyncio.to_thread()` for blocking calls)\n- Use `async with` for resource management\n- Prefer `asyncio.TaskGroup` (Python 3.11+) over raw `create_task()`\n- Handle cancellation with `try/except asyncio.CancelledError`"),
+        'ACTION_INPUT: {"query": "Python async await best practices 2024"}<|im_end|>\n'
+        "<|im_start|>user\n"
+        "OBSERVATION: Error: SSL: CERTIFICATE_VERIFY_FAILED - unable to get local issuer certificate<|im_end|>\n"
+        "<|im_start|>assistant\n"
+        "[ERROR DELTA]\n"
+        "DELTA: HIGH. SSL certificate verification failed --- corporate proxy or missing certs.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "Per Anti-Sycophancy Directive: web search is unavailable, answer from parametric knowledge with confidence level.\n\n"
+        "ANSWER: I'm unable to perform a web search right now due to an SSL certificate verification error. This typically happens when:\n\n1. **Corporate proxy** is intercepting HTTPS traffic with its own certificate\n2. **Missing root certificates** --- run `pip install --upgrade certifi`\n3. **Outdated CA bundle** --- update your system certificates\n\nFor Python async best practices, key principles are:\n- Use `asyncio.gather()` for concurrent tasks\n- Avoid mixing sync and async code (use `asyncio.to_thread()` for blocking calls)\n- Use `async with` for resource management\n- Prefer `asyncio.TaskGroup` (Python 3.11+) over raw `create_task()`\n- Handle cancellation with `try/except asyncio.CancelledError`<|im_end|>"),
 
     # 4428: cargo build fails with linker error
-    _tc(4428, "Build this Rust project",
-        "THOUGHT: G:build Rust project | H:Cargo.toml | N:cargo build | T:shell\n"
+    _mt(4428, "Build this Rust project",
+        "<|im_start|>assistant\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.5 --- Rust build depends on MSVC tools on Windows.\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: cargo build directly. (Risk: MEDIUM, Time: variable)\n"
+        "Option B: Check for MSVC linker first. (Risk: LOW, Time: fast)\n"
+        "Selection: Option A --- attempt build.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Build succeeds or fails if MSVC tools missing.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"cargo build\"}\n"
-        "OBSERVATION: error: linker `link.exe` not found\n  = note: program not found\nnote: the msvc targets depend on the msvc linker but `link.exe` was not found\n"
-        "THOUGHT: XX:shell(MSVC linker not found — need Visual Studio Build Tools) | INFO: tell user\n"
-        "ANSWER: The Rust build failed because the MSVC linker (`link.exe`) is not installed. On Windows, Rust's default target (`x86_64-pc-windows-msvc`) requires Visual Studio Build Tools. Options:\n\n1. **Install Build Tools**: Download \"Build Tools for Visual Studio\" from visualstudio.microsoft.com, select \"Desktop development with C++\"\n2. **Use GNU target instead**:\n   ```bash\n   rustup target add x86_64-pc-windows-gnu\n   rustup default stable-x86_64-pc-windows-gnu\n   cargo build\n   ```\n\nOption 1 is recommended for best Windows compatibility."),
+        'ACTION_INPUT: {"command": "cargo build"}<|im_end|>\n'
+        "<|im_start|>user\n"
+        "OBSERVATION: error: linker `link.exe` not found\n  = note: program not found\nnote: the msvc targets depend on the msvc linker but `link.exe` was not found<|im_end|>\n"
+        "<|im_start|>assistant\n"
+        "[ERROR DELTA]\n"
+        "DELTA: HIGH. MSVC linker not found. Need Visual Studio Build Tools or switch to GNU target.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "Per Anti-Sycophancy Directive: present both options with tradeoffs.\n\n"
+        "ANSWER: The Rust build failed because the MSVC linker (`link.exe`) is not installed. On Windows, Rust's default target (`x86_64-pc-windows-msvc`) requires Visual Studio Build Tools. Options:\n\n1. **Install Build Tools**: Download \"Build Tools for Visual Studio\" from visualstudio.microsoft.com, select \"Desktop development with C++\"\n2. **Use GNU target instead**:\n   ```bash\n   rustup target add x86_64-pc-windows-gnu\n   rustup default stable-x86_64-pc-windows-gnu\n   cargo build\n   ```\n\nOption 1 is recommended for best Windows compatibility.<|im_end|>"),
 
     # 4429: docker-compose env variable not interpolated
     _mt(4429, "Start the dev environment with docker compose",
         "<|im_start|>assistant\n"
-        "THOUGHT: G:start dev docker compose | H:docker-compose.yml | N:compose up | T:shell\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.6 --- docker compose depends on .env file.\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: docker compose up directly. (Risk: MEDIUM, Time: fast)\n"
+        "Option B: Check .env file first. (Risk: LOW, Time: fast)\n"
+        "Selection: Option A --- attempt startup.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Containers start, but env vars may be missing if no .env.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"docker compose up -d\"}\n"
-        "OBSERVATION: WARN[0000] The \"DB_PASSWORD\" variable is not set. Defaulting to a blank string.\nWARN[0000] The \"REDIS_URL\" variable is not set. Defaulting to a blank string.\nCreating db_1 ... done\nCreating redis_1 ... done\nCreating app_1 ... done\n"
-        "<|im_end|>\n"
+        'ACTION_INPUT: {"command": "docker compose up -d"}<|im_end|>\n'
+        "<|im_start|>user\n"
+        "OBSERVATION: WARN[0000] The \"DB_PASSWORD\" variable is not set. Defaulting to a blank string.\nWARN[0000] The \"REDIS_URL\" variable is not set. Defaulting to a blank string.\nCreating db_1 ... done\nCreating redis_1 ... done\nCreating app_1 ... done<|im_end|>\n"
         "<|im_start|>assistant\n"
-        "THOUGHT: containers started but env vars not set — check for .env file\n"
+        "[ERROR DELTA]\n"
+        "DELTA: HIGH. Containers started but with blank env vars --- DB_PASSWORD and REDIS_URL missing.\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Check for .env or .env.example. (Risk: LOW)\n"
+        "Option B: Stop containers and configure vars. (Risk: LOW)\n"
+        "Selection: Option A --- find the env template.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: .env.example exists but .env does not.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"ls .env .env.example 2>/dev/null\"}\n"
-        "OBSERVATION: .env.example\n"
-        "<|im_end|>\n"
+        'ACTION_INPUT: {"command": "ls .env .env.example 2>/dev/null"}<|im_end|>\n'
+        "<|im_start|>user\n"
+        "OBSERVATION: .env.example<|im_end|>\n"
         "<|im_start|>assistant\n"
-        "THOUGHT: .env.example exists but no .env — need to create from template\n"
+        "[ERROR DELTA]\n"
+        "DELTA: ZERO. Prediction confirmed --- .env.example exists but no .env.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Create .env from template, stop containers, user edits, then restart.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"docker compose down && cp .env.example .env\"}\n"
-        "OBSERVATION: Stopping app_1 ... done\nStopping redis_1 ... done\nStopping db_1 ... done\n"
-        "THOUGHT: stopped containers, created .env from example | now restart\n"
-        "ANSWER: The dev environment started but with missing environment variables (`DB_PASSWORD`, `REDIS_URL` were blank). I found `.env.example` but no `.env` file. I've:\n\n1. Stopped the containers\n2. Copied `.env.example` to `.env`\n\nPlease edit `.env` with your actual values, then run `docker compose up -d` to restart.\n"
-        "<|im_end|>"),
+        'ACTION_INPUT: {"command": "docker compose down && cp .env.example .env"}<|im_end|>\n'
+        "<|im_start|>user\n"
+        "OBSERVATION: Stopping app_1 ... done\nStopping redis_1 ... done\nStopping db_1 ... done<|im_end|>\n"
+        "<|im_start|>assistant\n"
+        "[ERROR DELTA]\n"
+        "DELTA: ZERO. Containers stopped and .env created from template.\n\n"
+        "ANSWER: The dev environment started but with missing environment variables (`DB_PASSWORD`, `REDIS_URL` were blank). I found `.env.example` but no `.env` file. I've:\n\n1. Stopped the containers\n2. Copied `.env.example` to `.env`\n\nPlease edit `.env` with your actual values, then run `docker compose up -d` to restart.\n<|im_end|>"),
 
     # 4430: pytest collection error from conftest
-    _tc(4430, "Run the test suite",
-        "THOUGHT: G:run tests | H:pytest | N:execute tests | T:shell\n"
+    _mt(4430, "Run the test suite",
+        "<|im_start|>assistant\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.6 --- test suite may have import dependencies.\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: pytest tests/ directly. (Risk: MEDIUM, Time: fast)\n"
+        "Option B: Install package in editable mode first. (Risk: LOW, Time: slower)\n"
+        "Selection: Option A --- attempt tests directly.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Tests pass or fail with import error if package not installed.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"pytest tests/ -x -q\"}\n"
-        "OBSERVATION: ERROR collecting tests/conftest.py\nE   ModuleNotFoundError: No module named 'myapp.config'\nE   During collection of conftest.py\n"
-        "THOUGHT: XX:shell(conftest.py can't import myapp.config — package not installed in dev mode) | FIX: pip install -e .\n"
+        'ACTION_INPUT: {"command": "pytest tests/ -x -q"}<|im_end|>\n'
+        "<|im_start|>user\n"
+        "OBSERVATION: ERROR collecting tests/conftest.py\nE   ModuleNotFoundError: No module named \'myapp.config\'\nE   During collection of conftest.py<|im_end|>\n"
+        "<|im_start|>assistant\n"
+        "[ERROR DELTA]\n"
+        "DELTA: HIGH. conftest.py can't import myapp.config --- package not installed.\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Install package in editable mode then re-run tests. (Risk: LOW)\n"
+        "Option B: Add project root to PYTHONPATH. (Risk: LOW)\n"
+        "Selection: Option A --- pip install -e . is the standard fix.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Tests pass after installing package in editable mode.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"pip install -e . && pytest tests/ -x -q\"}\n"
-        "OBSERVATION: Installing collected packages: myapp\n  Running setup.py develop for myapp\nSuccessfully installed myapp-0.1.0\n\n42 passed in 8.3s\n"
-        "THOUGHT: tests pass after installing package in editable mode\n"
-        "ANSWER: All 42 tests pass. The initial error was because `myapp` wasn't installed in the virtual environment, so `conftest.py` couldn't import `myapp.config`. I installed it in editable mode (`pip install -e .`) so imports resolve correctly."),
+        'ACTION_INPUT: {"command": "pip install -e . && pytest tests/ -x -q"}<|im_end|>\n'
+        "<|im_start|>user\n"
+        "OBSERVATION: Installing collected packages: myapp\n  Running setup.py develop for myapp\nSuccessfully installed myapp-0.1.0\n\n42 passed in 8.3s<|im_end|>\n"
+        "<|im_start|>assistant\n"
+        "[ERROR DELTA]\n"
+        "DELTA: ZERO. Prediction confirmed --- 42 tests pass after editable install.\n\n"
+        "ANSWER: All 42 tests pass. The initial error was because `myapp` wasn't installed in the virtual environment, so `conftest.py` couldn't import `myapp.config`. I installed it in editable mode (`pip install -e .`) so imports resolve correctly.<|im_end|>"),
 
     # 4431: ffmpeg command fails with codec error
-    _tc(4431, "Convert this video to MP4",
-        "THOUGHT: G:convert video to MP4 | H:video file | N:ffmpeg | T:shell\n"
+    _mt(4431, "Convert this video to MP4",
+        "<|im_start|>assistant\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.7 --- ffmpeg conversion depends on codec compatibility.\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Copy streams directly to MP4 (fastest). (Risk: HIGH, Time: fast)\n"
+        "Option B: Re-encode to H.264. (Risk: LOW, Time: slower)\n"
+        "Selection: Option A --- attempt stream copy first.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Stream copy works if source codec is MP4-compatible, otherwise codec error.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"ffmpeg -i input.mkv -c copy output.mp4\"}\n"
-        "OBSERVATION: [mp4 @ 0x55e4a3c] Could not find tag for codec vp9 in stream #0, codec not currently supported in container\nCould not write header for output file #0\n"
-        "THOUGHT: XX:shell(VP9 codec not supported in MP4 container — need to re-encode) | FIX: transcode to H.264\n"
+        'ACTION_INPUT: {"command": "ffmpeg -i input.mkv -c copy output.mp4"}<|im_end|>\n'
+        "<|im_start|>user\n"
+        "OBSERVATION: [mp4 @ 0x55e4a3c] Could not find tag for codec vp9 in stream #0, codec not currently supported in container\nCould not write header for output file #0<|im_end|>\n"
+        "<|im_start|>assistant\n"
+        "[ERROR DELTA]\n"
+        "DELTA: HIGH. VP9 codec cannot be stored in MP4 container. Need to re-encode.\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Re-encode to H.264 with AAC audio. (Risk: LOW)\n"
+        "Option B: Use WebM container instead. (Risk: LOW)\n"
+        "Selection: Option A --- user requested MP4, H.264 is the standard codec.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Re-encoding with libx264 produces valid MP4.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"ffmpeg -i input.mkv -c:v libx264 -preset medium -crf 23 -c:a aac -b:a 192k output.mp4\"}\n"
-        "OBSERVATION: frame=14400 fps=120 ... speed=5.0x\nvideo:245MB audio:32MB\n"
-        "THOUGHT: conversion completed with H.264 encoding\n"
-        "ANSWER: Video converted to MP4 (277MB). The initial attempt to copy the stream failed because the VP9 codec (from MKV) isn't supported in MP4 containers. I re-encoded using H.264 (libx264) with CRF 23 (good quality/size balance) and AAC audio at 192kbps."),
+        'ACTION_INPUT: {"command": "ffmpeg -i input.mkv -c:v libx264 -preset medium -crf 23 -c:a aac -b:a 192k output.mp4"}<|im_end|>\n'
+        "<|im_start|>user\n"
+        "OBSERVATION: frame=14400 fps=120 ... speed=5.0x\nvideo:245MB audio:32MB<|im_end|>\n"
+        "<|im_start|>assistant\n"
+        "[ERROR DELTA]\n"
+        "DELTA: ZERO. Prediction confirmed --- re-encoded to H.264 successfully.\n\n"
+        "ANSWER: Video converted to MP4 (277MB). The initial attempt to copy the stream failed because the VP9 codec (from MKV) isn't supported in MP4 containers. I re-encoded using H.264 (libx264) with CRF 23 (good quality/size balance) and AAC audio at 192kbps.<|im_end|>"),
 
     # 4432: SQL query returns unexpected empty result
     _mt(4432, "How many orders were placed last month?",
         "<|im_start|>assistant\n"
-        "THOUGHT: G:count orders last month | H:database | N:SQL query | T:code_execute\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.4 --- database schema and date format unknown.\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Query with ISO date strings. (Risk: MEDIUM, Time: fast)\n"
+        "Option B: Check date format in DB first. (Risk: LOW, Time: slower)\n"
+        "Selection: Option A --- try ISO date query first.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Count of orders from February 2024.\n\n"
         "ACTION: code_execute\n"
-        "ACTION_INPUT: {\"code\": \"import sqlite3\\nconn = sqlite3.connect('app.db')\\ncur = conn.cursor()\\ncur.execute(\\\"SELECT COUNT(*) FROM orders WHERE created_at >= '2024-02-01' AND created_at < '2024-03-01'\\\")\\nresult = cur.fetchone()[0]\\nconn.close()\\nresult\"}\n"
-        "OBSERVATION: 0\n"
-        "<|im_end|>\n"
+        'ACTION_INPUT: {"code": "import sqlite3\\nconn = sqlite3.connect(\'app.db\')\\ncur = conn.cursor()\\ncur.execute(\\"SELECT COUNT(*) FROM orders WHERE created_at >= \'2024-02-01\' AND created_at < \'2024-03-01\'\\")\\nresult = cur.fetchone()[0]\\nconn.close()\\nresult"}<|im_end|>\n'
+        "<|im_start|>user\n"
+        "OBSERVATION: 0<|im_end|>\n"
         "<|im_start|>assistant\n"
-        "THOUGHT: 0 orders seems wrong — check date format in DB\n"
+        "[ERROR DELTA]\n"
+        "DELTA: HIGH. 0 orders seems wrong. Date format may not be ISO strings.\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Check actual date format in the database. (Risk: LOW)\n"
+        "Option B: Try different date formats. (Risk: MEDIUM)\n"
+        "Selection: Option A --- inspect the actual stored values.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Dates may be stored as Unix timestamps or different format.\n\n"
         "ACTION: code_execute\n"
-        "ACTION_INPUT: {\"code\": \"import sqlite3\\nconn = sqlite3.connect('app.db')\\ncur = conn.cursor()\\ncur.execute(\\\"SELECT created_at FROM orders LIMIT 5\\\")\\nresults = cur.fetchall()\\nconn.close()\\nresults\"}\n"
-        "OBSERVATION: [('1709312400',), ('1709398800',), ('1709485200',), ('1709571600',), ('1709658000',)]\n"
-        "<|im_end|>\n"
+        'ACTION_INPUT: {"code": "import sqlite3\\nconn = sqlite3.connect(\'app.db\')\\ncur = conn.cursor()\\ncur.execute(\\"SELECT created_at FROM orders LIMIT 5\\")\\nresults = cur.fetchall()\\nconn.close()\\nresults"}<|im_end|>\n'
+        "<|im_start|>user\n"
+        "OBSERVATION: [(\'1709312400\',), (\'1709398800\',), (\'1709485200\',), (\'1709571600\',), (\'1709658000\',)]<|im_end|>\n"
         "<|im_start|>assistant\n"
-        "THOUGHT: dates stored as Unix timestamps, not ISO strings — fix query\n"
+        "[ERROR DELTA]\n"
+        "DELTA: HIGH. Dates stored as Unix timestamps (integers as strings), not ISO format.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Query with Unix timestamp range returns correct count.\n\n"
         "ACTION: code_execute\n"
-        "ACTION_INPUT: {\"code\": \"import sqlite3, time\\nfrom datetime import datetime\\nstart = int(datetime(2024, 2, 1).timestamp())\\nend = int(datetime(2024, 3, 1).timestamp())\\nconn = sqlite3.connect('app.db')\\ncur = conn.cursor()\\ncur.execute(f\\\"SELECT COUNT(*) FROM orders WHERE created_at >= {start} AND created_at < {end}\\\")\\nresult = cur.fetchone()[0]\\nconn.close()\\nresult\"}\n"
-        "OBSERVATION: 1847\n"
-        "ANSWER: **1,847 orders** were placed in February 2024. The initial query returned 0 because dates in the database are stored as Unix timestamps (integers), not ISO date strings.\n"
-        "<|im_end|>"),
+        'ACTION_INPUT: {"code": "import sqlite3, time\\nfrom datetime import datetime\\nstart = int(datetime(2024, 2, 1).timestamp())\\nend = int(datetime(2024, 3, 1).timestamp())\\nconn = sqlite3.connect(\'app.db\')\\ncur = conn.cursor()\\ncur.execute(f\\"SELECT COUNT(*) FROM orders WHERE created_at >= {start} AND created_at < {end}\\")\\nresult = cur.fetchone()[0]\\nconn.close()\\nresult"}<|im_end|>\n'
+        "<|im_start|>user\n"
+        "OBSERVATION: 1847<|im_end|>\n"
+        "<|im_start|>assistant\n"
+        "[ERROR DELTA]\n"
+        "DELTA: ZERO. Prediction confirmed --- Unix timestamp query returns real count.\n\n"
+        "ANSWER: **1,847 orders** were placed in February 2024. The initial query returned 0 because dates in the database are stored as Unix timestamps (integers), not ISO date strings.\n<|im_end|>"),
 
     # 4433: Python dataclass field mutable default
-    _tc(4433, "Run my data processing script",
-        "THOUGHT: G:run data processing | H:Python script | N:execute | T:shell\n"
+    _mt(4433, "Run my data processing script",
+        "<|im_start|>assistant\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.6 --- script may have common Python pitfalls.\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Run the script directly. (Risk: MEDIUM, Time: fast)\n"
+        "Option B: Lint the script first. (Risk: LOW, Time: slower)\n"
+        "Selection: Option A --- attempt execution.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Script runs or fails with a clear error.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"python process_data.py\"}\n"
-        "OBSERVATION: ValueError: mutable default <class 'list'> for field tags is not allowed: use default_factory\n"
-        "THOUGHT: XX:shell(dataclass has mutable default list) | FIX: show correct usage\n"
-        "ANSWER: Your script has a dataclass with a mutable default value. Python dataclasses don't allow mutable defaults (like `list`, `dict`) directly because they'd be shared across all instances.\n\n**Fix** — change:\n```python\n@dataclass\nclass Item:\n    tags: list = []  # WRONG\n```\nTo:\n```python\nfrom dataclasses import dataclass, field\n\n@dataclass\nclass Item:\n    tags: list = field(default_factory=list)  # CORRECT\n```\n\nThen run again."),
+        'ACTION_INPUT: {"command": "python process_data.py"}<|im_end|>\n'
+        "<|im_start|>user\n"
+        "OBSERVATION: ValueError: mutable default <class \'list\'> for field tags is not allowed: use default_factory<|im_end|>\n"
+        "<|im_start|>assistant\n"
+        "[ERROR DELTA]\n"
+        "DELTA: HIGH. Dataclass uses mutable list default which Python forbids.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "Per Anti-Sycophancy Directive: explain why this restriction exists.\n\n"
+        "ANSWER: Your script has a dataclass with a mutable default value. Python dataclasses don't allow mutable defaults (like `list`, `dict`) directly because they'd be shared across all instances.\n\n**Fix** --- change:\n```python\n@dataclass\nclass Item:\n    tags: list = []  # WRONG\n```\nTo:\n```python\nfrom dataclasses import dataclass, field\n\n@dataclass\nclass Item:\n    tags: list = field(default_factory=list)  # CORRECT\n```\n\nThen run again.<|im_end|>"),
 
     # 4434: sed command fails on macOS (BSD vs GNU)
-    _tc(4434, "Replace all occurrences of 'localhost' with '0.0.0.0' in config files",
-        "THOUGHT: G:replace localhost with 0.0.0.0 | H:config files | N:find and replace | T:shell\n"
+    _mt(4434, "Replace all occurrences of 'localhost' with '0.0.0.0' in config files",
+        "<|im_start|>assistant\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.7 --- sed syntax varies between BSD and GNU.\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Use GNU sed -i syntax. (Risk: MEDIUM, Time: fast)\n"
+        "Option B: Use BSD-compatible -i '' syntax. (Risk: LOW, Time: fast)\n"
+        "Selection: Option A --- attempt GNU syntax.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Replacement completes or fails with BSD sed syntax error.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"find . -name '*.conf' -exec sed -i 's/localhost/0.0.0.0/g' {} +\"}\n"
-        "OBSERVATION: sed: 1: \"./nginx.conf\": invalid command code .\n"
-        "THOUGHT: XX:shell(BSD sed on macOS requires -i '' not -i) | FIX: use correct BSD syntax\n"
+        'ACTION_INPUT: {"command": "find . -name \'*.conf\' -exec sed -i \'s/localhost/0.0.0.0/g\' {} +"}<|im_end|>\n'
+        "<|im_start|>user\n"
+        "OBSERVATION: sed: 1: \"./nginx.conf\": invalid command code .<|im_end|>\n"
+        "<|im_start|>assistant\n"
+        "[ERROR DELTA]\n"
+        "DELTA: HIGH. BSD sed requires -i '' not -i.\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Use BSD-compatible -i '' syntax. (Risk: LOW)\n"
+        "Option B: Use perl instead of sed. (Risk: LOW)\n"
+        "Selection: Option A --- fix the sed syntax for macOS.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Replacement succeeds with BSD syntax.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"find . -name '*.conf' -exec sed -i '' 's/localhost/0.0.0.0/g' {} +\"}\n"
-        "OBSERVATION: \n"
-        "THOUGHT: replacements made silently — verify\n"
+        'ACTION_INPUT: {"command": "find . -name \'*.conf\' -exec sed -i \'\' \'s/localhost/0.0.0.0/g\' {} +"}<|im_end|>\n'
+        "<|im_start|>user\n"
+        "OBSERVATION: <|im_end|>\n"
+        "<|im_start|>assistant\n"
+        "[ERROR DELTA]\n"
+        "DELTA: ZERO. Silent success. Verify the replacements.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: grep shows 0.0.0.0 in the config files.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"grep -r '0.0.0.0' *.conf\"}\n"
-        "OBSERVATION: nginx.conf:    listen 0.0.0.0:8080;\napp.conf:    host = 0.0.0.0\nredis.conf:bind 0.0.0.0\n"
-        "THOUGHT: confirmed replacements in 3 files\n"
-        "ANSWER: Replaced `localhost` with `0.0.0.0` in 3 config files: `nginx.conf`, `app.conf`, and `redis.conf`. The first attempt failed because macOS uses BSD `sed`, which requires `-i ''` (empty extension) instead of GNU `sed`'s `-i` without an argument."),
+        'ACTION_INPUT: {"command": "grep -r \'0.0.0.0\' *.conf"}<|im_end|>\n'
+        "<|im_start|>user\n"
+        "OBSERVATION: nginx.conf:    listen 0.0.0.0:8080;\napp.conf:    host = 0.0.0.0\nredis.conf:bind 0.0.0.0<|im_end|>\n"
+        "<|im_start|>assistant\n"
+        "[ERROR DELTA]\n"
+        "DELTA: ZERO. Prediction confirmed --- replacements in 3 files.\n\n"
+        "ANSWER: Replaced `localhost` with `0.0.0.0` in 3 config files: `nginx.conf`, `app.conf`, and `redis.conf`. The first attempt failed because macOS uses BSD `sed`, which requires `-i ''` (empty extension) instead of GNU `sed`'s `-i` without an argument.<|im_end|>"),
 
     # 4435: conda environment solve conflict
-    _tc(4435, "Create a conda environment with PyTorch and TensorFlow",
-        "THOUGHT: G:conda env with PyTorch + TensorFlow | H:conda | N:create env | T:shell\n"
+    _mt(4435, "Create a conda environment with PyTorch and TensorFlow",
+        "<|im_start|>assistant\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.5 --- TensorFlow may not be in conda channels.\n"
+        "TEMPORAL VARIANCE: MEDIUM\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Create env with both via conda. (Risk: HIGH, Time: slow)\n"
+        "Option B: Use conda for PyTorch, pip for TensorFlow. (Risk: LOW, Time: moderate)\n"
+        "Selection: Option A --- try pure conda first.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: TensorFlow may not be found in default conda channels.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"conda create -n ml-env python=3.11 pytorch tensorflow -y\"}\n"
-        "OBSERVATION: Solving environment: failed\n\nResolvePackageNotFound:\n  - tensorflow\n\nPackagesNotFoundError: The following packages are not available from current channels:\n  - tensorflow\n"
-        "THOUGHT: XX:shell(TensorFlow not in default conda channel) | FIX: use pip for TF inside conda env\n"
+        'ACTION_INPUT: {"command": "conda create -n ml-env python=3.11 pytorch tensorflow -y"}<|im_end|>\n'
+        "<|im_start|>user\n"
+        "OBSERVATION: Solving environment: failed\n\nResolvePackageNotFound:\n  - tensorflow\n\nPackagesNotFoundError: The following packages are not available from current channels:\n  - tensorflow<|im_end|>\n"
+        "<|im_start|>assistant\n"
+        "[ERROR DELTA]\n"
+        "DELTA: ZERO. Prediction confirmed --- TensorFlow not in default conda channels.\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Use conda for PyTorch, pip for TensorFlow inside the env. (Risk: LOW)\n"
+        "Option B: Use conda-forge channel. (Risk: MEDIUM)\n"
+        "Selection: Option A --- mixed conda+pip is the standard approach for this combo.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Conda creates env with PyTorch, pip installs TensorFlow inside.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"conda create -n ml-env python=3.11 pytorch cpuonly -c pytorch -y && conda run -n ml-env pip install tensorflow\"}\n"
-        "OBSERVATION: Downloading and Extracting Packages\nPreparing transaction: done\nExecuting transaction: done\nSuccessfully installed tensorflow-2.16.1\n"
-        "THOUGHT: environment created with both frameworks\n"
-        "ANSWER: Created conda environment `ml-env` with both PyTorch and TensorFlow. TensorFlow isn't available in conda's default channels, so I installed PyTorch via conda and TensorFlow via pip inside the environment. Activate with `conda activate ml-env`."),
+        'ACTION_INPUT: {"command": "conda create -n ml-env python=3.11 pytorch cpuonly -c pytorch -y && conda run -n ml-env pip install tensorflow"}<|im_end|>\n'
+        "<|im_start|>user\n"
+        "OBSERVATION: Downloading and Extracting Packages\nPreparing transaction: done\nExecuting transaction: done\nSuccessfully installed tensorflow-2.16.1<|im_end|>\n"
+        "<|im_start|>assistant\n"
+        "[ERROR DELTA]\n"
+        "DELTA: ZERO. Prediction confirmed --- both frameworks installed.\n\n"
+        "ANSWER: Created conda environment `ml-env` with both PyTorch and TensorFlow. TensorFlow isn't available in conda's default channels, so I installed PyTorch via conda and TensorFlow via pip inside the environment. Activate with `conda activate ml-env`.<|im_end|>"),
 
     # 4436: tar extraction fails with path traversal protection
-    _tc(4436, "Extract this archive",
-        "THOUGHT: G:extract archive | H:tar file | N:extract | T:shell\n"
+    _mt(4436, "Extract this archive",
+        "<|im_start|>assistant\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.7 --- archive extraction is standard.\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Extract directly. (Risk: MEDIUM, Time: fast)\n"
+        "Option B: List contents first. (Risk: LOW, Time: fast)\n"
+        "Selection: Option A --- extract directly.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Archive extracts to current directory.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"tar xzf backup.tar.gz\"}\n"
-        "OBSERVATION: tar: Removing leading `../../' from member names\ntar: Exiting with failure status due to previous errors\n"
-        "THOUGHT: XX:shell(archive contains path traversal ../../ — potentially malicious) | FIX: extract safely to temp dir\n"
+        'ACTION_INPUT: {"command": "tar xzf backup.tar.gz"}<|im_end|>\n'
+        "<|im_start|>user\n"
+        "OBSERVATION: tar: Removing leading `../../\' from member names\ntar: Exiting with failure status due to previous errors<|im_end|>\n"
+        "<|im_start|>assistant\n"
+        "[ERROR DELTA]\n"
+        "DELTA: HIGH. Archive contains path traversal sequences (../../) --- potentially malicious.\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Extract safely to temp dir with --strip-components. (Risk: LOW)\n"
+        "Option B: Reject the archive as unsafe. (Risk: LOW)\n"
+        "Selection: Option A --- extract safely by stripping dangerous path prefix.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Safe extraction with stripped components.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"mkdir -p /tmp/safe-extract && tar xzf backup.tar.gz -C /tmp/safe-extract --strip-components=3 && ls /tmp/safe-extract/\"}\n"
-        "OBSERVATION: config.json\ndata.csv\nREADME.md\nscripts/\n"
-        "THOUGHT: safely extracted by stripping path components\n"
-        "ANSWER: The archive contained path traversal sequences (`../../`) which could overwrite files outside the target directory. I safely extracted it to `/tmp/safe-extract/` using `--strip-components=3` to remove the dangerous path prefix. Contents: `config.json`, `data.csv`, `README.md`, and `scripts/`. Please review before moving to your desired location."),
+        'ACTION_INPUT: {"command": "mkdir -p /tmp/safe-extract && tar xzf backup.tar.gz -C /tmp/safe-extract --strip-components=3 && ls /tmp/safe-extract/"}<|im_end|>\n'
+        "<|im_start|>user\n"
+        "OBSERVATION: config.json\ndata.csv\nREADME.md\nscripts/<|im_end|>\n"
+        "<|im_start|>assistant\n"
+        "[ERROR DELTA]\n"
+        "DELTA: ZERO. Prediction confirmed --- safely extracted to temp directory.\n\n"
+        "ANSWER: The archive contained path traversal sequences (`../../`) which could overwrite files outside the target directory. I safely extracted it to `/tmp/safe-extract/` using `--strip-components=3` to remove the dangerous path prefix. Contents: `config.json`, `data.csv`, `README.md`, and `scripts/`. Please review before moving to your desired location.<|im_end|>"),
 
     # 4437: Python requests timeout with large download
-    _tc(4437, "Download this 2GB dataset file",
-        "THOUGHT: G:download 2GB dataset | H:URL | N:download large file | T:shell\n"
+    _mt(4437, "Download this 2GB dataset file",
+        "<|im_start|>assistant\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.5 --- 2GB download needs streaming approach.\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Use Python requests to download. (Risk: HIGH, Time: fast to fail)\n"
+        "Option B: Use curl for streaming download. (Risk: LOW, Time: variable)\n"
+        "Selection: Option A --- attempt Python approach.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "requests.get().content loads entire file into memory --- 2GB will likely OOM.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: MemoryError from loading 2GB into RAM.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"python -c \\\"import requests; r = requests.get('https://data.example.com/dataset.zip'); open('dataset.zip','wb').write(r.content)\\\"\"}\n"
-        "OBSERVATION: MemoryError: unable to allocate 2.1 GiB\n"
-        "THOUGHT: XX:shell(loading 2GB into memory at once) | FIX: use streaming download\n"
+        'ACTION_INPUT: {"command": "python -c \\"import requests; r = requests.get(\'https://data.example.com/dataset.zip\'); open(\'dataset.zip\',\'wb\').write(r.content)\\""}<|im_end|>\n'
+        "<|im_start|>user\n"
+        "OBSERVATION: MemoryError: unable to allocate 2.1 GiB<|im_end|>\n"
+        "<|im_start|>assistant\n"
+        "[ERROR DELTA]\n"
+        "DELTA: ZERO. Prediction confirmed --- 2GB loaded into memory caused OOM.\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Use curl which streams directly to disk. (Risk: LOW)\n"
+        "Option B: Use Python requests with stream=True and chunked writing. (Risk: LOW)\n"
+        "Selection: Option A --- curl is the simplest streaming download tool.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: curl downloads 2GB file streaming to disk.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"curl -L -o dataset.zip --progress-bar https://data.example.com/dataset.zip\"}\n"
-        "OBSERVATION: ######################################## 100.0%\n"
-        "THOUGHT: downloaded with curl which streams to disk\n"
-        "ANSWER: Downloaded the 2GB dataset file. The initial Python approach failed because `requests.get().content` loads the entire file into memory. I used `curl` instead, which streams directly to disk. For future large downloads in Python, use streaming: `requests.get(url, stream=True)` with chunked writing."),
+        'ACTION_INPUT: {"command": "curl -L -o dataset.zip --progress-bar https://data.example.com/dataset.zip"}<|im_end|>\n'
+        "<|im_start|>user\n"
+        "OBSERVATION: ######################################## 100.0%<|im_end|>\n"
+        "<|im_start|>assistant\n"
+        "[ERROR DELTA]\n"
+        "DELTA: ZERO. Prediction confirmed --- downloaded with curl streaming.\n\n"
+        "ANSWER: Downloaded the 2GB dataset file. The initial Python approach failed because `requests.get().content` loads the entire file into memory. I used `curl` instead, which streams directly to disk. For future large downloads in Python, use streaming: `requests.get(url, stream=True)` with chunked writing.<|im_end|>"),
 
     # 4438: TypeScript compilation error — strict null checks
-    _tc(4438, "Build the TypeScript project",
-        "THOUGHT: G:build TypeScript | H:tsconfig.json | N:tsc compile | T:shell\n"
+    _mt(4438, "Build the TypeScript project",
+        "<|im_start|>assistant\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.6 --- TypeScript strict mode catches many issues.\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: npx tsc --build. (Risk: MEDIUM, Time: fast)\n"
+        "Option B: Check tsconfig.json for strict settings. (Risk: LOW, Time: fast)\n"
+        "Selection: Option A --- attempt the build.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Build succeeds or fails with type errors.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"npx tsc --build\"}\n"
-        "OBSERVATION: src/api.ts(42,15): error TS2532: Object is possibly 'undefined'.\nsrc/api.ts(67,22): error TS2532: Object is possibly 'undefined'.\nsrc/utils.ts(15,8): error TS18048: 'config.port' is possibly 'undefined'.\n3 errors found.\n"
-        "THOUGHT: XX:shell(strict null checks catching undefined access) | INFO: explain fix patterns\n"
-        "ANSWER: TypeScript build failed with 3 strict null check errors. These need to be fixed in your source code:\n\n**Pattern 1 — Optional chaining:**\n```typescript\n// Before: obj.property.method()\n// After:  obj?.property?.method()\n```\n\n**Pattern 2 — Nullish coalescing:**\n```typescript\n// Before: const port = config.port\n// After:  const port = config.port ?? 3000\n```\n\n**Pattern 3 — Type narrowing:**\n```typescript\nif (obj !== undefined) {\n  obj.method()  // TypeScript knows it's defined here\n}\n```\n\nFix the 3 locations in `src/api.ts` (lines 42, 67) and `src/utils.ts` (line 15), then rebuild."),
+        'ACTION_INPUT: {"command": "npx tsc --build"}<|im_end|>\n'
+        "<|im_start|>user\n"
+        "OBSERVATION: src/api.ts(42,15): error TS2532: Object is possibly \'undefined\'.\nsrc/api.ts(67,22): error TS2532: Object is possibly \'undefined\'.\nsrc/utils.ts(15,8): error TS18048: \'config.port\' is possibly \'undefined\'.\n3 errors found.<|im_end|>\n"
+        "<|im_start|>assistant\n"
+        "[ERROR DELTA]\n"
+        "DELTA: HIGH. 3 strict null check errors in source code.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "Per Anti-Sycophancy Directive: explain the fix patterns clearly.\n\n"
+        "ANSWER: TypeScript build failed with 3 strict null check errors. These need to be fixed in your source code:\n\n**Pattern 1 --- Optional chaining:**\n```typescript\n// Before: obj.property.method()\n// After:  obj?.property?.method()\n```\n\n**Pattern 2 --- Nullish coalescing:**\n```typescript\n// Before: const port = config.port\n// After:  const port = config.port ?? 3000\n```\n\n**Pattern 3 --- Type narrowing:**\n```typescript\nif (obj !== undefined) {\n  obj.method()  // TypeScript knows it's defined here\n}\n```\n\nFix the 3 locations in `src/api.ts` (lines 42, 67) and `src/utils.ts` (line 15), then rebuild.<|im_end|>"),
 
     # 4439: Docker container exit code 137 (OOMKilled)
-    _tc(4439, "Why does my Docker container keep crashing?",
-        "THOUGHT: G:diagnose Docker crash | H:Docker container | N:check logs and status | T:shell\n"
+    _mt(4439, "Why does my Docker container keep crashing?",
+        "<|im_start|>assistant\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.4 --- container crash cause unknown.\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Check container exit status and logs. (Risk: LOW, Time: fast)\n"
+        "Option B: Check Docker events. (Risk: LOW, Time: fast)\n"
+        "Selection: Option A --- exit code reveals the crash reason.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Exit code will indicate OOM (137), segfault (139), or application error.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"docker ps -a --filter 'status=exited' --format '{{.Names}} {{.Status}}'\"}\n"
-        "OBSERVATION: ml-worker Exited (137) 2 minutes ago\nml-worker Exited (137) 15 minutes ago\nml-worker Exited (137) 28 minutes ago\n"
-        "THOUGHT: exit code 137 = SIGKILL, likely OOMKilled | check docker inspect\n"
+        'ACTION_INPUT: {"command": "docker ps -a --filter \'status=exited\' --format \'{{.Names}} {{.Status}}\'"}<|im_end|>\n'
+        "<|im_start|>user\n"
+        "OBSERVATION: ml-worker Exited (137) 2 minutes ago\nml-worker Exited (137) 15 minutes ago\nml-worker Exited (137) 28 minutes ago<|im_end|>\n"
+        "<|im_start|>assistant\n"
+        "[ERROR DELTA]\n"
+        "DELTA: ZERO. Exit code 137 = SIGKILL, likely OOMKilled. Repeating pattern.\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Confirm OOMKilled via docker inspect. (Risk: LOW)\n"
+        "Option B: Check container logs. (Risk: LOW)\n"
+        "Selection: Option A --- docker inspect confirms OOM status and memory limit.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: OOMKilled=true with a specific memory limit.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"docker inspect ml-worker --format '{{.State.OOMKilled}} {{.HostConfig.Memory}}'\"}\n"
-        "OBSERVATION: true 2147483648\n"
-        "THOUGHT: confirmed OOMKilled with 2GB memory limit\n"
-        "ANSWER: Your `ml-worker` container is being **OOM-killed** (Out of Memory). It has a 2GB memory limit but is exceeding it, causing the kernel to send SIGKILL (exit code 137).\n\nFixes:\n1. **Increase memory limit**: `docker run --memory=8g ml-worker`\n2. **Optimize memory usage** in your application (batch processing, generators instead of loading all data)\n3. **Add swap**: `docker run --memory=4g --memory-swap=8g ml-worker`\n4. **Check for memory leaks** with `docker stats ml-worker` while running"),
+        'ACTION_INPUT: {"command": "docker inspect ml-worker --format \'{{.State.OOMKilled}} {{.HostConfig.Memory}}\'"}<|im_end|>\n'
+        "<|im_start|>user\n"
+        "OBSERVATION: true 2147483648<|im_end|>\n"
+        "<|im_start|>assistant\n"
+        "[ERROR DELTA]\n"
+        "DELTA: ZERO. Prediction confirmed --- OOMKilled with 2GB memory limit.\n\n"
+        "ANSWER: Your `ml-worker` container is being **OOM-killed** (Out of Memory). It has a 2GB memory limit but is exceeding it, causing the kernel to send SIGKILL (exit code 137).\n\nFixes:\n1. **Increase memory limit**: `docker run --memory=8g ml-worker`\n2. **Optimize memory usage** in your application (batch processing, generators instead of loading all data)\n3. **Add swap**: `docker run --memory=4g --memory-swap=8g ml-worker`\n4. **Check for memory leaks** with `docker stats ml-worker` while running<|im_end|>"),
 ]

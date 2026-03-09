@@ -1,4 +1,4 @@
-"""Round 5 — Tool Calling Happy Path SFT Examples (Batch 28).
+"""Round 5 --- Tool Calling Happy Path SFT Examples (Batch 28).
 
 Nums 3540-3559 (20 examples).
 Focus: network diagnostics, DNS intel, port scanning, encrypted traffic analysis.
@@ -6,206 +6,328 @@ Focus: network diagnostics, DNS intel, port scanning, encrypted traffic analysis
 
 from typing import Dict, List
 
-from r5_tool_calling_01 import _SYS
-
-
-def _tc(num: int, user: str, trace: str) -> Dict:
-    return {"num": num, "cat": 1, "trace": (
-        f"<|im_start|>system\n{_SYS}<|im_end|>\n"
-        f"<|im_start|>user\n{user}<|im_end|>\n"
-        f"<|im_start|>assistant\n{trace}<|im_end|>"
-    )}
-
-
-def _mt(num: int, user: str, turns: str) -> Dict:
-    return {"num": num, "cat": 1, "trace": (
-        f"<|im_start|>system\n{_SYS}<|im_end|>\n"
-        f"<|im_start|>user\n{user}<|im_end|>\n"
-        f"{turns}"
-    )}
+from r5_common import _SYS_TOOL_CALLING as _SYS, tc as _tc
 
 
 EXAMPLES: List[Dict] = [
 
     # 3540: check active network connections
     _tc(3540, "What network connections are active right now?",
-        "THOUGHT: G:show active network connections | H:none | N:connection list | T:network_monitor\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.0 --- active connections are real-time system data\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: network_monitor connections action. (Risk: Low, Time: Fast)\n"
+        "Option B: shell with Get-NetTCPConnection. (Risk: Low, Time: Fast)\n"
+        "Selection: Option A --- network_monitor is purpose-built for connection listing.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns list of active TCP/UDP connections with remote hosts and ports.\n\n"
         "ACTION: network_monitor\n"
-        "ACTION_INPUT: {\"action\": \"connections\"}\n"
-        "OBSERVATION: Active connections:\n  TCP  192.168.1.100:54321 -> 140.82.112.4:443   (github.com) ESTABLISHED\n  TCP  192.168.1.100:54400 -> 162.159.135.234:443 (discord.com) ESTABLISHED\n  TCP  192.168.1.100:54555 -> 52.96.166.130:443   (outlook.office365.com) ESTABLISHED\n  UDP  192.168.1.100:5353  -> *:*                  (mDNS)\n  TCP  127.0.0.1:8000      -> 127.0.0.1:54600      (localhost) ESTABLISHED\n  Total: 5 active connections\n"
-        "ANSWER: You have **5 active connections**:\n\n| Remote | Port | Protocol | Status |\n|--------|------|----------|--------|\n| github.com | 443 | TCP | Established |\n| discord.com | 443 | TCP | Established |\n| outlook.office365.com | 443 | TCP | Established |\n| mDNS | 5353 | UDP | Listening |\n| localhost:8000 | local | TCP | Established |"),
+        "ACTION_INPUT: {\"action\": \"connections\"}"),
 
     # 3541: check bandwidth usage
     _tc(3541, "How much bandwidth am I using?",
-        "THOUGHT: G:check bandwidth usage | H:none | N:throughput stats | T:network_monitor\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.0 --- bandwidth is real-time network data\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: network_monitor bandwidth action. (Risk: Low, Time: Fast)\n"
+        "Option B: shell with performance counters. (Risk: Low, Time: Slower)\n"
+        "Selection: Option A --- network_monitor provides formatted throughput stats.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns download/upload speeds, total received/sent, and uptime.\n\n"
         "ACTION: network_monitor\n"
-        "ACTION_INPUT: {\"action\": \"bandwidth\"}\n"
-        "OBSERVATION: Interface: Ethernet\n  Download: 2.4 MB/s\n  Upload: 0.3 MB/s\n  Total received: 4.2 GB\n  Total sent: 1.1 GB\n  Uptime: 6h 32m\n"
-        "ANSWER: Current bandwidth usage:\n\n| Metric | Value |\n|--------|-------|\n| Download | 2.4 MB/s |\n| Upload | 0.3 MB/s |\n| Total received | 4.2 GB |\n| Total sent | 1.1 GB |\n| Session uptime | 6h 32m |"),
+        "ACTION_INPUT: {\"action\": \"bandwidth\"}"),
 
     # 3542: DNS lookup
     _tc(3542, "Look up the DNS records for example.com",
-        "THOUGHT: G:DNS records for example.com | H:domain | N:DNS query | T:dns_intel\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.5 --- DNS records can change, must query live\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: dns_intel with check_type dns. (Risk: Low, Time: Fast)\n"
+        "Option B: shell with nslookup or Resolve-DnsName. (Risk: Low, Time: Similar)\n"
+        "Selection: Option A --- dns_intel is the dedicated DNS query tool.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns A, AAAA, NS, MX, TXT, and SOA records for example.com.\n\n"
         "ACTION: dns_intel\n"
-        "ACTION_INPUT: {\"target\": \"example.com\", \"check_type\": \"dns\"}\n"
-        "OBSERVATION: DNS Records for example.com:\n  A:     93.184.216.34\n  AAAA:  2606:2800:220:1:248:1893:25c8:1946\n  NS:    a.iana-servers.net, b.iana-servers.net\n  MX:    (none)\n  TXT:   v=spf1 -all\n  SOA:   ns.icann.org hostmaster.icann.org\n"
-        "ANSWER: DNS records for **example.com**:\n\n| Type | Value |\n|------|-------|\n| A | 93.184.216.34 |\n| AAAA | 2606:2800:220:1:248:1893:25c8:1946 |\n| NS | a.iana-servers.net, b.iana-servers.net |\n| MX | (none) |\n| TXT | `v=spf1 -all` |\n| SOA | ns.icann.org |"),
+        "ACTION_INPUT: {\"target\": \"example.com\", \"check_type\": \"dns\"}"),
 
     # 3543: reverse DNS lookup
     _tc(3543, "Who owns IP address 8.8.8.8?",
-        "THOUGHT: G:identify IP owner | H:IP 8.8.8.8 | N:reverse lookup | T:dns_intel\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.9 --- 8.8.8.8 is well-known as Google DNS\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: dns_intel whois lookup for authoritative data. (Risk: Low, Time: Fast)\n"
+        "Option B: Direct ANSWER from parametric knowledge. (Risk: Low, but less authoritative)\n"
+        "Selection: Option A --- live WHOIS confirms ownership details.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns Google LLC as owner, dns.google reverse DNS.\n\n"
         "ACTION: dns_intel\n"
-        "ACTION_INPUT: {\"target\": \"8.8.8.8\", \"check_type\": \"whois\"}\n"
-        "OBSERVATION: WHOIS for 8.8.8.8:\n  Organization: Google LLC\n  Network: 8.8.8.0/24\n  CIDR: 8.8.8.0/24\n  Reverse DNS: dns.google\n  Country: US\n  Registered: 2014-03-14\n"
-        "ANSWER: **8.8.8.8** belongs to **Google LLC** — it's their public DNS resolver (`dns.google`). Registered since 2014, US-based."),
+        "ACTION_INPUT: {\"target\": \"8.8.8.8\", \"check_type\": \"whois\"}"),
 
     # 3544: scan ports on a host
     _tc(3544, "Scan the common ports on my router at 192.168.1.1",
-        "THOUGHT: G:scan router ports | H:IP 192.168.1.1 | N:port scan | T:port_scanner\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.0 --- port states are live network data\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: port_scanner with common service ports. (Risk: Low, Time: Fast)\n"
+        "Option B: shell with Test-NetConnection per port. (Risk: Low, Time: Slower)\n"
+        "Selection: Option A --- port_scanner handles multiple ports efficiently.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns open/closed status for each specified port with service names.\n\n"
         "ACTION: port_scanner\n"
-        "ACTION_INPUT: {\"target\": \"192.168.1.1\", \"ports\": \"21,22,23,53,80,443,8080\"}\n"
-        "OBSERVATION: Port scan results for 192.168.1.1:\n  22/tcp   closed  ssh\n  53/tcp   open    dns\n  80/tcp   open    http\n  443/tcp  open    https\n  21/tcp   closed  ftp\n  23/tcp   closed  telnet\n  8080/tcp closed  http-alt\n  Scan completed in 1.2s\n"
-        "ANSWER: Port scan of your router (192.168.1.1):\n\n| Port | Service | Status |\n|------|---------|--------|\n| 53 | DNS | Open |\n| 80 | HTTP | Open |\n| 443 | HTTPS | Open |\n| 21 | FTP | Closed |\n| 22 | SSH | Closed |\n| 23 | Telnet | Closed |\n| 8080 | HTTP-Alt | Closed |\n\nThe router's web admin interface is accessible (80/443). Good that Telnet and FTP are closed."),
+        "ACTION_INPUT: {\"target\": \"192.168.1.1\", \"ports\": \"21,22,23,53,80,443,8080\"}"),
 
     # 3545: scan specific port range
     _tc(3545, "Check if ports 3000-3010 are open on localhost",
-        "THOUGHT: G:check local port range | H:localhost | N:port scan range | T:port_scanner\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.0 --- port states are live runtime data\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: port_scanner with range 3000-3010. (Risk: Low, Time: Fast)\n"
+        "Option B: shell with loop of Test-NetConnection. (Risk: Low, Time: Slower)\n"
+        "Selection: Option A --- port_scanner handles ranges natively.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns open/closed for each port in range, likely 3000 open (dev server).\n\n"
         "ACTION: port_scanner\n"
-        "ACTION_INPUT: {\"target\": \"127.0.0.1\", \"ports\": \"3000-3010\"}\n"
-        "OBSERVATION: Port scan results for 127.0.0.1:\n  3000/tcp open    (React dev server)\n  3001/tcp closed\n  3002/tcp closed\n  3003/tcp closed\n  3004/tcp closed\n  3005/tcp closed\n  3006/tcp closed\n  3007/tcp closed\n  3008/tcp closed\n  3009/tcp closed\n  3010/tcp closed\n  Scan completed in 0.4s\n"
-        "ANSWER: Only **port 3000** is open (likely your React dev server). Ports 3001-3010 are all closed."),
+        "ACTION_INPUT: {\"target\": \"127.0.0.1\", \"ports\": \"3000-3010\"}"),
 
     # 3546: check TLS certificate
     _tc(3546, "Analyze the TLS configuration of google.com",
-        "THOUGHT: G:TLS analysis of google.com | H:domain | N:SSL config | T:encrypted_traffic\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.4 --- TLS config changes over time\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: encrypted_traffic analyze action. (Risk: Low, Time: Fast)\n"
+        "Option B: code_execute with ssl module. (Risk: Low, Time: Similar)\n"
+        "Selection: Option A --- encrypted_traffic provides comprehensive TLS analysis.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns TLS version, cipher suite, certificate details, HSTS status, and grade.\n\n"
         "ACTION: encrypted_traffic\n"
-        "ACTION_INPUT: {\"target\": \"google.com\", \"action\": \"analyze\"}\n"
-        "OBSERVATION: TLS Analysis for google.com:443\n  Protocol: TLS 1.3\n  Cipher: TLS_AES_256_GCM_SHA384\n  Certificate:\n    Subject: *.google.com\n    Issuer: GTS CA 1C3 (Google Trust Services)\n    Valid: 2025-02-10 to 2025-05-05\n    Key: EC P-256\n    SANs: *.google.com, google.com, *.appengine.google.com\n  HSTS: max-age=31536000\n  Grade: A+\n"
-        "ANSWER: TLS configuration for **google.com** — Grade: **A+**\n\n| Setting | Value |\n|---------|-------|\n| Protocol | TLS 1.3 |\n| Cipher | AES-256-GCM-SHA384 |\n| Certificate | *.google.com (EC P-256) |\n| Issuer | Google Trust Services |\n| Expires | May 5, 2025 |\n| HSTS | Enabled (1 year) |"),
+        "ACTION_INPUT: {\"target\": \"google.com\", \"action\": \"analyze\"}"),
 
     # 3547: check SSL expiry
     _tc(3547, "When does the SSL certificate for my site expire?",
-        "THOUGHT: G:check SSL cert expiry | H:website | N:cert dates | T:encrypted_traffic\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.0 --- certificate dates are live data\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: encrypted_traffic cert_expiry action. (Risk: Low, Time: Fast)\n"
+        "Option B: code_execute with ssl socket. (Risk: Low, Time: Similar)\n"
+        "Selection: Option A --- dedicated cert_expiry action gives exactly what's needed.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns issue date, expiry date, days remaining, and issuer.\n\n"
         "ACTION: encrypted_traffic\n"
-        "ACTION_INPUT: {\"target\": \"mysite.com\", \"action\": \"cert_expiry\"}\n"
-        "OBSERVATION: Certificate expiry for mysite.com:\n  Not Before: 2024-12-01 00:00:00 UTC\n  Not After:  2025-05-31 23:59:59 UTC\n  Days remaining: 85\n  Issuer: Let's Encrypt Authority X3\n  Auto-renew: unknown\n"
-        "ANSWER: Your SSL certificate for mysite.com expires **May 31, 2025** — **85 days** remaining. Issued by Let's Encrypt. If you have certbot configured, it should auto-renew at 30 days."),
+        "ACTION_INPUT: {\"target\": \"mysite.com\", \"action\": \"cert_expiry\"}"),
 
     # 3548: network latency test
     _tc(3548, "Test my network latency to major cloud providers",
-        "THOUGHT: G:latency test to cloud providers | H:none | N:ping multiple hosts | T:code_execute\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.0 --- latency is live network data\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: code_execute with subprocess ping to multiple hosts. (Risk: Low, Time: Moderate)\n"
+        "Option B: shell with ping loop. (Risk: Low, Time: Similar)\n"
+        "Selection: Option A --- Python can parse ping output from multiple hosts concisely.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns average latency in ms for AWS, Azure, GCP, and Cloudflare.\n\n"
         "ACTION: code_execute\n"
-        "ACTION_INPUT: {\"code\": \"import subprocess\\nhosts = {'AWS (us-east-1)': 'ec2.us-east-1.amazonaws.com', 'Azure (eastus)': 'eastus.azure.com', 'GCP (us-central1)': 'us-central1-a.gcp.com', 'Cloudflare': '1.1.1.1'}\\nresults = {}\\nfor name, host in hosts.items():\\n    try:\\n        out = subprocess.run(['ping', '-n', '4', host], capture_output=True, text=True, timeout=10)\\n        for line in out.stdout.split('\\\\n'):\\n            if 'Average' in line:\\n                avg = line.split('=')[-1].strip()\\n                results[name] = avg\\n                break\\n        else:\\n            results[name] = 'timeout'\\n    except:\\n        results[name] = 'error'\\nresults\"}\n"
-        "OBSERVATION: {'AWS (us-east-1)': '24ms', 'Azure (eastus)': '18ms', 'GCP (us-central1)': '31ms', 'Cloudflare': '8ms'}\n"
-        "ANSWER: Network latency to cloud providers:\n\n| Provider | Latency |\n|----------|--------|\n| Cloudflare | 8ms |\n| Azure (East US) | 18ms |\n| AWS (US East) | 24ms |\n| GCP (US Central) | 31ms |\n\nAll connections are healthy. Cloudflare has the lowest latency since they have a nearby edge node."),
+        "ACTION_INPUT: {\"code\": \"import subprocess\\nhosts = {'AWS (us-east-1)': 'ec2.us-east-1.amazonaws.com', 'Azure (eastus)': 'eastus.azure.com', 'GCP (us-central1)': 'us-central1-a.gcp.com', 'Cloudflare': '1.1.1.1'}\\nresults = {}\\nfor name, host in hosts.items():\\n    try:\\n        out = subprocess.run(['ping', '-n', '4', host], capture_output=True, text=True, timeout=10)\\n        for line in out.stdout.split('\\\\n'):\\n            if 'Average' in line:\\n                avg = line.split('=')[-1].strip()\\n                results[name] = avg\\n                break\\n        else:\\n            results[name] = 'timeout'\\n    except:\\n        results[name] = 'error'\\nresults\"}"),
 
     # 3549: multi-step: DNS + port scan investigation
-    _mt(3549, "Investigate the domain suspicious-site.xyz for me",
-        "<|im_start|>assistant\n"
-        "THOUGHT: G:investigate suspicious domain | H:domain name | N:DNS + port scan | T:dns_intel S:1/2\n"
+    _tc(3549, "Investigate the domain suspicious-site.xyz for me",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.1 --- unknown domain, must investigate live\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: dns_intel DNS lookup first, then port_scanner on resolved IP. (Risk: Low, Time: Moderate)\n"
+        "Option B: web_fetch the domain directly. (Risk: High, potentially malicious site)\n"
+        "Selection: Option A --- DNS + port scan is safe passive reconnaissance.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "Visiting a suspicious domain directly (Option B) could expose the system. DNS + port scan is the safe approach.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns DNS records showing IP, registrar, and creation date.\n\n"
         "ACTION: dns_intel\n"
-        "ACTION_INPUT: {\"target\": \"suspicious-site.xyz\", \"check_type\": \"dns\"}\n"
-        "OBSERVATION: DNS Records for suspicious-site.xyz:\n  A:     185.234.219.47\n  NS:    ns1.shady-registrar.com, ns2.shady-registrar.com\n  MX:    (none)\n  TXT:   (none)\n  Created: 2025-02-28\n  Registrar: Unknown Registrar LLC\n"
-        "<|im_end|>\n"
-        "<|im_start|>assistant\n"
-        "THOUGHT: DNS shows recently created domain, shady registrar | S:2/2 check open ports\n"
-        "ACTION: port_scanner\n"
-        "ACTION_INPUT: {\"target\": \"185.234.219.47\", \"ports\": \"21,22,80,443,8080,8443\"}\n"
-        "OBSERVATION: Port scan results for 185.234.219.47:\n  80/tcp   open    http\n  443/tcp  open    https\n  22/tcp   open    ssh\n  8080/tcp open    http-alt\n  21/tcp   closed  ftp\n  8443/tcp closed  https-alt\n"
-        "ANSWER: Investigation of **suspicious-site.xyz**:\n\n**Red flags:**\n- Domain created **6 days ago** (Feb 28, 2025)\n- Registered through \"Unknown Registrar LLC\"\n- No MX records (can't receive email — unusual for legit sites)\n- No SPF/DKIM records\n- Shady nameservers\n\n**Open ports:** 22 (SSH), 80 (HTTP), 443 (HTTPS), 8080 (alt HTTP)\n\nThis looks suspicious. The domain is brand new, uses a questionable registrar, and has an unusual port configuration. I'd recommend not visiting it.\n"
-        "<|im_end|>"),
+        "ACTION_INPUT: {\"target\": \"suspicious-site.xyz\", \"check_type\": \"dns\"}"),
 
     # 3550: check network interfaces
     _tc(3550, "What are my network interfaces?",
-        "THOUGHT: G:list network interfaces | H:none | N:adapter info | T:shell\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.0 --- network adapters are system-specific hardware\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: shell with Get-NetAdapter for interface details. (Risk: Low, Time: Fast)\n"
+        "Option B: network_monitor connections. (Risk: Low but less detailed)\n"
+        "Selection: Option A --- Get-NetAdapter shows name, description, status, speed, and MAC.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns list of network adapters with status and link speed.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"Get-NetAdapter | Select-Object Name, InterfaceDescription, Status, LinkSpeed, MacAddress | Format-Table\"}\n"
-        "OBSERVATION: Name     InterfaceDescription             Status LinkSpeed MacAddress\n----     --------------------             ------ --------- ----------\nEthernet Intel(R) I225-V                  Up     2.5 Gbps  A0:B1:C2:D3:E4:F5\nWi-Fi    Intel(R) Wi-Fi 6E AX211 160MHz   Up     2.4 Gbps  F5:E4:D3:C2:B1:A0\nLoopback Loopback Pseudo-Interface 1      Up     1.0 Gbps  \n"
-        "ANSWER: Your network interfaces:\n\n| Name | Adapter | Status | Speed |\n|------|---------|--------|-------|\n| Ethernet | Intel I225-V | Up | 2.5 Gbps |\n| Wi-Fi | Intel Wi-Fi 6E AX211 | Up | 2.4 Gbps |\n| Loopback | Loopback | Up | 1.0 Gbps |"),
+        "ACTION_INPUT: {\"command\": \"Get-NetAdapter | Select-Object Name, InterfaceDescription, Status, LinkSpeed, MacAddress | Format-Table\"}"),
 
     # 3551: WHOIS lookup
     _tc(3551, "Who registered openai.com?",
-        "THOUGHT: G:WHOIS for openai.com | H:domain | N:registrant info | T:dns_intel\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.6 --- I know OpenAI owns it but WHOIS details change\n"
+        "TEMPORAL VARIANCE: MEDIUM\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: dns_intel whois lookup. (Risk: Low, Time: Fast)\n"
+        "Option B: web_search for WHOIS data. (Risk: Low, Time: Similar)\n"
+        "Selection: Option A --- dns_intel WHOIS gives authoritative registrar data.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns registrant (OpenAI), registrar, creation date, and name servers.\n\n"
         "ACTION: dns_intel\n"
-        "ACTION_INPUT: {\"target\": \"openai.com\", \"check_type\": \"whois\"}\n"
-        "OBSERVATION: WHOIS for openai.com:\n  Registrant: OpenAI OpCo, LLC\n  Registrar: MarkMonitor Inc.\n  Created: 2015-04-15\n  Expires: 2026-04-15\n  Name Servers: ns-1091.awsdns-08.org, ns-2005.awsdns-58.co.uk\n  Status: clientDeleteProhibited, clientTransferProhibited\n  Country: US\n"
-        "ANSWER: **openai.com** WHOIS info:\n\n| Field | Value |\n|-------|-------|\n| Registrant | OpenAI OpCo, LLC |\n| Registrar | MarkMonitor Inc. |\n| Created | April 15, 2015 |\n| Expires | April 15, 2026 |\n| Status | Delete + Transfer protected |\n| DNS | AWS Route 53 |"),
+        "ACTION_INPUT: {\"target\": \"openai.com\", \"check_type\": \"whois\"}"),
 
     # 3552: check for open ports on own machine
     _tc(3552, "What ports are open on my machine?",
-        "THOUGHT: G:check own open ports | H:none | N:listening ports | T:shell\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.0 --- listening ports are runtime system state\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: shell with Get-NetTCPConnection for listening ports. (Risk: Low, Time: Fast)\n"
+        "Option B: port_scanner on 127.0.0.1. (Risk: Low, Time: Slower for wide scan)\n"
+        "Selection: Option A --- Get-NetTCPConnection with State Listen is direct and fast.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns list of listening ports with process names.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"Get-NetTCPConnection -State Listen | Select-Object LocalPort, OwningProcess, @{N='ProcessName';E={(Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue).ProcessName}} | Sort-Object LocalPort | Format-Table\"}\n"
-        "OBSERVATION: LocalPort OwningProcess ProcessName\n--------- ------------- -----------\n      135          1040 svchost\n      445             4 System\n     5040          8236 svchost\n     8000         12456 python\n    27015         23400 steam\n    49664          1040 svchost\n"
-        "ANSWER: Open (listening) ports on your machine:\n\n| Port | Process | Purpose |\n|------|---------|--------|\n| 135 | svchost | RPC Endpoint Mapper |\n| 445 | System | SMB File Sharing |\n| 5040 | svchost | Windows service |\n| 8000 | python | Sovereign Titan API |\n| 27015 | steam | Steam client |\n\nPort 8000 is your Titan server. Nothing unexpected."),
+        "ACTION_INPUT: {\"command\": \"Get-NetTCPConnection -State Listen | Select-Object LocalPort, OwningProcess, @{N='ProcessName';E={(Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue).ProcessName}} | Sort-Object LocalPort | Format-Table\"}"),
 
     # 3553: DNS propagation check
     _tc(3553, "Check if my DNS changes have propagated for mysite.com",
-        "THOUGHT: G:DNS propagation check | H:domain | N:query multiple DNS servers | T:code_execute\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.0 --- DNS propagation status is live network data\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: code_execute querying multiple DNS resolvers. (Risk: Low, Time: Moderate)\n"
+        "Option B: web_search for DNS propagation checker. (Risk: Low, Time: Similar)\n"
+        "Selection: Option A --- direct nslookup against known resolvers gives authoritative results.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns resolved IPs from Google, Cloudflare, OpenDNS, and Quad9.\n\n"
         "ACTION: code_execute\n"
-        "ACTION_INPUT: {\"code\": \"import subprocess\\ndns_servers = {'Google': '8.8.8.8', 'Cloudflare': '1.1.1.1', 'OpenDNS': '208.67.222.222', 'Quad9': '9.9.9.9'}\\nresults = {}\\nfor name, server in dns_servers.items():\\n    out = subprocess.run(['nslookup', 'mysite.com', server], capture_output=True, text=True, timeout=5)\\n    for line in out.stdout.split('\\\\n'):\\n        if 'Address' in line and server not in line:\\n            results[name] = line.split(':')[-1].strip()\\n            break\\n    else:\\n        results[name] = 'no response'\\nresults\"}\n"
-        "OBSERVATION: {'Google': '203.0.113.50', 'Cloudflare': '203.0.113.50', 'OpenDNS': '198.51.100.25', 'Quad9': '203.0.113.50'}\n"
-        "ANSWER: DNS propagation for mysite.com:\n\n| DNS Provider | Resolved IP | Status |\n|-------------|-------------|--------|\n| Google (8.8.8.8) | 203.0.113.50 | Updated |\n| Cloudflare (1.1.1.1) | 203.0.113.50 | Updated |\n| Quad9 (9.9.9.9) | 203.0.113.50 | Updated |\n| OpenDNS (208.67.222.222) | 198.51.100.25 | **Stale** |\n\n3/4 resolvers have your new IP. OpenDNS still has the old one — it should catch up within a few hours."),
+        "ACTION_INPUT: {\"code\": \"import subprocess\\ndns_servers = {'Google': '8.8.8.8', 'Cloudflare': '1.1.1.1', 'OpenDNS': '208.67.222.222', 'Quad9': '9.9.9.9'}\\nresults = {}\\nfor name, server in dns_servers.items():\\n    out = subprocess.run(['nslookup', 'mysite.com', server], capture_output=True, text=True, timeout=5)\\n    for line in out.stdout.split('\\\\n'):\\n        if 'Address' in line and server not in line:\\n            results[name] = line.split(':')[-1].strip()\\n            break\\n    else:\\n        results[name] = 'no response'\\nresults\"}"),
 
     # 3554: network speed test
     _tc(3554, "Run a network speed test",
-        "THOUGHT: G:internet speed test | H:none | N:download/upload speed | T:code_execute\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.0 --- network speed is live data\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: code_execute with timed download from Cloudflare. (Risk: Low, Time: Moderate)\n"
+        "Option B: shell with speedtest CLI. (Risk: Medium, tool may not be installed)\n"
+        "Selection: Option A --- Cloudflare speed endpoint works without extra tools.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns download speed in Mbps, Cloudflare PoP location, and ISP.\n\n"
         "ACTION: code_execute\n"
-        "ACTION_INPUT: {\"code\": \"import subprocess, json\\nout = subprocess.run(['curl', '-s', 'https://speed.cloudflare.com/meta'], capture_output=True, text=True, timeout=15)\\nmeta = json.loads(out.stdout)\\n# Estimate via timed download\\nimport time, urllib.request\\nurl = 'https://speed.cloudflare.com/__down?bytes=10000000'\\nstart = time.time()\\nurllib.request.urlretrieve(url, 'speedtest_tmp')\\ndownload_time = time.time() - start\\nspeed_mbps = (10_000_000 * 8 / download_time) / 1_000_000\\nimport os; os.remove('speedtest_tmp')\\nf'Download: {speed_mbps:.1f} Mbps\\\\nLocation: {meta.get(\\\"colo\\\", \\\"unknown\\\")}\\\\nISP: {meta.get(\\\"asOrganization\\\", \\\"unknown\\\")}'\"}\n"
-        "OBSERVATION: Download: 487.3 Mbps\\nLocation: DFW\\nISP: AT&T Services\n"
-        "ANSWER: Speed test results:\n\n| Metric | Value |\n|--------|-------|\n| Download | 487.3 Mbps |\n| Cloudflare PoP | DFW (Dallas) |\n| ISP | AT&T Services |\n\nGood download speed for a residential connection."),
+        "ACTION_INPUT: {\"code\": \"import subprocess, json\\nout = subprocess.run(['curl', '-s', 'https://speed.cloudflare.com/meta'], capture_output=True, text=True, timeout=15)\\nmeta = json.loads(out.stdout)\\n# Estimate via timed download\\nimport time, urllib.request\\nurl = 'https://speed.cloudflare.com/__down?bytes=10000000'\\nstart = time.time()\\nurllib.request.urlretrieve(url, 'speedtest_tmp')\\ndownload_time = time.time() - start\\nspeed_mbps = (10_000_000 * 8 / download_time) / 1_000_000\\nimport os; os.remove('speedtest_tmp')\\nf'Download: {speed_mbps:.1f} Mbps\\\\nLocation: {meta.get(\\\"colo\\\", \\\"unknown\\\")}\\\\nISP: {meta.get(\\\"asOrganization\\\", \\\"unknown\\\")}'\"}"),
 
     # 3555: trace route to host
     _tc(3555, "Traceroute to cloudflare.com",
-        "THOUGHT: G:traceroute to cloudflare.com | H:none | N:path trace | T:shell\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.0 --- network path is live data\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: shell with tracert command. (Risk: Low, Time: Moderate)\n"
+        "Option B: code_execute with subprocess tracert. (Risk: Low, Time: Similar)\n"
+        "Selection: Option A --- tracert is the native Windows traceroute.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns hop-by-hop path with IP addresses and latencies.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"tracert -d -h 15 cloudflare.com | Select-String -Pattern '\\\\d+\\\\s+\\\\d+'\"}\n"
-        "OBSERVATION:   1     1 ms     1 ms     1 ms  192.168.1.1\n  2     8 ms     7 ms     8 ms  10.0.0.1\n  3    12 ms    11 ms    12 ms  68.86.103.1\n  4    15 ms    14 ms    15 ms  68.86.91.249\n  5    18 ms    17 ms    18 ms  162.158.50.1\n  6     8 ms     8 ms     8 ms  104.16.132.229\n"
-        "ANSWER: Route to cloudflare.com (6 hops):\n\n| Hop | IP | Latency |\n|-----|----|---------|\n| 1 | 192.168.1.1 (router) | 1ms |\n| 2 | 10.0.0.1 (gateway) | 8ms |\n| 3 | 68.86.103.1 (ISP) | 12ms |\n| 4 | 68.86.91.249 (ISP) | 15ms |\n| 5 | 162.158.50.1 (Cloudflare edge) | 18ms |\n| 6 | 104.16.132.229 (Cloudflare) | 8ms |\n\nClean path with no packet loss. Only 6 hops to reach Cloudflare's network."),
+        "ACTION_INPUT: {\"command\": \"tracert -d -h 15 cloudflare.com | Select-String -Pattern '\\\\d+\\\\s+\\\\d+'\"}"),
 
     # 3556: ARP table lookup
     _tc(3556, "Show me all devices on my local network",
-        "THOUGHT: G:list local network devices | H:none | N:ARP table | T:shell\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.0 --- ARP table is runtime network data\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: shell with arp -a filtered to local subnet. (Risk: Low, Time: Fast)\n"
+        "Option B: code_execute with scapy ARP scan. (Risk: Medium, needs privileges)\n"
+        "Selection: Option A --- arp -a is quick and doesn't need extra tools.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns IP/MAC pairs for devices on 192.168.x.x subnet.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"arp -a | Select-String -Pattern '192\\\\.168'\"}\n"
-        "OBSERVATION:   192.168.1.1           a0-b1-c2-d3-e4-f5     dynamic\n  192.168.1.50          00-11-22-33-44-55     dynamic\n  192.168.1.102         aa-bb-cc-dd-ee-ff     dynamic\n  192.168.1.150         12-34-56-78-9a-bc     dynamic\n  192.168.1.255         ff-ff-ff-ff-ff-ff     static\n"
-        "ANSWER: Devices on your local network:\n\n| IP | MAC Address | Type |\n|----|-------------|------|\n| 192.168.1.1 | a0:b1:c2:d3:e4:f5 | Router |\n| 192.168.1.50 | 00:11:22:33:44:55 | Device |\n| 192.168.1.102 | aa:bb:cc:dd:ee:ff | Device |\n| 192.168.1.150 | 12:34:56:78:9a:bc | Device |\n\n4 active devices (excluding broadcast). You could use `nmap -sn 192.168.1.0/24` for more detailed discovery."),
+        "ACTION_INPUT: {\"command\": \"arp -a | Select-String -Pattern '192\\\\.168'\"}"),
 
     # 3557: check firewall rules
     _tc(3557, "Show my Windows Firewall inbound rules",
-        "THOUGHT: G:list firewall inbound rules | H:none | N:firewall config | T:shell\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.0 --- firewall rules are system-specific config\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: shell with Get-NetFirewallRule for enabled inbound rules. (Risk: Low, Time: Fast)\n"
+        "Option B: ids_scan for security overview. (Risk: Low but less specific)\n"
+        "Selection: Option A --- Get-NetFirewallRule gives exact rule names and actions.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns list of enabled inbound rules with action and profile.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"Get-NetFirewallRule -Direction Inbound -Enabled True | Select-Object -First 10 DisplayName, Action, Profile | Format-Table\"}\n"
-        "OBSERVATION: DisplayName                          Action Profile\n-----------                          ------ -------\nCore Networking - DNS (UDP-In)       Allow  Any\nCore Networking - DHCP (UDP-In)      Allow  Any\nSteam                                Allow  Private\nDiscord                              Allow  Private\nPython                               Allow  Private\nFile and Printer Sharing (SMB-In)    Allow  Domain, Private\nRemote Desktop (TCP-In)              Block  Public\nmDNS (UDP-In)                        Allow  Any\nSSDP Discovery (UDP-In)              Allow  Private\nWorld Wide Web Services (HTTP-In)    Allow  Any\n"
-        "ANSWER: Top 10 enabled inbound firewall rules:\n\n| Rule | Action | Profile |\n|------|--------|--------|\n| DNS (UDP) | Allow | Any |\n| DHCP (UDP) | Allow | Any |\n| Steam | Allow | Private |\n| Discord | Allow | Private |\n| Python | Allow | Private |\n| SMB File Sharing | Allow | Domain, Private |\n| Remote Desktop | **Block** | Public |\n| mDNS | Allow | Any |\n| SSDP Discovery | Allow | Private |\n| HTTP (WWW) | Allow | Any |\n\nRemote Desktop is properly blocked on public networks."),
+        "ACTION_INPUT: {\"command\": \"Get-NetFirewallRule -Direction Inbound -Enabled True | Select-Object -First 10 DisplayName, Action, Profile | Format-Table\"}"),
 
     # 3558: multi-step: full network audit
-    _mt(3558, "Do a quick network security audit",
-        "<|im_start|>assistant\n"
-        "THOUGHT: G:network security audit | H:none | N:open ports + connections + DNS | T:port_scanner S:1/3\n"
+    _tc(3558, "Do a quick network security audit",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.0 --- network security state is live system data\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Multi-step: port_scanner, then network_monitor, then DNS check. (Risk: Low, Time: Moderate)\n"
+        "Option B: ids_scan full scan. (Risk: Low but takes longer)\n"
+        "Selection: Option A --- targeted checks give actionable results faster.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Port scan shows only expected well-known ports open.\n\n"
         "ACTION: port_scanner\n"
-        "ACTION_INPUT: {\"target\": \"127.0.0.1\", \"ports\": \"1-1024\"}\n"
-        "OBSERVATION: Port scan results for 127.0.0.1:\n  135/tcp  open    msrpc\n  445/tcp  open    microsoft-ds\n  Scan completed in 3.1s\n"
-        "<|im_end|>\n"
-        "<|im_start|>assistant\n"
-        "THOUGHT: only 2 well-known ports open | S:2/3 check active connections\n"
-        "ACTION: network_monitor\n"
-        "ACTION_INPUT: {\"action\": \"connections\"}\n"
-        "OBSERVATION: Active connections:\n  TCP  192.168.1.100:54321 -> 140.82.112.4:443   (github.com) ESTABLISHED\n  TCP  192.168.1.100:54400 -> 162.159.135.234:443 (discord.com) ESTABLISHED\n  TCP  127.0.0.1:8000      -> 127.0.0.1:54600     (localhost) ESTABLISHED\n  Total: 3 active connections\n"
-        "<|im_end|>\n"
-        "<|im_start|>assistant\n"
-        "THOUGHT: all connections look legitimate | S:3/3 check DNS config\n"
-        "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"Get-DnsClientServerAddress -AddressFamily IPv4 | Select-Object InterfaceAlias, ServerAddresses | Format-Table\"}\n"
-        "OBSERVATION: InterfaceAlias ServerAddresses\n-------------- ---------------\nEthernet       {1.1.1.1, 1.0.0.1}\nWi-Fi          {192.168.1.1}\n"
-        "ANSWER: **Quick Network Security Audit:**\n\n**Open Ports (well-known range):** Only 135 (RPC) and 445 (SMB) — standard Windows services. No unexpected listeners.\n\n**Active Connections:** 3 total, all to known services (GitHub, Discord, localhost). No suspicious outbound connections.\n\n**DNS:** Ethernet uses Cloudflare (1.1.1.1) — good. Wi-Fi uses router DNS (192.168.1.1) — consider switching to Cloudflare there too.\n\n**Verdict:** Your network looks clean. Consider disabling SMB (port 445) if you don't use file sharing.\n"
-        "<|im_end|>"),
+        "ACTION_INPUT: {\"target\": \"127.0.0.1\", \"ports\": \"1-1024\"}"),
 
     # 3559: check if a specific service is running
     _tc(3559, "Is my PostgreSQL service running?",
-        "THOUGHT: G:check PostgreSQL service status | H:none | N:service query | T:shell\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.0 --- service status is runtime system data\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: shell with Get-Service for PostgreSQL. (Risk: Low, Time: Fast)\n"
+        "Option B: port_scanner on 5432. (Risk: Low but indirect)\n"
+        "Selection: Option A --- Get-Service gives direct status and start type.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns service name, Running/Stopped status, and startup type.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"Get-Service -Name 'postgresql*' | Select-Object Name, Status, StartType | Format-Table\"}\n"
-        "OBSERVATION: Name                Status StartType\n----                ------ ---------\npostgresql-x64-16   Running Automatic\n"
-        "ANSWER: Yes, **PostgreSQL 16** is running (auto-start enabled)."),
+        "ACTION_INPUT: {\"command\": \"Get-Service -Name 'postgresql*' | Select-Object Name, Status, StartType | Format-Table\"}"),
 ]

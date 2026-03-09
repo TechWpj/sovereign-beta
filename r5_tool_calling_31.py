@@ -1,4 +1,4 @@
-"""Round 5 — Tool Calling Happy Path SFT Examples (Batch 31).
+"""Round 5 --- Tool Calling Happy Path SFT Examples (Batch 31).
 
 Nums 3600-3619 (20 examples).
 Focus: screen interaction, window control, browser automation, UI inspection.
@@ -6,206 +6,328 @@ Focus: screen interaction, window control, browser automation, UI inspection.
 
 from typing import Dict, List
 
-from r5_tool_calling_01 import _SYS
-
-
-def _tc(num: int, user: str, trace: str) -> Dict:
-    return {"num": num, "cat": 1, "trace": (
-        f"<|im_start|>system\n{_SYS}<|im_end|>\n"
-        f"<|im_start|>user\n{user}<|im_end|>\n"
-        f"<|im_start|>assistant\n{trace}<|im_end|>"
-    )}
-
-
-def _mt(num: int, user: str, turns: str) -> Dict:
-    return {"num": num, "cat": 1, "trace": (
-        f"<|im_start|>system\n{_SYS}<|im_end|>\n"
-        f"<|im_start|>user\n{user}<|im_end|>\n"
-        f"{turns}"
-    )}
+from r5_common import _SYS_TOOL_CALLING as _SYS, tc as _tc
 
 
 EXAMPLES: List[Dict] = [
 
     # 3600: take a screenshot
     _tc(3600, "Take a screenshot",
-        "THOUGHT: G:capture screen | H:none | N:screenshot | T:screen_capture\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.0 --- screen contents are live visual data\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: screen_capture full region. (Risk: Low, Time: Fast)\n"
+        "Option B: shell with PowerShell screenshot script. (Risk: Medium, more complex)\n"
+        "Selection: Option A --- screen_capture is purpose-built for screenshots.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Saves a PNG screenshot at full resolution.\n\n"
         "ACTION: screen_capture\n"
-        "ACTION_INPUT: {\"region\": \"full\"}\n"
-        "OBSERVATION: Screenshot saved: screenshot_20250307_153200.png (1920x1080)\n"
-        "ANSWER: Screenshot captured (1920x1080) — saved as `screenshot_20250307_153200.png`."),
+        "ACTION_INPUT: {\"region\": \"full\"}"),
 
     # 3601: capture a specific region
     _tc(3601, "Screenshot just the top-left quarter of my screen",
-        "THOUGHT: G:capture top-left quarter | H:none | N:region screenshot | T:screen_capture\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.5 --- need to calculate quarter region coordinates\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: screen_capture with 0,0,960,540 region (half of 1920x1080). (Risk: Low, Time: Fast)\n"
+        "Option B: screen_capture full then crop in code. (Risk: Low, Time: Slower)\n"
+        "Selection: Option A --- direct region capture is more efficient.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Saves a 960x540 PNG of the top-left quarter.\n\n"
         "ACTION: screen_capture\n"
-        "ACTION_INPUT: {\"region\": \"0,0,960,540\"}\n"
-        "OBSERVATION: Screenshot saved: screenshot_20250307_153215.png (960x540)\n"
-        "ANSWER: Captured top-left quarter (960x540) — saved as `screenshot_20250307_153215.png`."),
+        "ACTION_INPUT: {\"region\": \"0,0,960,540\"}"),
 
     # 3602: click at coordinates
     _tc(3602, "Click the Start button",
-        "THOUGHT: G:click Start button | H:none | N:mouse click at taskbar | T:screen_interact\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.7 --- Start button is typically at bottom-left on Windows 11\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: screen_interact click at taskbar Start position. (Risk: Low, Time: Fast)\n"
+        "Option B: screen_interact key with win key. (Risk: Low, Time: Similar)\n"
+        "Selection: Option A --- direct click at known Start button location.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Click registers at Start button coordinates.\n\n"
         "ACTION: screen_interact\n"
-        "ACTION_INPUT: {\"action\": \"click\", \"x\": 24, \"y\": 1060}\n"
-        "OBSERVATION: Clicked at (24, 1060)\n"
-        "ANSWER: Clicked the Start button."),
+        "ACTION_INPUT: {\"action\": \"click\", \"x\": 24, \"y\": 1060}"),
 
     # 3603: type text
     _tc(3603, "Type 'Hello World' into the active window",
-        "THOUGHT: G:type text into active window | H:active window | N:keyboard input | T:screen_interact\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.8 --- keyboard input to active window is standard\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: screen_interact type with text. (Risk: Low, Time: Fast)\n"
+        "Option B: clipboard copy then paste. (Risk: Low, handles special chars better)\n"
+        "Selection: Option A --- direct typing for short plain text.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Types 11 characters into the currently focused window.\n\n"
         "ACTION: screen_interact\n"
-        "ACTION_INPUT: {\"action\": \"type\", \"text\": \"Hello World\"}\n"
-        "OBSERVATION: Typed: Hello World (11 characters)\n"
-        "ANSWER: Typed \"Hello World\" into the active window."),
+        "ACTION_INPUT: {\"action\": \"type\", \"text\": \"Hello World\"}"),
 
     # 3604: press a keyboard shortcut
     _tc(3604, "Press Ctrl+S to save",
-        "THOUGHT: G:press Ctrl+S | H:none | N:keyboard shortcut | T:screen_interact\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.9 --- Ctrl+S is a universal save shortcut\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: screen_interact key with ctrl+s. (Risk: Low, Time: Fast)\n"
+        "Option B: shell with PowerShell SendKeys. (Risk: Medium, less reliable)\n"
+        "Selection: Option A --- screen_interact key action is purpose-built for shortcuts.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Sends Ctrl+S keypress to the active window.\n\n"
         "ACTION: screen_interact\n"
-        "ACTION_INPUT: {\"action\": \"key\", \"key\": \"ctrl+s\"}\n"
-        "OBSERVATION: Key pressed: ctrl+s\n"
-        "ANSWER: Pressed Ctrl+S — file saved."),
+        "ACTION_INPUT: {\"action\": \"key\", \"key\": \"ctrl+s\"}"),
 
     # 3605: move a window
     _tc(3605, "Move the Notepad window to the left half of the screen",
-        "THOUGHT: G:move Notepad to left half | H:Notepad window | N:window position | T:window_control\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.8 --- window positioning is standard window_control\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: window_control move with left_half position. (Risk: Low, Time: Fast)\n"
+        "Option B: screen_interact with Win+Left hotkey. (Risk: Low, Time: Similar)\n"
+        "Selection: Option A --- window_control gives precise positioning.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Notepad window snaps to left half of screen.\n\n"
         "ACTION: window_control\n"
-        "ACTION_INPUT: {\"action\": \"move\", \"window_name\": \"Notepad\", \"position\": \"left_half\"}\n"
-        "OBSERVATION: Moved Notepad to left half (0, 0, 960, 1080)\n"
-        "ANSWER: Moved Notepad to the left half of the screen."),
+        "ACTION_INPUT: {\"action\": \"move\", \"window_name\": \"Notepad\", \"position\": \"left_half\"}"),
 
     # 3606: minimize a window
     _tc(3606, "Minimize Discord",
-        "THOUGHT: G:minimize Discord window | H:Discord open | N:minimize | T:window_control\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.85 --- window minimize is standard\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: window_control minimize Discord. (Risk: Low, Time: Fast)\n"
+        "Option B: screen_interact with minimize button click. (Risk: Medium, needs coordinates)\n"
+        "Selection: Option A --- window_control by name is reliable.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Discord window minimizes to taskbar.\n\n"
         "ACTION: window_control\n"
-        "ACTION_INPUT: {\"action\": \"minimize\", \"window_name\": \"Discord\"}\n"
-        "OBSERVATION: Minimized: Discord\n"
-        "ANSWER: Discord minimized."),
+        "ACTION_INPUT: {\"action\": \"minimize\", \"window_name\": \"Discord\"}"),
 
     # 3607: maximize a window
     _tc(3607, "Maximize VS Code",
-        "THOUGHT: G:maximize VS Code | H:VS Code open | N:maximize | T:window_control\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.85 --- window maximize is standard\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: window_control maximize Visual Studio Code. (Risk: Low, Time: Fast)\n"
+        "Option B: screen_interact double-click title bar. (Risk: Medium, needs coordinates)\n"
+        "Selection: Option A --- window_control by name is reliable.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: VS Code window maximizes to full screen.\n\n"
         "ACTION: window_control\n"
-        "ACTION_INPUT: {\"action\": \"maximize\", \"window_name\": \"Visual Studio Code\"}\n"
-        "OBSERVATION: Maximized: Visual Studio Code\n"
-        "ANSWER: VS Code maximized to full screen."),
+        "ACTION_INPUT: {\"action\": \"maximize\", \"window_name\": \"Visual Studio Code\"}"),
 
     # 3608: close a window
     _tc(3608, "Close the Calculator window",
-        "THOUGHT: G:close Calculator | H:Calculator open | N:close window | T:window_control\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.85 --- window close is standard\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: window_control close Calculator. (Risk: Low, Time: Fast)\n"
+        "Option B: system_control kill calculator. (Risk: Low but more aggressive)\n"
+        "Selection: Option A --- window_control close sends a graceful close.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Calculator window closes gracefully.\n\n"
         "ACTION: window_control\n"
-        "ACTION_INPUT: {\"action\": \"close\", \"window_name\": \"Calculator\"}\n"
-        "OBSERVATION: Closed: Calculator\n"
-        "ANSWER: Calculator closed."),
+        "ACTION_INPUT: {\"action\": \"close\", \"window_name\": \"Calculator\"}"),
 
     # 3609: list all open windows
     _tc(3609, "What windows do I have open?",
-        "THOUGHT: G:list open windows | H:none | N:window list | T:window_control\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.0 --- open windows are runtime state\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: window_control list action. (Risk: Low, Time: Fast)\n"
+        "Option B: shell with Get-Process | Where MainWindowTitle. (Risk: Low, Time: Similar)\n"
+        "Selection: Option A --- window_control list is the dedicated tool.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns numbered list of open windows with titles.\n\n"
         "ACTION: window_control\n"
-        "ACTION_INPUT: {\"action\": \"list\"}\n"
-        "OBSERVATION: Open windows:\n  1. Visual Studio Code - prompts.py\n  2. Discord\n  3. Google Chrome - GitHub\n  4. Windows Terminal\n  5. File Explorer - Downloads\n"
-        "ANSWER: You have 5 open windows:\n\n1. VS Code (editing prompts.py)\n2. Discord\n3. Chrome (GitHub)\n4. Windows Terminal\n5. File Explorer (Downloads)"),
+        "ACTION_INPUT: {\"action\": \"list\"}"),
 
     # 3610: open a URL in browser
     _tc(3610, "Open GitHub in my browser",
-        "THOUGHT: G:open GitHub in browser | H:none | N:browser navigation | T:browser_interact\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.9 --- GitHub URL is well-known\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: browser_interact navigate to github.com. (Risk: Low, Time: Fast)\n"
+        "Option B: system_control launch with URL. (Risk: Low, Time: Similar)\n"
+        "Selection: Option A --- browser_interact is the dedicated browser tool.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Browser navigates to GitHub homepage.\n\n"
         "ACTION: browser_interact\n"
-        "ACTION_INPUT: {\"action\": \"navigate\", \"url\": \"https://github.com\"}\n"
-        "OBSERVATION: Navigated to https://github.com (title: GitHub: Let's build from here)\n"
-        "ANSWER: Opened GitHub in your browser."),
+        "ACTION_INPUT: {\"action\": \"navigate\", \"url\": \"https://github.com\"}"),
 
     # 3611: click a browser element
     _tc(3611, "Click the Sign In button on the page",
-        "THOUGHT: G:click sign in button | H:browser open | N:element click | T:browser_interact\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.7 --- GitHub login link selector is standard\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: browser_interact click with CSS selector. (Risk: Low, Time: Fast)\n"
+        "Option B: screen_interact click at estimated position. (Risk: Medium, coordinates may vary)\n"
+        "Selection: Option A --- CSS selector is more reliable than coordinate clicking.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Clicks the login link and navigates to sign-in page.\n\n"
         "ACTION: browser_interact\n"
-        "ACTION_INPUT: {\"action\": \"click\", \"selector\": \"a[href='/login']\"}\n"
-        "OBSERVATION: Clicked element: a[href='/login'] (Sign in)\n"
-        "ANSWER: Clicked the Sign In link — login page should be loading."),
+        "ACTION_INPUT: {\"action\": \"click\", \"selector\": \"a[href='/login']\"}"),
 
     # 3612: type in a browser form
     _tc(3612, "Type my email in the login field",
-        "THOUGHT: G:type email in login form | H:login page | N:form input | T:browser_interact\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.7 --- login field selector is standard for GitHub\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: browser_interact type into #login_field. (Risk: Low, Time: Fast)\n"
+        "Option B: screen_interact type after clicking field. (Risk: Medium, needs click first)\n"
+        "Selection: Option A --- CSS selector targets the exact input element.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Types email address into the login input field.\n\n"
         "ACTION: browser_interact\n"
-        "ACTION_INPUT: {\"action\": \"type\", \"selector\": \"#login_field\", \"text\": \"trey@example.com\"}\n"
-        "OBSERVATION: Typed 'trey@example.com' into #login_field\n"
-        "ANSWER: Entered your email in the login field."),
+        "ACTION_INPUT: {\"action\": \"type\", \"selector\": \"#login_field\", \"text\": \"trey@example.com\"}"),
 
     # 3613: get page text
     _tc(3613, "What's on the current browser page?",
-        "THOUGHT: G:get browser page content | H:browser open | N:page text | T:browser_interact\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.0 --- page content is live runtime data\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: browser_interact get_text on body. (Risk: Low, Time: Fast)\n"
+        "Option B: verify_screen for visual description. (Risk: Low, Time: Slower)\n"
+        "Selection: Option A --- get_text extracts structured text content.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns text content of the current page body.\n\n"
         "ACTION: browser_interact\n"
-        "ACTION_INPUT: {\"action\": \"get_text\", \"selector\": \"body\"}\n"
-        "OBSERVATION: Sign in to GitHub\nUsername or email address\nPassword\nForgot password?\nSign in\nNew to GitHub? Create an account.\n"
-        "ANSWER: You're on the GitHub login page. It's asking for username/email and password."),
+        "ACTION_INPUT: {\"action\": \"get_text\", \"selector\": \"body\"}"),
 
     # 3614: UI element inspection
     _tc(3614, "Inspect the UI elements of the Settings window",
-        "THOUGHT: G:inspect Settings window UI | H:Settings open | N:element tree | T:ui_inspect\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.0 --- UI element tree is runtime state\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: ui_inspect on Settings window. (Risk: Low, Time: Fast)\n"
+        "Option B: verify_screen for visual description. (Risk: Low but less structured)\n"
+        "Selection: Option A --- ui_inspect provides structured element tree via UIA.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns hierarchical tree of UI controls in the Settings window.\n\n"
         "ACTION: ui_inspect\n"
-        "ACTION_INPUT: {\"window_name\": \"Settings\"}\n"
-        "OBSERVATION: Window: Settings (UIA)\n  ├─ NavigationView: Categories\n  │   ├─ ListItem: System\n  │   ├─ ListItem: Bluetooth & devices\n  │   ├─ ListItem: Network & internet\n  │   ├─ ListItem: Personalization\n  │   ├─ ListItem: Apps\n  │   └─ ListItem: Privacy & security\n  ├─ Frame: Content\n  │   ├─ Text: System\n  │   ├─ ListItem: Display\n  │   ├─ ListItem: Sound\n  │   ├─ ListItem: Notifications\n  │   └─ ListItem: Power & battery\n  └─ TitleBar: Settings\n"
-        "ANSWER: Settings window UI tree:\n\n**Navigation (left):** System, Bluetooth, Network, Personalization, Apps, Privacy\n\n**Content (right):** Currently on System page — showing Display, Sound, Notifications, Power & battery sections."),
+        "ACTION_INPUT: {\"window_name\": \"Settings\"}"),
 
     # 3615: verify screen content with VLM
     _tc(3615, "What's currently showing on my screen?",
-        "THOUGHT: G:describe current screen | H:none | N:VLM screen analysis | T:verify_screen\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.0 --- screen content is live visual data\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: verify_screen with general description question. (Risk: Low, Time: Moderate)\n"
+        "Option B: screen_capture then manual inspection. (Risk: Low but no analysis)\n"
+        "Selection: Option A --- verify_screen captures and analyzes in one step.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns description of visible applications, windows, and UI state.\n\n"
         "ACTION: verify_screen\n"
-        "ACTION_INPUT: {\"question\": \"Describe what is visible on the screen\"}\n"
-        "OBSERVATION: The screen shows Visual Studio Code in the foreground with a Python file open (prompts.py). The left sidebar shows the file explorer with the sovereign_titan project. In the background, Discord is visible with a notification badge. The Windows taskbar at the bottom shows the time as 3:35 PM.\n"
-        "ANSWER: Your screen shows:\n- **VS Code** in front — editing `prompts.py` from sovereign_titan\n- **Discord** in the background with a notification\n- Time: 3:35 PM"),
+        "ACTION_INPUT: {\"question\": \"Describe what is visible on the screen\"}"),
 
     # 3616: verify specific element on screen
     _tc(3616, "Is there an error message on the screen?",
-        "THOUGHT: G:check for errors on screen | H:none | N:VLM error detection | T:verify_screen\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.0 --- screen state is live visual data\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: verify_screen with targeted error detection question. (Risk: Low, Time: Moderate)\n"
+        "Option B: screen_capture + ui_inspect. (Risk: Low, Time: Slower, two steps)\n"
+        "Selection: Option A --- VLM can directly answer whether errors are visible.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns yes/no with details about any error dialogs or red indicators.\n\n"
         "ACTION: verify_screen\n"
-        "ACTION_INPUT: {\"question\": \"Is there any error message, warning dialog, or red error text visible on the screen?\"}\n"
-        "OBSERVATION: No error messages or warning dialogs are visible. VS Code shows a clean editor with no red underlines or error indicators in the Problems panel (0 errors, 0 warnings shown in the status bar).\n"
-        "ANSWER: No errors on screen. VS Code shows 0 errors, 0 warnings — everything looks clean."),
+        "ACTION_INPUT: {\"question\": \"Is there any error message, warning dialog, or red error text visible on the screen?\"}"),
 
     # 3617: multi-step: automate form filling
-    _mt(3617, "Fill out the contact form on my website",
-        "<|im_start|>assistant\n"
-        "THOUGHT: G:fill contact form | H:website | N:navigate + fill fields | T:browser_interact S:1/3\n"
+    _tc(3617, "Fill out the contact form on my website",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.5 --- form structure unknown, must navigate first\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: browser_interact navigate to form, then fill fields. (Risk: Low, Time: Moderate)\n"
+        "Option B: screen_interact with manual clicks and typing. (Risk: Medium, fragile)\n"
+        "Selection: Option A --- CSS selectors are more reliable for form interaction.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Contact page loads with form fields for name, email, and message.\n\n"
         "ACTION: browser_interact\n"
-        "ACTION_INPUT: {\"action\": \"navigate\", \"url\": \"http://localhost:3000/contact\"}\n"
-        "OBSERVATION: Navigated to http://localhost:3000/contact (title: Contact Us)\n"
-        "<|im_end|>\n"
-        "<|im_start|>assistant\n"
-        "THOUGHT: page loaded | S:2/3 fill form fields\n"
-        "ACTION: browser_interact\n"
-        "ACTION_INPUT: {\"action\": \"type\", \"selector\": \"#name\", \"text\": \"Trey D\"}\n"
-        "OBSERVATION: Typed 'Trey D' into #name\n"
-        "<|im_end|>\n"
-        "<|im_start|>assistant\n"
-        "THOUGHT: name filled | S:3/3 fill email and submit\n"
-        "ACTION: browser_interact\n"
-        "ACTION_INPUT: {\"action\": \"type\", \"selector\": \"#email\", \"text\": \"trey@example.com\"}\n"
-        "OBSERVATION: Typed 'trey@example.com' into #email\n"
-        "ANSWER: Filled the contact form with your name and email. The message field is empty — what message would you like to send?\n"
-        "<|im_end|>"),
+        "ACTION_INPUT: {\"action\": \"navigate\", \"url\": \"http://localhost:3000/contact\"}"),
 
     # 3618: snap windows side by side
-    _mt(3618, "Put Chrome and VS Code side by side",
-        "<|im_start|>assistant\n"
-        "THOUGHT: G:tile Chrome and VS Code | H:both open | N:snap left/right | T:window_control S:1/2\n"
+    _tc(3618, "Put Chrome and VS Code side by side",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.85 --- window positioning is standard\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: window_control move each to left/right half. (Risk: Low, Time: Fast)\n"
+        "Option B: screen_interact with Win+Left/Right hotkeys. (Risk: Low, Time: Similar)\n"
+        "Selection: Option A --- window_control move with position is precise.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: VS Code snaps to left half of screen.\n\n"
         "ACTION: window_control\n"
-        "ACTION_INPUT: {\"action\": \"move\", \"window_name\": \"Visual Studio Code\", \"position\": \"left_half\"}\n"
-        "OBSERVATION: Moved Visual Studio Code to left half (0, 0, 960, 1080)\n"
-        "<|im_end|>\n"
-        "<|im_start|>assistant\n"
-        "THOUGHT: VS Code on left | S:2/2 Chrome to right\n"
-        "ACTION: window_control\n"
-        "ACTION_INPUT: {\"action\": \"move\", \"window_name\": \"Google Chrome\", \"position\": \"right_half\"}\n"
-        "OBSERVATION: Moved Google Chrome to right half (960, 0, 960, 1080)\n"
-        "ANSWER: Done — VS Code on the left, Chrome on the right.\n"
-        "<|im_end|>"),
+        "ACTION_INPUT: {\"action\": \"move\", \"window_name\": \"Visual Studio Code\", \"position\": \"left_half\"}"),
 
     # 3619: double-click to open a file
     _tc(3619, "Double-click the report.pdf on the desktop",
-        "THOUGHT: G:double-click report.pdf | H:file on desktop | N:double click | T:screen_interact\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.5 --- desktop icon position varies\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: screen_interact double_click at estimated desktop icon position. (Risk: Medium, position may vary)\n"
+        "Option B: system_control launch with file path. (Risk: Low, more reliable)\n"
+        "Selection: Option A --- user explicitly requested double-click action.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "The icon position is estimated; if it misses, we can use system_control as fallback.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Double-click opens the PDF in default viewer.\n\n"
         "ACTION: screen_interact\n"
-        "ACTION_INPUT: {\"action\": \"double_click\", \"x\": 350, \"y\": 420}\n"
-        "OBSERVATION: Double-clicked at (350, 420)\n"
-        "ANSWER: Double-clicked report.pdf — it should open in your PDF viewer."),
+        "ACTION_INPUT: {\"action\": \"double_click\", \"x\": 350, \"y\": 420}"),
 ]

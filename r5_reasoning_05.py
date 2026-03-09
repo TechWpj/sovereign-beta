@@ -6,27 +6,22 @@ Focus: systems design, distributed computing, compiler theory, OS internals.
 
 from typing import Dict, List
 
-_SYS_REASONING = (
-    "You are Sovereign Titan, an autonomous AI operating system. "
-    "You are in REASONING mode. Analyze the question deeply, "
-    "draw on your technical knowledge, and provide a thorough, "
-    "structured explanation. Use THOUGHT/ANSWER format."
-)
-
-
-def _tc(num: int, user: str, trace: str) -> Dict:
-    return {"num": num, "cat": 2, "trace": (
-        f"<|im_start|>system\n{_SYS_REASONING}<|im_end|>\n"
-        f"<|im_start|>user\n{user}<|im_end|>\n"
-        f"<|im_start|>assistant\n{trace}<|im_end|>"
-    )}
+from r5_common import _SYS_REASONING, r as _r
 
 
 EXAMPLES: List[Dict] = [
 
     # 6080: explain CAP theorem with real-world examples
-    _tc(6080, "Explain the CAP theorem and what it means for database design",
-        "THOUGHT: G:CAP theorem deep dive | distributed systems theory\n"
+    _r(6080, "Explain the CAP theorem and what it means for database design",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.94 --- CAP theorem is a fundamental distributed systems concept\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for latest CAP theorem discussions. (Risk: Unnecessary for established theory)\n"
+        "Selection: Option A --- parametric knowledge is authoritative for this topic.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: The **CAP theorem** (Brewer's theorem) states that a distributed data system can guarantee at most **two** of three properties simultaneously:\n\n"
         "**C — Consistency**: Every read receives the most recent write. All nodes see the same data at the same time.\n"
         "**A — Availability**: Every request receives a response (not an error), even if some nodes are down.\n"
@@ -43,8 +38,16 @@ EXAMPLES: List[Dict] = [
         "Modern databases blur the lines: **CockroachDB** offers tunable consistency, and **Spanner** uses atomic clocks (TrueTime) to provide both strong consistency and high availability in practice."),
 
     # 6081: how does a garbage collector work
-    _tc(6081, "How does garbage collection work in programming languages?",
-        "THOUGHT: G:garbage collection mechanisms | memory management theory\n"
+    _r(6081, "How does garbage collection work in programming languages?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.93 --- garbage collection mechanisms are well-established CS knowledge\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for latest GC research. (Risk: Unnecessary for established topic)\n"
+        "Selection: Option A --- parametric knowledge is authoritative for this topic.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: Garbage collection (GC) automatically reclaims memory that's no longer reachable by the program. Major approaches:\n\n"
         "**1. Reference Counting** (Python, Swift, Objective-C)\n"
         "- Each object tracks how many references point to it\n"
@@ -68,8 +71,16 @@ EXAMPLES: List[Dict] = [
         "**Rust's approach**: No GC at all — ownership system with borrow checker ensures memory is freed deterministically at compile time. Zero runtime overhead, but harder to write."),
 
     # 6082: explain consensus algorithms
-    _tc(6082, "What is Raft consensus and how does it differ from Paxos?",
-        "THOUGHT: G:Raft vs Paxos consensus | distributed systems algorithms\n"
+    _r(6082, "What is Raft consensus and how does it differ from Paxos?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.92 --- Raft and Paxos are well-documented distributed systems algorithms\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for consensus algorithm updates. (Risk: Unnecessary for established algorithms)\n"
+        "Selection: Option A --- parametric knowledge is authoritative for this topic.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: Both Raft and Paxos solve the same problem: **getting a cluster of nodes to agree on a sequence of values** even when some nodes crash. This is the foundation of replicated state machines.\n\n"
         "**Paxos** (Lamport, 1989):\n"
         "- Three roles: proposer, acceptor, learner\n"
@@ -96,8 +107,16 @@ EXAMPLES: List[Dict] = [
         "In practice, Raft has largely replaced Paxos in new systems because it's easier to implement correctly."),
 
     # 6083: explain virtual memory and page tables
-    _tc(6083, "How does virtual memory work at the hardware level?",
-        "THOUGHT: G:virtual memory and page tables | OS/hardware internals\n"
+    _r(6083, "How does virtual memory work at the hardware level?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.94 --- virtual memory is fundamental OS/hardware knowledge\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for hardware documentation. (Risk: Unnecessary for established architecture)\n"
+        "Selection: Option A --- parametric knowledge is authoritative for this topic.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: Virtual memory provides each process an illusion of having its own contiguous address space, while the OS maps it to physical RAM (and disk) transparently.\n\n"
         "**The mechanism**:\n"
         "1. CPU generates a **virtual address** (e.g., 0x00007FF6A1B20000)\n"
@@ -121,8 +140,16 @@ EXAMPLES: List[Dict] = [
         "- Trade-off: internal fragmentation, less flexible allocation"),
 
     # 6084: explain ACID vs BASE
-    _tc(6084, "What's the difference between ACID and BASE in databases?",
-        "THOUGHT: G:ACID vs BASE database semantics | data consistency models\n"
+    _r(6084, "What's the difference between ACID and BASE in databases?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.93 --- ACID and BASE are fundamental database consistency models\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for database consistency discussions. (Risk: Unnecessary for established concepts)\n"
+        "Selection: Option A --- parametric knowledge is authoritative for this topic.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: ACID and BASE represent opposite ends of the consistency spectrum for database transactions.\n\n"
         "**ACID** (traditional RDBMS — PostgreSQL, MySQL InnoDB, Oracle):\n"
         "- **Atomicity**: A transaction either fully completes or fully rolls back. No partial updates.\n"
@@ -144,8 +171,16 @@ EXAMPLES: List[Dict] = [
         "Many modern systems offer **tunable consistency** — DynamoDB lets you choose between eventual and strong consistency per-read. CockroachDB provides ACID guarantees in a distributed system."),
 
     # 6085: explain how compilers optimize code
-    _tc(6085, "What optimizations does a compiler perform on code?",
-        "THOUGHT: G:compiler optimization techniques | compiler theory\n"
+    _r(6085, "What optimizations does a compiler perform on code?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.93 --- compiler optimization techniques are well-established CS knowledge\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for compiler optimization research. (Risk: Unnecessary for established techniques)\n"
+        "Selection: Option A --- parametric knowledge is authoritative for this topic.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: Modern compilers (GCC, Clang, MSVC) perform dozens of optimization passes. Here are the most impactful ones:\n\n"
         "**Local optimizations** (within a basic block):\n"
         "- **Constant folding**: `x = 3 * 4` → `x = 12` at compile time\n"
@@ -170,8 +205,16 @@ EXAMPLES: List[Dict] = [
         "GCC/Clang optimization levels: `-O0` (none), `-O1` (basic), `-O2` (most optimizations), `-O3` (aggressive, including vectorization), `-Os` (optimize for size)."),
 
     # 6086: explain event-driven architecture
-    _tc(6086, "Explain event-driven architecture and when to use it",
-        "THOUGHT: G:event-driven architecture patterns | distributed systems design\n"
+    _r(6086, "Explain event-driven architecture and when to use it",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.92 --- event-driven architecture is a well-established design pattern\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for EDA best practices. (Risk: Unnecessary for established pattern)\n"
+        "Selection: Option A --- parametric knowledge is authoritative for this topic.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: **Event-driven architecture (EDA)** is a design pattern where components communicate by producing and consuming events rather than direct calls.\n\n"
         "**Core components**:\n"
         "- **Event producers**: Emit events when state changes (\"order placed\", \"user signed up\")\n"
@@ -195,8 +238,16 @@ EXAMPLES: List[Dict] = [
         "**Avoid EDA when**: strong consistency is required for every operation, or the system is simple enough that direct calls suffice."),
 
     # 6087: explain container networking
-    _tc(6087, "How does Docker container networking work?",
-        "THOUGHT: G:Docker networking internals | container orchestration\n"
+    _r(6087, "How does Docker container networking work?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.92 --- Docker networking is well-documented container infrastructure knowledge\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for Docker networking updates. (Risk: Unnecessary for established architecture)\n"
+        "Selection: Option A --- parametric knowledge is authoritative for this topic.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: Docker uses Linux network namespaces and virtual networking to isolate and connect containers.\n\n"
         "**Network drivers**:\n\n"
         "1. **bridge** (default): Creates a virtual bridge (`docker0`) on the host. Each container gets a `veth` pair — one end in the container's namespace, one attached to the bridge. Containers on the same bridge can communicate. NAT for external traffic.\n\n"
@@ -218,8 +269,16 @@ EXAMPLES: List[Dict] = [
         "- Ingress controllers handle external HTTP routing"),
 
     # 6088: explain the different types of testing
-    _tc(6088, "What are the different types of software testing and when should I use each?",
-        "THOUGHT: G:testing taxonomy | software engineering best practices\n"
+    _r(6088, "What are the different types of software testing and when should I use each?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.93 --- software testing practices are well-established engineering knowledge\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for testing best practices. (Risk: Unnecessary for established topic)\n"
+        "Selection: Option A --- parametric knowledge is authoritative for this topic.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: The **testing pyramid** (from fastest/cheapest to slowest/most expensive):\n\n"
         "**1. Unit tests** (base of pyramid — most tests here)\n"
         "- Test individual functions/methods in isolation\n"
@@ -247,8 +306,16 @@ EXAMPLES: List[Dict] = [
         "**Rule of thumb**: 70% unit, 20% integration, 10% E2E. Write the test at the lowest level that gives you confidence."),
 
     # 6089: explain zero-copy networking
-    _tc(6089, "What is zero-copy in the context of networking and file I/O?",
-        "THOUGHT: G:zero-copy I/O mechanisms | systems performance\n"
+    _r(6089, "What is zero-copy in the context of networking and file I/O?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.92 --- zero-copy I/O is well-documented systems programming knowledge\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for zero-copy documentation. (Risk: Unnecessary for established concept)\n"
+        "Selection: Option A --- parametric knowledge is authoritative for this topic.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: **Zero-copy** refers to techniques that transfer data between kernel and user space (or between devices) without copying it through intermediate buffers.\n\n"
         "**Traditional file transfer** (4 copies, 4 context switches):\n"
         "```\n"
@@ -278,8 +345,16 @@ EXAMPLES: List[Dict] = [
         "**Impact**: Kafka uses sendfile() to transfer messages from disk to network at 2+ GB/s. Without zero-copy, CPU would be the bottleneck on 10GbE networks."),
 
     # 6090: explain LSM trees vs B-trees
-    _tc(6090, "Compare B-trees and LSM trees for database storage",
-        "THOUGHT: G:B-tree vs LSM-tree storage engines | database internals\n"
+    _r(6090, "Compare B-trees and LSM trees for database storage",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.93 --- B-tree and LSM-tree are fundamental database storage structures\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for storage engine comparisons. (Risk: Unnecessary for established data structures)\n"
+        "Selection: Option A --- parametric knowledge is authoritative for this topic.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: B-trees and LSM trees are the two dominant data structures for database storage engines. They make opposite trade-offs.\n\n"
         "**B-trees** (PostgreSQL, MySQL InnoDB, SQLite):\n"
         "- Self-balancing tree of fixed-size pages (typically 4-16 KB)\n"
@@ -307,8 +382,16 @@ EXAMPLES: List[Dict] = [
         "**Choose LSM tree** for write-heavy workloads (logging, time-series, IoT ingestion)."),
 
     # 6091: explain async/await under the hood
-    _tc(6091, "How does async/await actually work under the hood?",
-        "THOUGHT: G:async/await internals | language runtime mechanisms\n"
+    _r(6091, "How does async/await actually work under the hood?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.93 --- async/await internals are well-documented language runtime knowledge\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for async runtime documentation. (Risk: Unnecessary for established mechanism)\n"
+        "Selection: Option A --- parametric knowledge is authoritative for this topic.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: async/await is syntactic sugar over **state machines** and **event loops**. Here's what actually happens:\n\n"
         "**Python (asyncio)**:\n"
         "1. `async def fetch()` creates a **coroutine object** (not a thread)\n"
@@ -332,20 +415,28 @@ EXAMPLES: List[Dict] = [
         "- Thread creation: ~64KB stack + OS scheduling overhead\n"
         "- 10,000 threads = ~640MB just for stacks\n"
         "- 10,000 async tasks = ~few MB (just state machine structs)\n"
-        "- Context switching: threads = ~1-10μs (kernel), coroutines = ~100ns (userspace)\n\n"
+        "- Context switching: threads = ~1-10\u03bcs (kernel), coroutines = ~100ns (userspace)\n\n"
         "async/await is ideal for I/O-bound workloads (web servers, APIs, scrapers). For CPU-bound work, use threads or processes."),
 
     # 6092: explain TLS handshake
-    _tc(6092, "Walk me through what happens during a TLS handshake",
-        "THOUGHT: G:TLS 1.3 handshake step by step | network security\n"
+    _r(6092, "Walk me through what happens during a TLS handshake",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.93 --- TLS handshake is well-documented network security knowledge\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for TLS specification updates. (Risk: Unnecessary for established protocol)\n"
+        "Selection: Option A --- parametric knowledge is authoritative for this topic.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: The TLS handshake establishes an encrypted connection. TLS 1.3 simplified it to **1 round trip** (down from 2 in TLS 1.2).\n\n"
         "**TLS 1.3 handshake**:\n\n"
-        "**1. ClientHello** (client → server):\n"
+        "**1. ClientHello** (client \u2192 server):\n"
         "- Supported cipher suites (e.g., TLS_AES_256_GCM_SHA384)\n"
         "- Key shares for supported groups (X25519, P-256) — client guesses which the server will accept\n"
         "- SNI (Server Name Indication) — which domain the client wants\n"
         "- Supported TLS versions\n\n"
-        "**2. ServerHello** (server → client):\n"
+        "**2. ServerHello** (server \u2192 client):\n"
         "- Selected cipher suite\n"
         "- Server's key share\n"
         "- **At this point, both sides can compute the shared secret** using ECDHE (Elliptic Curve Diffie-Hellman Ephemeral)\n"
@@ -358,19 +449,27 @@ EXAMPLES: List[Dict] = [
         "- Finished (MAC of entire handshake)\n"
         "- Application data can start immediately (0-RTT with PSK)\n\n"
         "**Key security properties**:\n"
-        "- **Forward secrecy**: Ephemeral keys → compromising the server's long-term key doesn't decrypt past sessions\n"
+        "- **Forward secrecy**: Ephemeral keys \u2192 compromising the server's long-term key doesn't decrypt past sessions\n"
         "- **Authenticated**: Certificate chain verifies server identity\n"
         "- **Integrity**: HMAC ensures no tampering\n"
         "- **0-RTT resumption**: If client has a Pre-Shared Key from a previous session, it can send encrypted data in the first message (risk: replay attacks)\n\n"
         "TLS 1.3 removed insecure options: no RSA key exchange (not forward-secret), no CBC mode (padding oracle attacks), no static DH. Only AEAD ciphers (AES-GCM, ChaCha20-Poly1305) are allowed."),
 
     # 6093: explain write-ahead logging
-    _tc(6093, "What is write-ahead logging and why do databases use it?",
-        "THOUGHT: G:WAL in databases | crash recovery and durability\n"
+    _r(6093, "What is write-ahead logging and why do databases use it?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.94 --- WAL is fundamental database internals knowledge\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for WAL implementation details. (Risk: Unnecessary for established technique)\n"
+        "Selection: Option A --- parametric knowledge is authoritative for this topic.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: **Write-Ahead Logging (WAL)** is a technique where changes are recorded in a log file **before** being applied to the actual data pages. It's the foundation of crash recovery in virtually every database.\n\n"
         "**The problem WAL solves**:\n"
         "- A transaction modifies multiple pages on disk\n"
-        "- If the system crashes mid-write, some pages are updated and some aren't → **torn write** → data corruption\n"
+        "- If the system crashes mid-write, some pages are updated and some aren't \u2192 **torn write** \u2192 data corruption\n"
         "- Writing every change directly to its final location requires random I/O (slow)\n\n"
         "**How WAL works**:\n"
         "1. Transaction modifies pages **in memory** (buffer pool)\n"
@@ -394,8 +493,16 @@ EXAMPLES: List[Dict] = [
         "- Kafka: the log IS the database — append-only, no separate data files"),
 
     # 6094: explain CPU cache hierarchy
-    _tc(6094, "Explain CPU cache hierarchy and why it matters for performance",
-        "THOUGHT: G:CPU cache architecture and performance implications | hardware/software optimization\n"
+    _r(6094, "Explain CPU cache hierarchy and why it matters for performance",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.94 --- CPU cache architecture is fundamental hardware knowledge\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for cache architecture details. (Risk: Unnecessary for established hardware concepts)\n"
+        "Selection: Option A --- parametric knowledge is authoritative for this topic.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: Modern CPUs have a multi-level cache hierarchy that bridges the speed gap between the CPU and main memory.\n\n"
         "**The memory wall**:\n"
         "- CPU register access: ~0.5 ns\n"
@@ -403,7 +510,7 @@ EXAMPLES: List[Dict] = [
         "- L2 cache: ~3-5 ns (10-15 cycles)\n"
         "- L3 cache: ~10-20 ns (30-70 cycles)\n"
         "- Main memory (DDR5): ~50-100 ns (150-300 cycles)\n"
-        "- SSD: ~100,000 ns (100 μs)\n\n"
+        "- SSD: ~100,000 ns (100 \u03bcs)\n\n"
         "A cache miss to RAM costs **100-300 CPU cycles** of idle time.\n\n"
         "**Cache structure** (typical desktop CPU):\n"
         "- **L1**: 32-64 KB per core, split into L1i (instructions) and L1d (data). Fastest, smallest.\n"
@@ -412,14 +519,22 @@ EXAMPLES: List[Dict] = [
         "- **Cache line**: 64 bytes — the minimum unit of transfer. Reading 1 byte loads 64.\n\n"
         "**Why this matters for code**:\n\n"
         "1. **Spatial locality**: Access memory sequentially. Array traversal is fast (cache prefetcher predicts access pattern). Linked list traversal is slow (random pointer chasing, every node is a cache miss).\n\n"
-        "2. **Temporal locality**: Access recently used data again. Hot loops over small data sets → stays in L1.\n\n"
-        "3. **False sharing**: Two threads modify different variables on the same cache line → constant invalidation between cores → 10-100x slowdown. Solution: pad structures to cache line boundaries.\n\n"
+        "2. **Temporal locality**: Access recently used data again. Hot loops over small data sets \u2192 stays in L1.\n\n"
+        "3. **False sharing**: Two threads modify different variables on the same cache line \u2192 constant invalidation between cores \u2192 10-100x slowdown. Solution: pad structures to cache line boundaries.\n\n"
         "4. **Data-oriented design**: Structure of arrays (SoA) > array of structures (AoS) for batch processing. Processing all X coordinates together uses cache efficiently.\n\n"
         "**Practical example**: Iterating a 2D array row-major vs column-major can be 10x different in speed due to cache line utilization."),
 
     # 6095: explain microservices vs monolith trade-offs
-    _tc(6095, "When should I use microservices vs a monolith?",
-        "THOUGHT: G:microservices vs monolith architecture decision | software architecture\n"
+    _r(6095, "When should I use microservices vs a monolith?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.92 --- microservices vs monolith is a well-discussed architecture topic\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for architecture discussions. (Risk: Unnecessary for established debate)\n"
+        "Selection: Option A --- parametric knowledge is authoritative for this topic.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: This is one of the most consequential architecture decisions. The industry has swung from \"monoliths are bad\" back toward nuance.\n\n"
         "**Monolith advantages**:\n"
         "- **Simple deployment**: one artifact, one process, one database\n"
@@ -450,8 +565,16 @@ EXAMPLES: List[Dict] = [
         "The best approach: **modular monolith** — well-defined module boundaries within a single deployment. Extract services only when you have a concrete reason."),
 
     # 6096: explain floating point precision issues
-    _tc(6096, "Why does 0.1 + 0.2 not equal 0.3 in programming?",
-        "THOUGHT: G:IEEE 754 floating point precision | computer science fundamentals\n"
+    _r(6096, "Why does 0.1 + 0.2 not equal 0.3 in programming?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.95 --- IEEE 754 floating point is fundamental CS knowledge\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for IEEE 754 specification. (Risk: Unnecessary for established standard)\n"
+        "Selection: Option A --- parametric knowledge is authoritative for this topic.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: `0.1 + 0.2 == 0.30000000000000004` in virtually every language. This isn't a bug — it's how binary floating-point works.\n\n"
         "**The root cause**:\n"
         "- Computers store numbers in **binary** (base 2)\n"
@@ -466,13 +589,21 @@ EXAMPLES: List[Dict] = [
         "**Solutions**:\n"
         "1. **Epsilon comparison**: `abs(a - b) < 1e-9` instead of `a == b`\n"
         "2. **Decimal types**: Python's `decimal.Decimal('0.1') + decimal.Decimal('0.2') == decimal.Decimal('0.3')` — stores in base 10\n"
-        "3. **Integer arithmetic**: Store money as cents ($10.50 → 1050). Multiply, divide at display time.\n"
+        "3. **Integer arithmetic**: Store money as cents ($10.50 \u2192 1050). Multiply, divide at display time.\n"
         "4. **Rational numbers**: Python's `fractions.Fraction(1, 10) + fractions.Fraction(2, 10) == fractions.Fraction(3, 10)`\n\n"
         "**Rule**: Never use floating point for money. Use `Decimal` (Python), `BigDecimal` (Java), or integer cents."),
 
     # 6097: explain connection pooling
-    _tc(6097, "What is database connection pooling and why is it important?",
-        "THOUGHT: G:connection pooling mechanics and benefits | database performance\n"
+    _r(6097, "What is database connection pooling and why is it important?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.93 --- connection pooling is well-established database performance knowledge\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for connection pooling details. (Risk: Unnecessary for established technique)\n"
+        "Selection: Option A --- parametric knowledge is authoritative for this topic.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: **Connection pooling** maintains a cache of reusable database connections, eliminating the overhead of creating a new connection for every query.\n\n"
         "**Why connections are expensive**:\n"
         "1. TCP handshake: 1 RTT (~1ms LAN, ~50ms cross-region)\n"
@@ -491,9 +622,9 @@ EXAMPLES: List[Dict] = [
         "- **max_idle_time**: Close connections idle longer than this (e.g., 300s)\n"
         "- **connection_timeout**: How long to wait for an available connection\n\n"
         "**Sizing formula**:\n"
-        "- PostgreSQL: `max_connections = (CPU cores × 2) + effective_spindle_count`\n"
+        "- PostgreSQL: `max_connections = (CPU cores \u00d7 2) + effective_spindle_count`\n"
         "- For most apps: 10-20 connections handles 1000+ concurrent requests\n"
-        "- More connections ≠ better performance (context switching overhead)\n\n"
+        "- More connections \u2260 better performance (context switching overhead)\n\n"
         "**Tools**:\n"
         "- **PgBouncer**: External connection pooler for PostgreSQL (transaction-level pooling)\n"
         "- **HikariCP**: JVM connection pool (fastest, default in Spring Boot)\n"
@@ -501,14 +632,22 @@ EXAMPLES: List[Dict] = [
         "Without pooling, a web app handling 100 requests/second would create and destroy 100 connections/second. With pooling, those same 100 requests share ~10 persistent connections."),
 
     # 6098: explain content-addressable storage
-    _tc(6098, "How does Git store files internally?",
-        "THOUGHT: G:Git internals — content-addressable storage | version control theory\n"
+    _r(6098, "How does Git store files internally?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.94 --- Git internals are well-documented version control knowledge\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for Git internals documentation. (Risk: Unnecessary for established system)\n"
+        "Selection: Option A --- parametric knowledge is authoritative for this topic.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: Git is fundamentally a **content-addressable filesystem** — it stores objects by the SHA-1 hash of their content.\n\n"
         "**Four object types**:\n\n"
         "1. **Blob**: Raw file content. No filename, no metadata — just bytes.\n"
-        "   - `echo 'hello' | git hash-object --stdin` → `ce013625030ba8dba906f756967f9e9ca394464a`\n"
+        "   - `echo 'hello' | git hash-object --stdin` \u2192 `ce013625030ba8dba906f756967f9e9ca394464a`\n"
         "   - Two files with identical content share the same blob\n\n"
-        "2. **Tree**: A directory listing. Maps filenames → blob hashes (or subtree hashes).\n"
+        "2. **Tree**: A directory listing. Maps filenames \u2192 blob hashes (or subtree hashes).\n"
         "   ```\n"
         "   100644 blob abc123  README.md\n"
         "   040000 tree def456  src/\n"
@@ -518,8 +657,8 @@ EXAMPLES: List[Dict] = [
         "   - HEAD points to the current branch\n\n"
         "4. **Tag**: Named pointer to a commit with optional message and signature.\n\n"
         "**How `git add` + `git commit` works**:\n"
-        "1. `git add file.txt` → hash the content, create a blob in `.git/objects/`\n"
-        "2. `git commit` → create a tree from the index (staging area), create a commit pointing to that tree and the previous commit\n\n"
+        "1. `git add file.txt` \u2192 hash the content, create a blob in `.git/objects/`\n"
+        "2. `git commit` \u2192 create a tree from the index (staging area), create a commit pointing to that tree and the previous commit\n\n"
         "**Why content-addressing is powerful**:\n"
         "- **Deduplication**: identical files across branches/history stored once\n"
         "- **Integrity**: any corruption changes the hash, detected immediately\n"
@@ -532,8 +671,16 @@ EXAMPLES: List[Dict] = [
         "- `git gc` packs loose objects into packfiles for efficiency"),
 
     # 6099: explain rate limiting strategies
-    _tc(6099, "What are the different rate limiting algorithms?",
-        "THOUGHT: G:rate limiting algorithms comparison | API design and security\n"
+    _r(6099, "What are the different rate limiting algorithms?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.93 --- rate limiting algorithms are well-established API design knowledge\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for rate limiting implementations. (Risk: Unnecessary for established algorithms)\n"
+        "Selection: Option A --- parametric knowledge is authoritative for this topic.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: Rate limiting protects APIs from abuse and ensures fair usage. Here are the main algorithms:\n\n"
         "**1. Fixed Window Counter**\n"
         "- Divide time into fixed windows (e.g., 1-minute intervals)\n"
@@ -547,7 +694,7 @@ EXAMPLES: List[Dict] = [
         "- Implementation: sorted set in Redis (`ZADD` + `ZRANGEBYSCORE`)\n\n"
         "**3. Sliding Window Counter** (best for most use cases)\n"
         "- Hybrid: weighted sum of current and previous window\n"
-        "- `rate = prev_count × (1 - elapsed/window) + current_count`\n"
+        "- `rate = prev_count \u00d7 (1 - elapsed/window) + current_count`\n"
         "- Smooths the boundary burst problem with minimal memory\n"
         "- Used by: Cloudflare, Stripe\n\n"
         "**4. Token Bucket** (most popular)\n"
@@ -555,7 +702,7 @@ EXAMPLES: List[Dict] = [
         "- Each request consumes a token. If empty, request is rejected/queued.\n"
         "- Allows **bursts** up to bucket capacity, then rate-limits to refill rate\n"
         "- Used by: AWS API Gateway, NGINX\n"
-        "- Example: bucket=10, refill=1/sec → can burst 10 requests, then 1/sec steady state\n\n"
+        "- Example: bucket=10, refill=1/sec \u2192 can burst 10 requests, then 1/sec steady state\n\n"
         "**5. Leaky Bucket**\n"
         "- Requests enter a queue (bucket), processed at a fixed rate\n"
         "- If queue is full, new requests are dropped\n"

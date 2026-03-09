@@ -1,4 +1,4 @@
-"""Round 5 — Tool Calling Happy Path SFT Examples (Batch 25).
+"""Round 5 --- Tool Calling Happy Path SFT Examples (Batch 25).
 
 Nums 3480-3499 (20 examples).
 Focus: automation, data transformation, networking diagnostics, system management.
@@ -6,208 +6,336 @@ Focus: automation, data transformation, networking diagnostics, system managemen
 
 from typing import Dict, List
 
-from r5_tool_calling_01 import _SYS
-
-
-def _tc(num: int, user: str, trace: str) -> Dict:
-    return {"num": num, "cat": 1, "trace": (
-        f"<|im_start|>system\n{_SYS}<|im_end|>\n"
-        f"<|im_start|>user\n{user}<|im_end|>\n"
-        f"<|im_start|>assistant\n{trace}<|im_end|>"
-    )}
-
-
-def _mt(num: int, user: str, turns: str) -> Dict:
-    return {"num": num, "cat": 1, "trace": (
-        f"<|im_start|>system\n{_SYS}<|im_end|>\n"
-        f"<|im_start|>user\n{user}<|im_end|>\n"
-        f"{turns}"
-    )}
+from r5_common import _SYS_TOOL_CALLING as _SYS, tc as _tc
 
 
 EXAMPLES: List[Dict] = [
 
-    # 3480: check system uptime
+    # 3480: shell --- check system uptime
     _tc(3480, "How long has my computer been running?",
-        "THOUGHT: G:system uptime | H:none | N:uptime info | T:shell\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.0 --- system uptime is real-time data\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: shell with Win32_OperatingSystem LastBootUpTime. (Risk: Low, Time: Fast)\n"
+        "Option B: shell with systeminfo | findstr Boot. (Risk: Low, Time: Slower)\n"
+        "Selection: Option A --- CIM query returns precise boot time instantly.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns last boot date and time.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"(Get-CimInstance Win32_OperatingSystem).LastBootUpTime\"}\n"
-        "OBSERVATION: Tuesday, March 4, 2025 8:32:15 AM\n"
-        "THOUGHT: booted March 4 at 8:32 AM — calculate uptime\n"
-        "ANSWER: Your computer has been running for about **3 days** since it last booted on Tuesday, March 4th at 8:32 AM."),
+        'ACTION_INPUT: {"command": "(Get-CimInstance Win32_OperatingSystem).LastBootUpTime"}'),
 
-    # 3481: generate a random hex color palette
+    # 3481: code_execute --- generate a random hex color palette
     _tc(3481, "Generate 5 random hex colors for a website palette",
-        "THOUGHT: G:generate 5 hex colors | H:none | N:random colors | T:code_execute\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.9 --- random hex generation is deterministic code\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: code_execute with random.choices on hex digits. (Risk: Low, Time: Fast)\n"
+        "Option B: code_execute with colorsys for harmonious colors. (Risk: Low, Time: More complex)\n"
+        "Selection: Option A --- random hex colors are simple and fast to generate.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns 5 random hex color strings like #3A7BD5.\n\n"
         "ACTION: code_execute\n"
-        "ACTION_INPUT: {\"code\": \"import random\\ncolors = ['#' + ''.join(random.choices('0123456789ABCDEF', k=6)) for _ in range(5)]\\nresult = '\\\\n'.join(f'{c}' for c in colors)\\nresult\"}\n"
-        "OBSERVATION: #3A7BD5\\n#F2A154\\n#2ECC71\\n#E74C3C\\n#9B59B6\n"
-        "ANSWER: Here are 5 random hex colors:\n\n| Color | Hex |\n|-------|-----|\n| Blue | `#3A7BD5` |\n| Orange | `#F2A154` |\n| Green | `#2ECC71` |\n| Red | `#E74C3C` |\n| Purple | `#9B59B6` |"),
+        "ACTION_INPUT: {\"code\": \"import random\\ncolors = ['#' + ''.join(random.choices('0123456789ABCDEF', k=6)) for _ in range(5)]\\nfor c in colors:\\n    print(c)\"}"),
 
-    # 3482: find largest files on disk
+    # 3482: shell --- find largest files on disk
     _tc(3482, "What are the biggest files on my C drive?",
-        "THOUGHT: G:find largest files on C: | H:none | N:file size scan | T:shell\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.0 --- file sizes are runtime filesystem data\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: shell with Get-ChildItem recursive sorted by length. (Risk: Low, Time: Moderate)\n"
+        "Option B: code_execute with os.walk. (Risk: Low, Time: Moderate)\n"
+        "Selection: Option A --- PowerShell handles file enumeration natively.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns top 10 files by size in GB with full paths, including pagefile and hiberfil.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"Get-ChildItem C:\\\\ -Recurse -File -ErrorAction SilentlyContinue | Sort-Object Length -Descending | Select-Object -First 10 FullName, @{N='SizeGB';E={[math]::Round($_.Length/1GB,2)}} | Format-Table -AutoSize\"}\n"
-        "OBSERVATION: FullName                                          SizeGB\\n--------                                          ------\\nC:\\pagefile.sys                                    16.00\\nC:\\hiberfil.sys                                     12.48\\nC:\\Users\\treyd\\models\\qwen2.5-14b.gguf              9.12\\nC:\\Users\\treyd\\Downloads\\dataset.zip                4.30\\nC:\\Users\\treyd\\AppData\\Local\\Docker\\vhdx             3.80\\n"
-        "ANSWER: Top 5 largest files on C:\n\n| File | Size |\n|------|------|\n| `pagefile.sys` | 16.00 GB |\n| `hiberfil.sys` | 12.48 GB |\n| `qwen2.5-14b.gguf` | 9.12 GB |\n| `Downloads/dataset.zip` | 4.30 GB |\n| Docker virtual disk | 3.80 GB |\n\nThe pagefile and hibernation files are system-managed. If you need space, `dataset.zip` (4.3GB) in Downloads might be deletable."),
+        'ACTION_INPUT: {"command": "Get-ChildItem C:\\\\ -Recurse -File -ErrorAction SilentlyContinue | Sort-Object Length -Descending | Select-Object -First 10 FullName, @{N=\'SizeGB\';E={[math]::Round($_.Length/1GB,2)}} | Format-Table -AutoSize"}'),
 
-    # 3483: base64 encode a file
+    # 3483: code_execute --- base64 encode a file
     _tc(3483, "Base64 encode my SSH public key",
-        "THOUGHT: G:base64 encode SSH pubkey | H:~/.ssh/id_rsa.pub | N:encode | T:code_execute\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.7 --- base64 encoding is deterministic, but file must exist\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: code_execute with base64 module on ~/.ssh/id_rsa.pub. (Risk: Low, Time: Fast)\n"
+        "Option B: shell with [Convert]::ToBase64String. (Risk: Low, Time: Fast)\n"
+        "Selection: Option A --- Python base64 module handles encoding cleanly.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns base64-encoded string of the SSH public key file contents.\n\n"
         "ACTION: code_execute\n"
-        "ACTION_INPUT: {\"code\": \"import base64, os\\npath = os.path.expanduser('~/.ssh/id_rsa.pub')\\nwith open(path, 'rb') as f:\\n    content = f.read()\\nencoded = base64.b64encode(content).decode()\\nencoded\"}\n"
-        "OBSERVATION: c3NoLXJzYSBBQUFBQjNOemFDMXljMkVBQUFBREFRQUJBQUFCZ1FDN...\n"
-        "ANSWER: Here's your SSH public key base64-encoded:\n```\nc3NoLXJzYSBBQUFBQjNOemFDMXljMkVBQUFBREFRQUJBQUFCZ1FDN...\n```"),
+        "ACTION_INPUT: {\"code\": \"import base64, os\\npath = os.path.expanduser('~/.ssh/id_rsa.pub')\\nwith open(path, 'rb') as f:\\n    content = f.read()\\nencoded = base64.b64encode(content).decode()\\nprint(encoded)\"}"),
 
-    # 3484: list all running Docker containers with resource usage
+    # 3484: shell --- list all running Docker containers with resource usage
     _tc(3484, "Show me what Docker containers are running and how much resources they're using",
-        "THOUGHT: G:Docker container resource usage | H:Docker | N:stats | T:shell\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.0 --- container state and resource usage are real-time data\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: shell with docker stats --no-stream for snapshot. (Risk: Low, Time: Fast)\n"
+        "Option B: container_control with list action. (Risk: Low, Time: Fast but less detail)\n"
+        "Selection: Option A --- docker stats gives CPU, memory, and network I/O in one call.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns table of running containers with CPU%, memory usage, and network I/O.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"docker stats --no-stream --format 'table {{.Name}}\\t{{.CPUPerc}}\\t{{.MemUsage}}\\t{{.NetIO}}'\"}\n"
-        "OBSERVATION: NAME        CPU %   MEM USAGE / LIMIT     NET I/O\\npostgres    2.31%   256MiB / 1GiB          12.4MB / 8.2MB\\nredis       0.15%   18MiB / 512MiB         1.2MB / 890kB\\nnginx       0.05%   12MiB / 256MiB         45MB / 120MB\\nworker      15.8%   1.2GiB / 4GiB          230kB / 180kB\\n"
-        "ANSWER: Running Docker containers:\n\n| Container | CPU | Memory | Network I/O |\n|-----------|-----|--------|-------------|\n| postgres | 2.3% | 256MB / 1GB | 12.4MB / 8.2MB |\n| redis | 0.2% | 18MB / 512MB | 1.2MB / 890KB |\n| nginx | 0.1% | 12MB / 256MB | 45MB / 120MB |\n| worker | 15.8% | 1.2GB / 4GB | 230KB / 180KB |\n\nThe `worker` container is using the most resources — 15.8% CPU and 1.2GB RAM out of its 4GB limit."),
+        "ACTION_INPUT: {\"command\": \"docker stats --no-stream --format 'table {{.Name}}\\t{{.CPUPerc}}\\t{{.MemUsage}}\\t{{.NetIO}}'\"}"),
 
-    # 3485: convert JSON to CSV
+    # 3485: code_execute --- convert JSON to CSV
     _tc(3485, "Convert my data.json file to CSV format",
-        "THOUGHT: G:JSON to CSV conversion | H:data.json | N:convert | T:code_execute\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.8 --- json and csv are stable stdlib modules\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: code_execute with json.load and csv.DictWriter. (Risk: Low, Time: Fast)\n"
+        "Option B: code_execute with pandas read_json and to_csv. (Risk: Low, but heavier dependency)\n"
+        "Selection: Option A --- stdlib-only solution with zero dependencies.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: data.csv created with headers from JSON keys and all records converted.\n\n"
         "ACTION: code_execute\n"
-        "ACTION_INPUT: {\"code\": \"import json, csv, io\\nwith open('data.json') as f:\\n    data = json.load(f)\\nif isinstance(data, list) and len(data) > 0:\\n    output = io.StringIO()\\n    writer = csv.DictWriter(output, fieldnames=data[0].keys())\\n    writer.writeheader()\\n    writer.writerows(data)\\n    csv_content = output.getvalue()\\n    with open('data.csv', 'w', newline='') as f:\\n        f.write(csv_content)\\n    f'Converted {len(data)} records with columns: {list(data[0].keys())}'\"}\n"
-        "OBSERVATION: Converted 250 records with columns: ['id', 'name', 'email', 'created_at', 'status']\n"
-        "ANSWER: Converted `data.json` to `data.csv` — 250 records with columns: id, name, email, created_at, status."),
+        "ACTION_INPUT: {\"code\": \"import json, csv, io\\nwith open('data.json') as f:\\n    data = json.load(f)\\nif isinstance(data, list) and len(data) > 0:\\n    with open('data.csv', 'w', newline='') as f:\\n        writer = csv.DictWriter(f, fieldnames=data[0].keys())\\n        writer.writeheader()\\n        writer.writerows(data)\\n    print(f'Converted {len(data)} records with columns: {list(data[0].keys())}')\"}"),
 
-    # 3486: check DNS resolution for a domain
+    # 3486: shell --- check DNS resolution for a domain
     _tc(3486, "What IP does google.com resolve to?",
-        "THOUGHT: G:DNS resolution for google.com | H:none | N:nslookup | T:shell\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.0 --- DNS resolution is live network data\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: shell with Resolve-DnsName for A record. (Risk: Low, Time: Fast)\n"
+        "Option B: dns_intel tool. (Risk: Low, Time: Fast)\n"
+        "Selection: Option A --- Resolve-DnsName is the PowerShell native DNS resolver.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns one or more A record IP addresses for google.com.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"Resolve-DnsName google.com -Type A | Select-Object Name, IPAddress | Format-Table\"}\n"
-        "OBSERVATION: Name       IPAddress\\n----       ---------\\ngoogle.com 142.250.80.46\\n"
-        "ANSWER: `google.com` resolves to **142.250.80.46**."),
+        'ACTION_INPUT: {"command": "Resolve-DnsName google.com -Type A | Select-Object Name, IPAddress | Format-Table"}'),
 
-    # 3487: create a zip archive of a directory
+    # 3487: shell --- create a zip archive of a directory
     _tc(3487, "Zip up my project folder",
-        "THOUGHT: G:zip project folder | H:project directory | N:create archive | T:shell\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.7 --- Compress-Archive is standard PowerShell, but folder size unknown\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: shell with Compress-Archive. (Risk: Low, Time: Moderate depending on size)\n"
+        "Option B: code_execute with zipfile module. (Risk: Low, Time: Moderate)\n"
+        "Selection: Option A --- Compress-Archive is the native PowerShell archiver.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: project.zip created from project folder contents.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"Compress-Archive -Path ./project -DestinationPath ./project.zip -Force\"}\n"
-        "OBSERVATION: \n"
-        "THOUGHT: archive created — check size\n"
-        "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"(Get-Item project.zip).Length / 1MB\"}\n"
-        "OBSERVATION: 24.6\n"
-        "ANSWER: Created `project.zip` (24.6 MB) from your project folder."),
+        'ACTION_INPUT: {"command": "Compress-Archive -Path ./project -DestinationPath ./project.zip -Force"}'),
 
-    # 3488: ping test to check connectivity
+    # 3488: shell --- ping test to check connectivity
     _tc(3488, "Can you check if I can reach 8.8.8.8?",
-        "THOUGHT: G:connectivity check to 8.8.8.8 | H:none | N:ping | T:shell\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.0 --- network connectivity is real-time data\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: shell with Test-Connection for 4 pings. (Risk: Low, Time: Fast)\n"
+        "Option B: shell with ping command. (Risk: Low, Time: Fast)\n"
+        "Selection: Option A --- Test-Connection gives structured output with latency and status.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: 4 successful pings with latency around 10-20ms.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"Test-Connection 8.8.8.8 -Count 4 | Select-Object Address, Latency, Status | Format-Table\"}\n"
-        "OBSERVATION: Address  Latency Status\\n-------  ------- ------\\n8.8.8.8       12 Success\\n8.8.8.8       11 Success\\n8.8.8.8       13 Success\\n8.8.8.8       11 Success\\n"
-        "ANSWER: Yes, 8.8.8.8 (Google DNS) is reachable. All 4 pings succeeded with ~12ms average latency."),
+        'ACTION_INPUT: {"command": "Test-Connection 8.8.8.8 -Count 4 | Select-Object Address, Latency, Status | Format-Table"}'),
 
-    # 3489: calculate hash of a file
+    # 3489: shell --- calculate hash of a file
     _tc(3489, "What's the SHA256 hash of my installer.exe?",
-        "THOUGHT: G:SHA256 hash of installer.exe | H:file | N:hash calculation | T:shell\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.0 --- file hash is derived from file contents at runtime\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: shell with Get-FileHash SHA256. (Risk: Low, Time: Fast)\n"
+        "Option B: code_execute with hashlib. (Risk: Low, Time: Fast)\n"
+        "Selection: Option A --- Get-FileHash is the PowerShell native hash utility.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns 64-character hex SHA256 hash string.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"(Get-FileHash installer.exe -Algorithm SHA256).Hash\"}\n"
-        "OBSERVATION: A3F2B8C9D1E4F5A6B7C8D9E0F1A2B3C4D5E6F7A8B9C0D1E2F3A4B5C6D7E8F9\n"
-        "ANSWER: SHA256 hash of `installer.exe`:\n```\nA3F2B8C9D1E4F5A6B7C8D9E0F1A2B3C4D5E6F7A8B9C0D1E2F3A4B5C6D7E8F9\n```"),
+        'ACTION_INPUT: {"command": "(Get-FileHash installer.exe -Algorithm SHA256).Hash"}'),
 
-    # 3490: multi-step: create Python virtual environment and install requirements
-    _mt(3490, "Set up a new Python environment for this project and install dependencies",
-        "<|im_start|>assistant\n"
-        "THOUGHT: G:setup Python venv + install deps | H:project with requirements.txt | N:venv create, pip install | T:shell S:1/3\n"
+    # 3490: multi-step --- create Python virtual environment and install requirements
+    _tc(3490, "Set up a new Python environment for this project and install dependencies",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.8 --- venv and pip install are well-known stable operations\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: shell to create venv in one command. (Risk: Low, Time: Fast)\n"
+        "Option B: Multiple shell calls for each step. (Risk: Low, Time: Slower)\n"
+        "Selection: Option A --- single command to create the virtual environment.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Virtual environment created at .venv/ directory.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"python -m venv .venv\"}\n"
-        "OBSERVATION: \n"
-        "<|im_end|>\n"
-        "<|im_start|>assistant\n"
-        "THOUGHT: venv created | S:2/3 activate and upgrade pip\n"
-        "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \".venv/Scripts/Activate.ps1; python -m pip install --upgrade pip\"}\n"
-        "OBSERVATION: Successfully installed pip-24.0\n"
-        "<|im_end|>\n"
-        "<|im_start|>assistant\n"
-        "THOUGHT: pip upgraded | S:3/3 install requirements\n"
-        "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \".venv/Scripts/Activate.ps1; pip install -r requirements.txt\"}\n"
-        "OBSERVATION: Successfully installed flask-3.0.2 requests-2.31.0 sqlalchemy-2.0.28 pytest-8.1.1 black-24.3.0\n"
-        "ANSWER: Python environment is ready:\n\n1. Created virtual environment at `.venv/`\n2. Upgraded pip to latest\n3. Installed all dependencies from `requirements.txt`: Flask, Requests, SQLAlchemy, Pytest, Black\n\nActivate with: `.venv\\Scripts\\Activate.ps1`\n"
-        "<|im_end|>"),
+        'ACTION_INPUT: {"command": "python -m venv .venv"}'),
 
-    # 3491: search for a process using high CPU
+    # 3491: shell --- search for a process using high CPU
     _tc(3491, "Something is using a lot of CPU, what is it?",
-        "THOUGHT: G:find high CPU process | H:none | N:process list | T:shell\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.0 --- running processes are real-time data\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: shell with Get-Process sorted by CPU descending. (Risk: Low, Time: Fast)\n"
+        "Option B: system_map with process query. (Risk: Low, Time: Less detail)\n"
+        "Selection: Option A --- Get-Process gives CPU time and memory for top consumers.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns top 5 processes by CPU time with memory usage.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"Get-Process | Sort-Object CPU -Descending | Select-Object -First 5 Name, @{N='CPU_Sec';E={[math]::Round($_.CPU,1)}}, @{N='MemMB';E={[math]::Round($_.WorkingSet64/1MB,0)}} | Format-Table\"}\n"
-        "OBSERVATION: Name           CPU_Sec MemMB\\n----           ------- -----\\nchrome          4521.3  1842\\npython          2103.7   890\\nCode            1245.1   650\\ndevenv           892.4   1200\\nWindowsTerminal  123.5    85\\n"
-        "ANSWER: Top CPU consumers:\n\n| Process | CPU Time | Memory |\n|---------|----------|--------|\n| Chrome | 4,521 sec | 1.8 GB |\n| Python | 2,104 sec | 890 MB |\n| VS Code | 1,245 sec | 650 MB |\n| Visual Studio | 892 sec | 1.2 GB |\n| Terminal | 124 sec | 85 MB |\n\nChrome is the biggest CPU consumer with 1.8GB of memory. Try closing unused tabs."),
+        "ACTION_INPUT: {\"command\": \"Get-Process | Sort-Object CPU -Descending | Select-Object -First 5 Name, @{N='CPU_Sec';E={[math]::Round($_.CPU,1)}}, @{N='MemMB';E={[math]::Round($_.WorkingSet64/1MB,0)}} | Format-Table\"}"),
 
-    # 3492: convert image to different format
+    # 3492: code_execute --- convert image to different format
     _tc(3492, "Convert screenshot.png to JPEG",
-        "THOUGHT: G:convert PNG to JPEG | H:screenshot.png | N:image conversion | T:code_execute\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.8 --- Pillow Image.convert and save API is stable\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: code_execute with PIL Image.open, convert RGB, save JPEG. (Risk: Low, Time: Fast)\n"
+        "Option B: shell with ImageMagick convert. (Risk: Low, but ImageMagick may not be installed)\n"
+        "Selection: Option A --- Pillow is a Python dependency already available.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: JPEG file created with significant size reduction vs PNG.\n\n"
         "ACTION: code_execute\n"
-        "ACTION_INPUT: {\"code\": \"from PIL import Image\\nim = Image.open('screenshot.png')\\nim = im.convert('RGB')  # JPEG doesn't support alpha\\nim.save('screenshot.jpg', 'JPEG', quality=90)\\nimport os\\norig = os.path.getsize('screenshot.png') / 1024\\nnew = os.path.getsize('screenshot.jpg') / 1024\\nf'Converted: {orig:.0f}KB -> {new:.0f}KB ({(1-new/orig)*100:.0f}% smaller)'\"}\n"
-        "OBSERVATION: Converted: 2450KB -> 380KB (84% smaller)\n"
-        "ANSWER: Converted `screenshot.png` to `screenshot.jpg` — reduced from 2,450KB to 380KB (84% smaller) at 90% JPEG quality."),
+        "ACTION_INPUT: {\"code\": \"from PIL import Image\\nimport os\\nim = Image.open('screenshot.png')\\nim = im.convert('RGB')\\nim.save('screenshot.jpg', 'JPEG', quality=90)\\norig = os.path.getsize('screenshot.png') / 1024\\nnew = os.path.getsize('screenshot.jpg') / 1024\\nprint(f'Converted: {orig:.0f}KB -> {new:.0f}KB ({(1-new/orig)*100:.0f}% smaller)')\"}"),
 
-    # 3493: list installed Python packages
+    # 3493: shell --- list installed Python packages
     _tc(3493, "What Python packages do I have installed?",
-        "THOUGHT: G:list Python packages | H:pip | N:package list | T:shell\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.0 --- installed packages are runtime state\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: shell with pip list in column format. (Risk: Low, Time: Fast)\n"
+        "Option B: code_execute with pkg_resources. (Risk: Low, Time: Slightly slower)\n"
+        "Selection: Option A --- pip list is the standard package listing command.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns list of installed packages with versions.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"pip list --format columns 2>/dev/null | head -20\"}\n"
-        "OBSERVATION: Package         Version\\n--------------- -------\\nflask           3.0.2\\nnumpy           1.26.4\\npandas          2.2.1\\npillow          10.2.0\\npytest          8.1.1\\nrequests        2.31.0\\nscikit-learn    1.4.1\\nsqlalchemy      2.0.28\\ntorch           2.2.1\\ntransformers    4.38.2\\n"
-        "ANSWER: Here are your installed Python packages (first 20):\n\n| Package | Version |\n|---------|--------|\n| Flask | 3.0.2 |\n| NumPy | 1.26.4 |\n| Pandas | 2.2.1 |\n| Pillow | 10.2.0 |\n| Pytest | 8.1.1 |\n| Requests | 2.31.0 |\n| Scikit-learn | 1.4.1 |\n| SQLAlchemy | 2.0.28 |\n| PyTorch | 2.2.1 |\n| Transformers | 4.38.2 |"),
+        'ACTION_INPUT: {"command": "pip list --format columns 2>$null | Select-Object -First 20"}'),
 
-    # 3494: open calculator app
+    # 3494: system_control --- open calculator app
     _tc(3494, "Open the calculator",
-        "THOUGHT: G:open calculator | H:none | N:launch app | T:system_control\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.85 --- calc.exe is a standard Windows application\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: system_control launch calc.exe. (Risk: Low, Time: Instant)\n"
+        "Option B: shell with Start-Process calc.exe. (Risk: Low, Time: Instant)\n"
+        "Selection: Option A --- system_control is the canonical app launcher.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Calculator app launches with a PID returned.\n\n"
         "ACTION: system_control\n"
-        "ACTION_INPUT: {\"action\": \"launch\", \"target\": \"calc.exe\"}\n"
-        "OBSERVATION: Launched calc.exe (PID: 14520)\n"
-        "ANSWER: Calculator is open."),
+        'ACTION_INPUT: {"action": "launch", "target": "calc.exe"}'),
 
-    # 3495: explain what a regex does
+    # 3495: ANSWER --- explain what a regex does
     _tc(3495, "What does this regex do? ^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$",
-        "THOUGHT: G:explain email regex | H:regex pattern | N:analysis | T:none (ANSWER directly)\n"
-        "ANSWER: This regex validates **email addresses**. Breaking it down:\n\n| Part | Meaning |\n|------|--------|\n| `^` | Start of string |\n| `[a-zA-Z0-9._%+-]+` | Local part: letters, digits, dots, underscores, percent, plus, hyphen (1+) |\n| `@` | Literal @ symbol |\n| `[a-zA-Z0-9.-]+` | Domain name: letters, digits, dots, hyphens (1+) |\n| `\\.` | Literal dot before TLD |\n| `[a-zA-Z]{2,}` | TLD: at least 2 letters (com, org, io, etc.) |\n| `$` | End of string |\n\nIt matches: `user@example.com`, `first.last+tag@sub.domain.org`\nIt won't match: `@no-local.com`, `user@.com`, `user@domain.c`"),
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.95 --- regex syntax is well-defined and deterministic\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Direct answer with component breakdown. (Risk: Low, Time: Instant)\n"
+        "Option B: code_execute to test against sample inputs. (Risk: Low, but overkill for explanation)\n"
+        "Selection: Option A --- regex analysis is pure pattern knowledge.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "ANSWER: This regex validates **email addresses**. Breaking it down:\n\n"
+        "| Part | Meaning |\n"
+        "|------|--------|\n"
+        "| `^` | Start of string |\n"
+        "| `[a-zA-Z0-9._%+-]+` | Local part: letters, digits, dots, underscores, percent, plus, hyphen (1+) |\n"
+        "| `@` | Literal @ symbol |\n"
+        "| `[a-zA-Z0-9.-]+` | Domain name: letters, digits, dots, hyphens (1+) |\n"
+        "| `\\.` | Literal dot before TLD |\n"
+        "| `[a-zA-Z]{2,}` | TLD: at least 2 letters (com, org, io, etc.) |\n"
+        "| `$` | End of string |\n\n"
+        "It matches: `user@example.com`, `first.last+tag@sub.domain.org`\n"
+        "It won't match: `@no-local.com`, `user@.com`, `user@domain.c`"),
 
-    # 3496: check which ports are listening
+    # 3496: shell --- check which ports are listening
     _tc(3496, "What ports are open on my machine?",
-        "THOUGHT: G:check listening ports | H:none | N:netstat/port scan | T:shell\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.0 --- listening ports are real-time network state\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: shell with Get-NetTCPConnection Listen state. (Risk: Low, Time: Fast)\n"
+        "Option B: port_scanner on localhost. (Risk: Low, Time: Slower active scan)\n"
+        "Selection: Option A --- Get-NetTCPConnection is instant for local port listing.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns listening ports sorted numerically with owning process names.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"Get-NetTCPConnection -State Listen | Select-Object LocalPort, OwningProcess, @{N='Process';E={(Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue).Name}} | Sort-Object LocalPort | Format-Table\"}\n"
-        "OBSERVATION: LocalPort OwningProcess Process\\n--------- ------------- -------\\n      135          1084 svchost\\n      443          9812 nginx\\n      445             4 System\\n     3000         15230 node\\n     5432         12045 postgres\\n     8000         18320 python\\n"
-        "ANSWER: Open (listening) ports:\n\n| Port | Process | Purpose |\n|------|---------|--------|\n| 135 | svchost | Windows RPC |\n| 443 | nginx | HTTPS |\n| 445 | System | SMB file sharing |\n| 3000 | node | Node.js dev server |\n| 5432 | postgres | PostgreSQL |\n| 8000 | python | Python server (likely Sovereign Titan) |"),
+        "ACTION_INPUT: {\"command\": \"Get-NetTCPConnection -State Listen | Select-Object LocalPort, OwningProcess, @{N='Process';E={(Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue).Name}} | Sort-Object LocalPort | Format-Table\"}"),
 
-    # 3497: word count of a document
+    # 3497: code_execute --- word count of a document
     _tc(3497, "How many words are in my thesis.docx?",
-        "THOUGHT: G:word count of docx | H:thesis.docx | N:read and count | T:code_execute\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.7 --- python-docx API is stable, but file must exist\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: code_execute with python-docx to extract and count. (Risk: Low, Time: Fast)\n"
+        "Option B: shell with PowerShell COM Word object. (Risk: Medium, requires Word installed)\n"
+        "Selection: Option A --- python-docx reads .docx without needing Word installed.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns word count, paragraph count, and character count.\n\n"
         "ACTION: code_execute\n"
-        "ACTION_INPUT: {\"code\": \"from docx import Document\\ndoc = Document('thesis.docx')\\ntext = ' '.join(p.text for p in doc.paragraphs)\\nwords = len(text.split())\\npages = len(doc.sections)\\nf'Word count: {words:,}, Paragraphs: {len(doc.paragraphs)}, Characters: {len(text):,}'\"}\n"
-        "OBSERVATION: Word count: 12,847, Paragraphs: 234, Characters: 78,432\n"
-        "ANSWER: Your thesis has **12,847 words** across 234 paragraphs (78,432 characters)."),
+        "ACTION_INPUT: {\"code\": \"from docx import Document\\ndoc = Document('thesis.docx')\\ntext = ' '.join(p.text for p in doc.paragraphs)\\nwords = len(text.split())\\nprint(f'Word count: {words:,}, Paragraphs: {len(doc.paragraphs)}, Characters: {len(text):,}')\"}"),
 
-    # 3498: kill a specific process
+    # 3498: system_control --- kill a specific process
     _tc(3498, "Kill the Notepad process",
-        "THOUGHT: G:kill Notepad | H:none | N:terminate process | T:system_control\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.5 --- notepad.exe is a known process, but must be running\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: system_control with kill action. (Risk: Low, Time: Instant)\n"
+        "Option B: shell with Stop-Process. (Risk: Low, Time: Instant)\n"
+        "Selection: Option A --- system_control is the canonical process management tool.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Notepad process terminated with PID confirmation.\n\n"
         "ACTION: system_control\n"
-        "ACTION_INPUT: {\"action\": \"kill\", \"target\": \"notepad.exe\"}\n"
-        "OBSERVATION: Killed notepad.exe (PID: 8432)\n"
-        "ANSWER: Notepad has been closed."),
+        'ACTION_INPUT: {"action": "kill", "target": "notepad.exe"}'),
 
-    # 3499: multi-step: find and replace across multiple files
-    _mt(3499, "Replace all instances of 'API_KEY' with 'OPENAI_API_KEY' in my Python files",
-        "<|im_start|>assistant\n"
-        "THOUGHT: G:find and replace across Python files | H:Python project | N:find files, replace | T:shell S:1/2\n"
+    # 3499: multi-step --- find and replace across multiple files
+    _tc(3499, "Replace all instances of 'API_KEY' with 'OPENAI_API_KEY' in my Python files",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.0 --- file contents and occurrence count are unknown\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: shell to find occurrences first for preview. (Risk: Low, Time: Fast)\n"
+        "Option B: shell with direct replacement. (Risk: High, no preview before modification)\n"
+        "Selection: Option A --- always preview before bulk modification.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns list of files and line numbers containing API_KEY.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"Get-ChildItem -Recurse -Filter '*.py' | Select-String -Pattern 'API_KEY' -SimpleMatch | Select-Object Path, LineNumber | Format-Table\"}\n"
-        "OBSERVATION: Path                    LineNumber\\n----                    ----------\\nconfig.py                        5\\nconfig.py                       12\\napi/client.py                    8\\ntests/test_api.py               15\\ntests/test_api.py               22\\n"
-        "<|im_end|>\n"
-        "<|im_start|>assistant\n"
-        "THOUGHT: found 5 occurrences in 3 files | S:2/2 replace all\n"
-        "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"Get-ChildItem -Recurse -Filter '*.py' | ForEach-Object { (Get-Content $_.FullName) -replace 'API_KEY', 'OPENAI_API_KEY' | Set-Content $_.FullName }\"}\n"
-        "OBSERVATION: \n"
-        "ANSWER: Replaced all 5 instances of `API_KEY` with `OPENAI_API_KEY` across 3 files:\n- `config.py` (lines 5, 12)\n- `api/client.py` (line 8)\n- `tests/test_api.py` (lines 15, 22)\n"
-        "<|im_end|>"),
+        "ACTION_INPUT: {\"command\": \"Get-ChildItem -Recurse -Filter '*.py' | Select-String -Pattern 'API_KEY' -SimpleMatch | Select-Object Path, LineNumber | Format-Table\"}"),
 ]

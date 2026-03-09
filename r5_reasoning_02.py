@@ -6,34 +6,37 @@ Focus: software architecture, debugging strategies, data structures, system desi
 
 from typing import Dict, List
 
-_SYS_REASONING = (
-    "You are Sovereign Titan, an autonomous AI operating system. "
-    "You are in REASONING mode. Analyze the question deeply, "
-    "draw on your technical knowledge, and provide a thorough, "
-    "structured explanation. Use THOUGHT/ANSWER format."
-)
-
-
-def _tc(num: int, user: str, trace: str) -> Dict:
-    return {"num": num, "cat": 2, "trace": (
-        f"<|im_start|>system\n{_SYS_REASONING}<|im_end|>\n"
-        f"<|im_start|>user\n{user}<|im_end|>\n"
-        f"<|im_start|>assistant\n{trace}<|im_end|>"
-    )}
+from r5_common import _SYS_REASONING, r as _r
 
 
 EXAMPLES: List[Dict] = [
 
     # 6020: design patterns — singleton vs dependency injection
-    _tc(6020, "When should I use the Singleton pattern and when should I avoid it?",
-        "THOUGHT: G:singleton pattern trade-offs | analyze usage and anti-patterns\n"
+    _r(6020, "When should I use the Singleton pattern and when should I avoid it?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.90 --- singleton pattern trade-offs are well-documented in design patterns literature\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for modern design pattern opinions. (Risk: Low, core trade-offs are stable)\n"
+        "Selection: Option A --- design pattern trade-offs are well-established.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: **Use Singleton when** you genuinely need exactly one instance with global access — database connection pools, configuration managers, or hardware interface wrappers. The pattern ensures a single point of control.\n\n"
         "**Avoid it when** you're using it as a glorified global variable. Singletons create tight coupling, make unit testing painful (you can't easily swap in mocks), and hide dependencies — a function that secretly calls `Config.instance()` is lying about its inputs.\n\n"
         "**Better alternative**: Dependency injection. Create the object once at startup and pass it explicitly to the components that need it. You get the same \"one instance\" guarantee without the global state. In Python, pass it through constructors; in frameworks like FastAPI, use `Depends()`."),
 
     # 6021: debugging — memory leaks
-    _tc(6021, "How do I find and fix memory leaks in a Python application?",
-        "THOUGHT: G:Python memory leak debugging | systematic approach\n"
+    _r(6021, "How do I find and fix memory leaks in a Python application?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.91 --- Python memory debugging techniques are well-documented\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for latest profiling tools. (Risk: Low, core techniques are stable)\n"
+        "Selection: Option A --- Python memory debugging is well-established.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: **Symptoms**: Growing RSS over time, `MemoryError` exceptions, or OOM kills.\n\n"
         "**Step 1 — Measure**: Use `tracemalloc` (stdlib) to snapshot memory at two points and compare:\n```python\nimport tracemalloc\ntracemalloc.start()\n# ... run code ...\nsnapshot = tracemalloc.take_snapshot()\ntop = snapshot.statistics('lineno')[:10]\n```\n\n"
         "**Step 2 — Identify**: Common culprits:\n"
@@ -45,8 +48,16 @@ EXAMPLES: List[Dict] = [
         "**Tools**: `objgraph` for reference graphs, `memory_profiler` for line-by-line tracking, `py-spy` for production profiling without code changes."),
 
     # 6022: B-trees and database indexing
-    _tc(6022, "Why do databases use B-trees for indexing instead of binary search trees?",
-        "THOUGHT: G:B-tree vs BST for DB indexing | disk I/O optimization\n"
+    _r(6022, "Why do databases use B-trees for indexing instead of binary search trees?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.94 --- B-tree indexing is fundamental database internals knowledge\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for B-tree details. (Risk: Low, unnecessary for established data structures)\n"
+        "Selection: Option A --- B-tree fundamentals are core CS knowledge.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: The key constraint is **disk I/O**. Reading from disk is ~100,000x slower than reading from RAM, so the goal is to minimize the number of disk reads per query.\n\n"
         "A **binary search tree** has one key per node and two children. For 1 million records, you'd need ~20 levels (log₂(1M) ≈ 20), meaning 20 disk reads per lookup.\n\n"
         "A **B-tree** packs hundreds of keys into each node (matching the disk page size, typically 4-16 KB). With a branching factor of 500, you need only ~3 levels (log₅₀₀(1M) ≈ 3) for the same million records — **3 disk reads vs 20**.\n\n"
@@ -57,8 +68,16 @@ EXAMPLES: List[Dict] = [
         "- **Write-optimized variants**: B+ trees (all data in leaves) and LSM trees (for write-heavy workloads) build on this foundation"),
 
     # 6023: race conditions
-    _tc(6023, "Explain race conditions and how to prevent them",
-        "THOUGHT: G:race conditions explained | concurrency fundamentals\n"
+    _r(6023, "Explain race conditions and how to prevent them",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.93 --- race conditions are fundamental concurrency concepts\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for concurrency patterns. (Risk: Low, unnecessary for established concepts)\n"
+        "Selection: Option A --- concurrency fundamentals are stable CS knowledge.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: A **race condition** occurs when two or more threads access shared data simultaneously and at least one modifies it, producing unpredictable results depending on execution timing.\n\n"
         "**Classic example**: Two threads incrementing a counter.\n"
         "```\nThread A: read counter (= 5)\nThread B: read counter (= 5)\nThread A: write counter (= 6)\nThread B: write counter (= 6)  ← should be 7!\n```\n\n"
@@ -71,8 +90,16 @@ EXAMPLES: List[Dict] = [
         "**Rule of thumb**: Prefer not sharing mutable state at all. If you must share, use the highest-level primitive available (queues > locks > atomic ops)."),
 
     # 6024: OAuth 2.0 flow
-    _tc(6024, "Explain the OAuth 2.0 authorization code flow step by step",
-        "THOUGHT: G:OAuth 2.0 auth code flow | security protocol walkthrough\n"
+    _r(6024, "Explain the OAuth 2.0 authorization code flow step by step",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.91 --- OAuth 2.0 flows are well-documented security protocols\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for OAuth spec updates. (Risk: Low, core flow is stable)\n"
+        "Selection: Option A --- OAuth 2.0 authorization code flow is well-established.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: The **Authorization Code flow** is the most secure OAuth 2.0 grant type, used for server-side web apps.\n\n"
         "**Step 1 — Authorization Request**: Your app redirects the user to the authorization server (e.g., Google):\n"
         "`GET /authorize?response_type=code&client_id=YOUR_ID&redirect_uri=YOUR_CALLBACK&scope=read`\n\n"
@@ -86,8 +113,16 @@ EXAMPLES: List[Dict] = [
         "**Why the code exchange?** The authorization code is visible in the URL (browser history, logs). By exchanging it server-side with the client_secret, the actual access token never touches the browser. Adding **PKCE** (Proof Key for Code Exchange) prevents interception attacks even for public clients."),
 
     # 6025: functional programming concepts
-    _tc(6025, "What are pure functions and why do they matter?",
-        "THOUGHT: G:pure functions | functional programming core concept\n"
+    _r(6025, "What are pure functions and why do they matter?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.93 --- pure functions are a core functional programming concept\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for FP resources. (Risk: Low, unnecessary for foundational concepts)\n"
+        "Selection: Option A --- pure functions are well-established FP fundamentals.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: A **pure function** has two properties:\n"
         "1. **Deterministic**: Same inputs always produce the same output. `add(2, 3)` always returns 5.\n"
         "2. **No side effects**: It doesn't modify external state — no database writes, no file I/O, no mutating global variables, no printing.\n\n"
@@ -100,8 +135,16 @@ EXAMPLES: List[Dict] = [
         "**Practical approach**: You can't make everything pure (apps need I/O), but push side effects to the edges. Keep your core logic pure, and let a thin outer layer handle I/O, database calls, and user interaction. This is the \"functional core, imperative shell\" pattern."),
 
     # 6026: container orchestration
-    _tc(6026, "What problem does Kubernetes solve that Docker alone can't?",
-        "THOUGHT: G:Kubernetes vs Docker alone | orchestration necessity\n"
+    _r(6026, "What problem does Kubernetes solve that Docker alone can't?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.90 --- Kubernetes vs Docker is a well-understood orchestration comparison\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for latest K8s features. (Risk: Low, core problems solved are stable)\n"
+        "Selection: Option A --- Docker vs Kubernetes distinction is well-established.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: Docker runs containers on **one machine**. Kubernetes orchestrates containers across **many machines**. The gap becomes apparent at scale:\n\n"
         "**Problems Kubernetes solves**:\n"
         "1. **Scheduling**: Which server should run this container? K8s considers CPU, memory, affinity rules, and spreading across availability zones.\n"
@@ -113,8 +156,16 @@ EXAMPLES: List[Dict] = [
         "**When you don't need K8s**: Single server, small team, fewer than ~10 services. Docker Compose handles that well. Kubernetes adds operational complexity that only pays off at scale or when you need the reliability guarantees."),
 
     # 6027: type systems
-    _tc(6027, "What's the difference between static and dynamic typing, and which is better?",
-        "THOUGHT: G:static vs dynamic typing | language design trade-offs\n"
+    _r(6027, "What's the difference between static and dynamic typing, and which is better?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.92 --- type systems are fundamental programming language concepts\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for typing trends. (Risk: Low, core concepts are stable)\n"
+        "Selection: Option A --- type system concepts are well-established PL theory.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: **Static typing** (Rust, Go, Java, TypeScript): Types are checked at **compile time**. The compiler catches `add(\"hello\", 5)` before the code ever runs.\n\n"
         "**Dynamic typing** (Python, JavaScript, Ruby): Types are checked at **runtime**. `add(\"hello\", 5)` compiles fine but may crash when executed.\n\n"
         "**Static advantages**:\n"
@@ -129,8 +180,16 @@ EXAMPLES: List[Dict] = [
         "**Which is better?** Neither universally. The industry is converging on **gradual typing** — Python added type hints (`def add(a: int, b: int) -> int`), TypeScript adds types to JavaScript, and Mypy/Pyright catch errors statically while keeping Python's flexibility. Use strict types for large codebases and libraries; use dynamic typing for scripts and exploration."),
 
     # 6028: database normalization
-    _tc(6028, "Explain database normalization through the first three normal forms",
-        "THOUGHT: G:database normalization 1NF-3NF | relational design principles\n"
+    _r(6028, "Explain database normalization through the first three normal forms",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.94 --- database normalization is foundational relational DB theory\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for normalization examples. (Risk: Low, unnecessary for textbook theory)\n"
+        "Selection: Option A --- normalization is textbook database knowledge.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: Normalization eliminates data redundancy and update anomalies by organizing tables according to rules called **normal forms**.\n\n"
         "**1NF (First Normal Form)**: Every column contains atomic (indivisible) values. No arrays, no comma-separated lists.\n"
         "- **Bad**: `skills = \"Python, Rust, SQL\"` in one cell\n"
@@ -144,8 +203,16 @@ EXAMPLES: List[Dict] = [
         "**When to denormalize**: Read-heavy analytics, reporting dashboards, or when JOIN performance becomes a bottleneck. Normalization optimizes for write correctness; denormalization optimizes for read speed."),
 
     # 6029: async programming pitfalls
-    _tc(6029, "What are the common pitfalls of async/await in Python?",
-        "THOUGHT: G:Python async pitfalls | concurrency gotchas\n"
+    _r(6029, "What are the common pitfalls of async/await in Python?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.91 --- Python async pitfalls are well-documented\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for asyncio gotchas. (Risk: Low, core pitfalls are stable)\n"
+        "Selection: Option A --- Python async pitfalls are well-known.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: **Pitfall 1 — Blocking the event loop**: Calling `time.sleep(5)` or `requests.get()` inside an async function blocks the entire event loop. Use `await asyncio.sleep(5)` and `httpx.AsyncClient` instead.\n\n"
         "**Pitfall 2 — Forgetting to await**: `result = fetch_data()` without `await` gives you a coroutine object, not the result. The function never actually executes.\n\n"
         "**Pitfall 3 — Sequential awaits when parallel is possible**:\n"
@@ -155,8 +222,16 @@ EXAMPLES: List[Dict] = [
         "**Pitfall 6 — Resource cleanup**: Use `async with` for connections and sessions to ensure proper cleanup, even on exceptions."),
 
     # 6030: cache invalidation
-    _tc(6030, "Why is cache invalidation considered one of the hardest problems in computer science?",
-        "THOUGHT: G:cache invalidation difficulty | distributed systems challenge\n"
+    _r(6030, "Why is cache invalidation considered one of the hardest problems in computer science?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.92 --- cache invalidation challenges are well-documented in distributed systems\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for caching strategies. (Risk: Low, core challenges are stable)\n"
+        "Selection: Option A --- cache invalidation problems are well-established.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: Phil Karlton's famous quote: *\"There are only two hard things in computer science: cache invalidation and naming things.\"*\n\n"
         "**The core problem**: A cache is a copy of data. When the original changes, the copy becomes stale. Knowing *when* and *what* to invalidate is where the difficulty lies.\n\n"
         "**Why it's hard**:\n"
@@ -172,8 +247,16 @@ EXAMPLES: List[Dict] = [
         "- **Cache-aside**: Application manages cache explicitly — most control, most code"),
 
     # 6031: GraphQL vs REST
-    _tc(6031, "When should I choose GraphQL over REST?",
-        "THOUGHT: G:GraphQL vs REST trade-offs | API design decision\n"
+    _r(6031, "When should I choose GraphQL over REST?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.90 --- GraphQL vs REST trade-offs are well-documented\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for GraphQL adoption trends. (Risk: Low, core trade-offs are stable)\n"
+        "Selection: Option A --- GraphQL vs REST comparison is well-established.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: **Choose GraphQL when**:\n"
         "- **Multiple clients need different data shapes**: A mobile app needs 3 fields, a web dashboard needs 30. REST returns the same payload to both (over-fetching) or requires multiple endpoints. GraphQL lets each client request exactly what it needs.\n"
         "- **Deep, interconnected data**: Fetching a user → their posts → each post's comments → each comment's author requires 4 REST calls but 1 GraphQL query.\n"
@@ -186,8 +269,16 @@ EXAMPLES: List[Dict] = [
         "**The honest truth**: Most applications don't need GraphQL. It adds a schema layer, resolver complexity, and N+1 query risks. Start with REST; adopt GraphQL when you feel the pain of over/under-fetching across multiple clients."),
 
     # 6032: how compilers work
-    _tc(6032, "Explain how a compiler transforms source code into machine code",
-        "THOUGHT: G:compiler pipeline overview | language implementation\n"
+    _r(6032, "Explain how a compiler transforms source code into machine code",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.93 --- compiler pipeline is well-established computer science\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for compiler details. (Risk: Low, unnecessary for established theory)\n"
+        "Selection: Option A --- compiler theory is textbook CS knowledge.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: A compiler transforms human-readable source code into machine instructions through a series of stages:\n\n"
         "**1. Lexical Analysis (Lexer/Tokenizer)**: Breaks source text into tokens. `int x = 42;` becomes `[INT, IDENT(x), EQUALS, NUM(42), SEMICOLON]`. Strips whitespace and comments.\n\n"
         "**2. Parsing (Syntax Analysis)**: Builds an Abstract Syntax Tree (AST) from tokens according to the language grammar. Catches syntax errors like missing parentheses.\n\n"
@@ -199,8 +290,16 @@ EXAMPLES: List[Dict] = [
         "Modern compilers like LLVM separate the frontend (steps 1-3, language-specific) from the backend (steps 5-7, architecture-specific), so adding a new language or a new CPU target is independent work."),
 
     # 6033: eventual consistency
-    _tc(6033, "What is eventual consistency and when is it acceptable?",
-        "THOUGHT: G:eventual consistency | distributed systems concept\n"
+    _r(6033, "What is eventual consistency and when is it acceptable?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.92 --- eventual consistency is a well-established distributed systems concept\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for consistency models. (Risk: Low, core concepts are stable)\n"
+        "Selection: Option A --- eventual consistency is well-documented distributed systems theory.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: **Eventual consistency** is a guarantee that if no new updates are made, all replicas of data will *eventually* converge to the same value. There's no guarantee about *when* — it could be milliseconds or seconds.\n\n"
         "**Contrast with strong consistency**: A strongly consistent system guarantees that every read returns the most recent write. This requires coordination (consensus protocols, distributed locks), which adds latency.\n\n"
         "**When eventual consistency is acceptable**:\n"
@@ -216,8 +315,16 @@ EXAMPLES: List[Dict] = [
         "**Key insight**: Eventual consistency is a spectrum. Systems like DynamoDB let you choose per-request: eventually consistent reads (cheaper, faster) or strongly consistent reads (slower, guaranteed current)."),
 
     # 6034: monorepo vs polyrepo
-    _tc(6034, "What are the trade-offs between monorepo and polyrepo architectures?",
-        "THOUGHT: G:monorepo vs polyrepo | engineering org decision\n"
+    _r(6034, "What are the trade-offs between monorepo and polyrepo architectures?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.89 --- monorepo vs polyrepo trade-offs are well-discussed in engineering\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for latest monorepo tooling. (Risk: Low, core trade-offs are stable)\n"
+        "Selection: Option A --- monorepo vs polyrepo decision framework is well-established.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: **Monorepo**: All code in one repository (Google, Meta, Microsoft use this at massive scale).\n\n"
         "**Monorepo advantages**:\n"
         "- **Atomic changes**: Refactor an API and all its consumers in one commit\n"
@@ -234,8 +341,16 @@ EXAMPLES: List[Dict] = [
         "**Practical guideline**: Small-to-medium teams (under ~50 engineers) usually benefit from a monorepo with Turborepo or Nx. Large organizations with distinct product lines often need polyrepo with strong internal package registries."),
 
     # 6035: how does garbage collection work
-    _tc(6035, "How does garbage collection work in Python?",
-        "THOUGHT: G:Python garbage collection | memory management internals\n"
+    _r(6035, "How does garbage collection work in Python?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.93 --- Python GC internals are well-documented\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for CPython GC details. (Risk: Low, unnecessary for established internals)\n"
+        "Selection: Option A --- Python garbage collection is well-documented.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: Python uses **two mechanisms** for memory management:\n\n"
         "**1. Reference Counting** (primary):\n"
         "Every object has a counter tracking how many references point to it. When you write `x = [1, 2, 3]`, the list's refcount is 1. When you write `y = x`, it becomes 2. When `del x`, it drops to 1. When the refcount hits 0, the memory is freed **immediately**.\n\n"
@@ -254,8 +369,16 @@ EXAMPLES: List[Dict] = [
         "- `gc.disable()` can improve performance if you guarantee no cycles (rare)"),
 
     # 6036: load balancing algorithms
-    _tc(6036, "Compare different load balancing algorithms and when to use each",
-        "THOUGHT: G:load balancing algorithms comparison | infrastructure design\n"
+    _r(6036, "Compare different load balancing algorithms and when to use each",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.90 --- load balancing algorithms are well-documented infrastructure concepts\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for load balancing details. (Risk: Low, core algorithms are stable)\n"
+        "Selection: Option A --- load balancing algorithms are well-established.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: **Round Robin**: Requests distributed sequentially (1→A, 2→B, 3→C, 4→A...). Simple, works when servers are identical. Fails when servers have different capacities or requests have different costs.\n\n"
         "**Weighted Round Robin**: Like round robin but servers with higher weights get proportionally more traffic. Server A (weight 3) gets 3x the requests of Server C (weight 1). Good for heterogeneous hardware.\n\n"
         "**Least Connections**: Routes to the server with the fewest active connections. Adapts to varying request durations — a slow query doesn't cause pile-up. Best general-purpose algorithm for most web applications.\n\n"
@@ -265,8 +388,16 @@ EXAMPLES: List[Dict] = [
         "**Recommendation**: Start with **least connections** for stateless APIs. Use **IP hash** if you need session affinity. Use **weighted round robin** if your servers have different specs."),
 
     # 6037: how HTTPS certificates work
-    _tc(6037, "How does a browser verify that an HTTPS certificate is legitimate?",
-        "THOUGHT: G:HTTPS certificate verification chain | security infrastructure\n"
+    _r(6037, "How does a browser verify that an HTTPS certificate is legitimate?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.92 --- HTTPS certificate verification is well-established security infrastructure\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for certificate chain details. (Risk: Low, core process is stable)\n"
+        "Selection: Option A --- certificate verification is well-documented.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: When you visit `https://example.com`, the browser performs a **certificate chain verification**:\n\n"
         "**Step 1 — Server sends its certificate**: Contains the domain name, public key, expiration date, and the identity of the Certificate Authority (CA) that signed it.\n\n"
         "**Step 2 — Chain of trust**: The server's cert was signed by an **intermediate CA**, which was signed by a **root CA**. The browser has ~150 root CA certificates pre-installed (the \"trust store\"). It walks the chain:\n"
@@ -280,8 +411,16 @@ EXAMPLES: List[Dict] = [
         "**Why this works**: Forging a certificate requires the CA's private key, which is stored in air-gapped HSMs (Hardware Security Modules). Compromising a CA is catastrophic but extremely rare — when it happens (DigiNotar, 2011), the CA is permanently removed from all trust stores."),
 
     # 6038: event sourcing
-    _tc(6038, "What is event sourcing and when should I use it?",
-        "THOUGHT: G:event sourcing pattern | architecture decision\n"
+    _r(6038, "What is event sourcing and when should I use it?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.89 --- event sourcing is a well-documented architecture pattern\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for event sourcing examples. (Risk: Low, core pattern is stable)\n"
+        "Selection: Option A --- event sourcing pattern is well-established.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: **Event sourcing** stores the history of state changes as an immutable sequence of events, rather than storing current state directly.\n\n"
         "**Traditional approach**: `UPDATE accounts SET balance = 920 WHERE id = 1`\n"
         "**Event sourcing**: Append `{type: 'withdrawal', amount: 80, account: 1, timestamp: ...}` to the event log. Current balance is computed by replaying all events.\n\n"
@@ -299,8 +438,16 @@ EXAMPLES: List[Dict] = [
         "**Use it for**: Financial systems, collaborative editing, gaming (replay systems), any domain where \"how we got here\" matters as much as \"where we are.\" **Don't use it for**: Simple CRUD apps, prototypes, or systems where current state is all that matters."),
 
     # 6039: testing strategies
-    _tc(6039, "What's the difference between unit tests, integration tests, and end-to-end tests?",
-        "THOUGHT: G:testing pyramid | software quality strategy\n"
+    _r(6039, "What's the difference between unit tests, integration tests, and end-to-end tests?",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.92 --- testing strategies are well-established software engineering practices\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Explain from parametric knowledge. (Risk: Low)\n"
+        "Option B: web_search for testing best practices. (Risk: Low, core concepts are stable)\n"
+        "Selection: Option A --- testing pyramid is well-documented.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
         "ANSWER: The **testing pyramid** has three layers, ordered by speed and scope:\n\n"
         "**Unit Tests** (base — many, fast):\n"
         "- Test a single function or class in isolation\n"

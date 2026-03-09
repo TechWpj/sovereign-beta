@@ -1,4 +1,4 @@
-"""Round 5 — Tool Calling Happy Path SFT Examples (Batch 47).
+"""Round 5 --- Tool Calling Happy Path SFT Examples (Batch 47).
 
 Nums 3920-3939 (20 examples).
 Focus: environment variables, PATH manipulation, registry queries, Windows services.
@@ -6,184 +6,327 @@ Focus: environment variables, PATH manipulation, registry queries, Windows servi
 
 from typing import Dict, List
 
-from r5_tool_calling_01 import _SYS
-
-
-def _tc(num: int, user: str, trace: str) -> Dict:
-    return {"num": num, "cat": 1, "trace": (
-        f"<|im_start|>system\n{_SYS}<|im_end|>\n"
-        f"<|im_start|>user\n{user}<|im_end|>\n"
-        f"<|im_start|>assistant\n{trace}<|im_end|>"
-    )}
-
-
-def _mt(num: int, user: str, turns: str) -> Dict:
-    return {"num": num, "cat": 1, "trace": (
-        f"<|im_start|>system\n{_SYS}<|im_end|>\n"
-        f"<|im_start|>user\n{user}<|im_end|>\n"
-        f"{turns}"
-    )}
-
+from r5_common import _SYS_TOOL_CALLING as _SYS, tc as _tc, mt as _mt
 
 EXAMPLES: List[Dict] = [
 
     # 3920: list environment variables
     _tc(3920, "Show me my PATH variable",
-        "THOUGHT: G:show PATH env var | H:none | N:env query | T:shell\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.0 --- PATH contents are runtime data\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: shell to split PATH on semicolons and list entries. (Risk: Low, Time: Fast)\n"
+        "Option B: shell with $env:PATH raw. (Risk: Low, hard to read unsplit)\n"
+        "Selection: Option A --- splitting produces readable numbered list.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns each PATH entry on its own line.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"$env:PATH -split ';' | ForEach-Object { $_ }\"}\n"
-        "OBSERVATION: C:\\Windows\\system32\nC:\\Windows\nC:\\Program Files\\AMD\\ROCm\\7.1\\bin\nC:\\Users\\treyd\\.cargo\\bin\nC:\\Program Files\\nodejs\nC:\\Python311\\Scripts\nC:\\Python311\n"
-        "ANSWER: Your PATH entries:\n\n1. `C:\\Windows\\system32`\n2. `C:\\Windows`\n3. `C:\\Program Files\\AMD\\ROCm\\7.1\\bin`\n4. `C:\\Users\\treyd\\.cargo\\bin`\n5. `C:\\Program Files\\nodejs`\n6. `C:\\Python311\\Scripts`\n7. `C:\\Python311`"),
+        "ACTION_INPUT: {\"command\": \"$env:PATH -split ';' | ForEach-Object { $_ }\"}"),
 
     # 3921: check a specific Windows service
     _tc(3921, "Is the Windows Update service running?",
-        "THOUGHT: G:check Windows Update service status | H:none | N:service query | T:shell\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.0 --- service state is runtime data\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: shell with Get-Service wuauserv. (Risk: Low, Time: Fast)\n"
+        "Option B: shell with sc query wuauserv. (Risk: Low, less structured)\n"
+        "Selection: Option A --- Get-Service returns clean objects with Status and StartType.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns service name, status (Running/Stopped), and start type.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"Get-Service wuauserv | Select-Object Name,Status,StartType\"}\n"
-        "OBSERVATION: Name     Status StartType\n----     ------ ---------\nwuauserv Running Automatic\n"
-        "ANSWER: **Windows Update** (wuauserv) is **running** with Automatic start type."),
+        "ACTION_INPUT: {\"command\": \"Get-Service wuauserv | Select-Object Name,Status,StartType\"}"),
 
     # 3922: set an environment variable
     _tc(3922, "Set CUDA_VISIBLE_DEVICES to 0",
-        "THOUGHT: G:set env var CUDA_VISIBLE_DEVICES | H:value 0 | N:env set | T:shell\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.8 --- SetEnvironmentVariable API is well-documented\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: shell with [System.Environment]::SetEnvironmentVariable for User scope. (Risk: Low, Time: Fast)\n"
+        "Option B: shell with setx command. (Risk: Low, less control over scope)\n"
+        "Selection: Option A --- .NET method gives explicit scope control (User vs Machine).\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Sets CUDA_VISIBLE_DEVICES=0 as a persistent user environment variable.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"[System.Environment]::SetEnvironmentVariable('CUDA_VISIBLE_DEVICES', '0', 'User'); echo 'Set CUDA_VISIBLE_DEVICES=0 for current user'\"}\n"
-        "OBSERVATION: Set CUDA_VISIBLE_DEVICES=0 for current user\n"
-        "ANSWER: Set `CUDA_VISIBLE_DEVICES=0` as a user environment variable. Restart any open terminals for it to take effect."),
+        "ACTION_INPUT: {\"command\": \"[System.Environment]::SetEnvironmentVariable('CUDA_VISIBLE_DEVICES', '0', 'User'); echo 'Set CUDA_VISIBLE_DEVICES=0 for current user'\"}"),
 
     # 3923: query Windows registry
     _tc(3923, "What's my Windows product name from the registry?",
-        "THOUGHT: G:Windows product name from registry | H:none | N:registry query | T:shell\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.0 --- registry values are runtime data\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: shell with Get-ItemProperty on CurrentVersion registry key. (Risk: Low, Time: Fast)\n"
+        "Option B: shell with reg query. (Risk: Low, less structured)\n"
+        "Selection: Option A --- PowerShell property access returns the value directly.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns the Windows product name string.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"(Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion').ProductName\"}\n"
-        "OBSERVATION: Windows 11 Home\n"
-        "ANSWER: Your Windows product name is **Windows 11 Home**."),
+        "ACTION_INPUT: {\"command\": \"(Get-ItemProperty 'HKLM:\\\\SOFTWARE\\\\Microsoft\\\\Windows NT\\\\CurrentVersion').ProductName\"}"),
 
     # 3924: list running services
     _tc(3924, "How many services are running right now?",
-        "THOUGHT: G:count running services | H:none | N:service enumeration | T:shell\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.0 --- service states are runtime data\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: shell with Get-Service filtered to Running, count + sample. (Risk: Low, Time: Fast)\n"
+        "Option B: shell with sc queryex. (Risk: Low, verbose and less structured)\n"
+        "Selection: Option A --- PowerShell pipeline gives count and formatted sample.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns total running service count and first 10 names.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"$running = Get-Service | Where-Object Status -eq Running; \\\"$($running.Count) services running\\\"; $running | Select-Object -First 10 Name,DisplayName | Format-Table -AutoSize\"}\n"
-        "OBSERVATION: 142 services running\nName                  DisplayName\n----                  -----------\nAudioSrv              Windows Audio\nBrokerInfrastructure  Background Tasks Infrastructure\nCoreMessagingRegistrar CoreMessaging\nCryptSvc              Cryptographic Services\nDcomLaunch            DCOM Server Process Launcher\nDeviceAssociationSer  Device Association Service\nDhcp                  DHCP Client\nDnscache              DNS Client\nDPS                   Diagnostic Policy Service\nEventLog              Windows Event Log\n"
-        "ANSWER: **142 services** are currently running. Top 10:\n\n| Service | Description |\n|---------|-------------|\n| AudioSrv | Windows Audio |\n| CryptSvc | Cryptographic Services |\n| DcomLaunch | DCOM Server Process Launcher |\n| Dhcp | DHCP Client |\n| Dnscache | DNS Client |\n| EventLog | Windows Event Log |\n| ... | ... |"),
+        "ACTION_INPUT: {\"command\": \"$running = Get-Service | Where-Object Status -eq Running; \\\"$($running.Count) services running\\\"; $running | Select-Object -First 10 Name,DisplayName | Format-Table -AutoSize\"}"),
 
     # 3925: stop a service
     _tc(3925, "Stop the Print Spooler service",
-        "THOUGHT: G:stop Print Spooler | H:none | N:service stop | T:shell\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.8 --- service management is a standard operation\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: shell with Stop-Service -Force then verify status. (Risk: Low, Time: Fast)\n"
+        "Option B: shell with net stop Spooler. (Risk: Low, less structured output)\n"
+        "Selection: Option A --- Stop-Service + Get-Service confirms the stop succeeded.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Stops the Spooler service and confirms Stopped status.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"Stop-Service -Name Spooler -Force; Get-Service Spooler | Select-Object Status\"}\n"
-        "OBSERVATION: Status\n------\nStopped\n"
-        "ANSWER: **Print Spooler** service stopped. Restart it with `Start-Service Spooler` when needed."),
+        "ACTION_INPUT: {\"command\": \"Stop-Service -Name Spooler -Force; Get-Service Spooler | Select-Object Status\"}"),
 
     # 3926: check installed Python packages
     _tc(3926, "What Python packages do I have installed?",
-        "THOUGHT: G:list Python packages | H:none | N:pip list | T:shell\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.0 --- installed packages are runtime data\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: shell with pip list --format=columns. (Risk: Low, Time: Fast)\n"
+        "Option B: code_execute with pkg_resources. (Risk: Low, slower)\n"
+        "Selection: Option A --- pip list is the standard way to enumerate installed packages.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns package names and versions in columnar format.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"pip list --format=columns 2>$null | Select-Object -First 20\"}\n"
-        "OBSERVATION: Package              Version\n-------------------- ----------\naiohttp              3.9.3\ncertifi              2024.2.2\ncolorama             0.4.6\nfastapi              0.110.0\nhttpx                0.27.0\nllama-cpp-python     0.2.56\nnumpy                1.26.4\npandas               2.2.1\npsutil               5.9.8\npydantic             2.6.3\npytest               8.1.1\npywinauto            0.6.8\nrich                 13.7.1\nsentence-transformers 2.5.1\ntorch                2.2.1\ntransformers         4.38.2\nuvicorn              0.28.0\n"
-        "ANSWER: You have **17+** Python packages installed. Key ones:\n\n| Package | Version |\n|---------|---------|\n| fastapi | 0.110.0 |\n| llama-cpp-python | 0.2.56 |\n| numpy | 1.26.4 |\n| pandas | 2.2.1 |\n| torch | 2.2.1 |\n| transformers | 4.38.2 |\n| sentence-transformers | 2.5.1 |\n| pywinauto | 0.6.8 |"),
+        "ACTION_INPUT: {\"command\": \"pip list --format=columns 2>$null | Select-Object -First 20\"}"),
 
     # 3927: check disk health
     _tc(3927, "How's my disk health?",
-        "THOUGHT: G:disk health check | H:none | N:SMART or disk info | T:shell\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.0 --- disk health status is runtime data\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: shell with Get-PhysicalDisk for health and media type. (Risk: Low, Time: Fast)\n"
+        "Option B: shell with wmic diskdrive. (Risk: Low, wmic is deprecated)\n"
+        "Selection: Option A --- Get-PhysicalDisk returns modern structured health data.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns disk names, types (SSD/HDD), health status, and sizes.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"Get-PhysicalDisk | Select-Object FriendlyName,MediaType,HealthStatus,Size,@{N='SizeGB';E={[math]::Round($_.Size/1GB)}} | Format-Table -AutoSize\"}\n"
-        "OBSERVATION: FriendlyName              MediaType HealthStatus     Size SizeGB\n------------              --------- ------------     ---- ------\nSamsung SSD 990 PRO 2TB   SSD       Healthy    2000398934016   1863\nWDC WD40EZRZ-00GXCB0      HDD       Healthy    4000787030016   3726\n"
-        "ANSWER: Both disks are **Healthy**:\n\n| Disk | Type | Size | Status |\n|------|------|------|--------|\n| Samsung SSD 990 PRO | SSD | 1.86 TB | Healthy |\n| WDC WD40EZRZ | HDD | 3.73 TB | Healthy |"),
+        "ACTION_INPUT: {\"command\": \"Get-PhysicalDisk | Select-Object FriendlyName,MediaType,HealthStatus,Size,@{N='SizeGB';E={[math]::Round($_.Size/1GB)}} | Format-Table -AutoSize\"}"),
 
     # 3928: check Windows Defender status
     _tc(3928, "Is Windows Defender active?",
-        "THOUGHT: G:Windows Defender status | H:none | N:antivirus query | T:shell\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.0 --- antivirus status is runtime data\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: shell with Get-MpComputerStatus. (Risk: Low, Time: Fast)\n"
+        "Option B: shell with sc query WinDefend. (Risk: Low, less detailed)\n"
+        "Selection: Option A --- MpComputerStatus gives antivirus, real-time, and signature details.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns antivirus enabled, real-time protection, and signature last updated.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"Get-MpComputerStatus | Select-Object AntivirusEnabled,RealTimeProtectionEnabled,AntivirusSignatureLastUpdated\"}\n"
-        "OBSERVATION: AntivirusEnabled RealTimeProtectionEnabled AntivirusSignatureLastUpdated\n---------------- ------------------------- ----------------------------\n            True                      True 3/7/2025 6:30:00 AM\n"
-        "ANSWER: **Windows Defender** is active:\n- Antivirus: **Enabled**\n- Real-time protection: **Enabled**\n- Signatures last updated: **March 7, 2025 6:30 AM**"),
+        "ACTION_INPUT: {\"command\": \"Get-MpComputerStatus | Select-Object AntivirusEnabled,RealTimeProtectionEnabled,AntivirusSignatureLastUpdated\"}"),
 
     # 3929: find large files
     _tc(3929, "Find files over 1GB on my desktop",
-        "THOUGHT: G:find large files on desktop | H:>1GB threshold | N:file search | T:shell\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.0 --- file sizes are runtime data\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: shell with Get-ChildItem filtered by Length > 1GB. (Risk: Low, Time: Medium)\n"
+        "Option B: shell with forfiles /S. (Risk: Low, less size filtering)\n"
+        "Selection: Option A --- PowerShell Where-Object with GB comparison is precise.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns files over 1 GB with sizes, names, and directories.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"Get-ChildItem ~/Desktop -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Length -gt 1GB } | Sort-Object Length -Descending | Select-Object @{N='SizeGB';E={[math]::Round($_.Length/1GB,2)}},Name,DirectoryName | Format-Table -AutoSize\"}\n"
-        "OBSERVATION: SizeGB Name                              DirectoryName\n------ ----                              -------------\n 14.20 qwen2.5-14b-instruct-q8_0.gguf    C:\\Users\\treyd\\Desktop\\sovereign\n  3.80 training_data_backup.tar           C:\\Users\\treyd\\Desktop\n  1.50 rocm_sdk_full.exe                  C:\\Users\\treyd\\Desktop\n"
-        "ANSWER: 3 files over 1 GB on your Desktop:\n\n| Size | File |\n|------|------|\n| 14.2 GB | qwen2.5-14b-instruct-q8_0.gguf |\n| 3.8 GB | training_data_backup.tar |\n| 1.5 GB | rocm_sdk_full.exe |"),
+        "ACTION_INPUT: {\"command\": \"Get-ChildItem ~/Desktop -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Length -gt 1GB } | Sort-Object Length -Descending | Select-Object @{N='SizeGB';E={[math]::Round($_.Length/1GB,2)}},Name,DirectoryName | Format-Table -AutoSize\"}"),
 
     # 3930: check startup programs
     _tc(3930, "What programs start with Windows?",
-        "THOUGHT: G:list startup programs | H:none | N:startup items | T:shell\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.0 --- startup items are runtime data\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: shell with Get-CimInstance Win32_StartupCommand. (Risk: Low, Time: Fast)\n"
+        "Option B: shell with reg query Run keys. (Risk: Low, misses non-registry startups)\n"
+        "Selection: Option A --- CIM query covers registry, startup folder, and all sources.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns startup program names, commands, and locations.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"Get-CimInstance Win32_StartupCommand | Select-Object Name,Command,Location | Format-Table -AutoSize -Wrap\"}\n"
-        "OBSERVATION: Name            Command                                  Location\n----            -------                                  --------\nDiscord         C:\\Users\\treyd\\AppData\\Local\\Discord\\Update.exe --processStart Discord.exe Startup\nOneDrive        C:\\Program Files\\Microsoft OneDrive\\OneDrive.exe /background              HKU\nSecurityHealth  C:\\Windows\\system32\\SecurityHealthSystray.exe                              HKLM\nRealtek HD Audio C:\\Program Files\\Realtek\\Audio\\HDA\\RtkNGUI64.exe                         HKLM\n"
-        "ANSWER: **4 startup programs**:\n\n1. **Discord** — auto-update + launch\n2. **OneDrive** — background sync\n3. **SecurityHealth** — Windows Defender tray\n4. **Realtek HD Audio** — audio manager\n\nDisable any with Task Manager > Startup tab."),
+        "ACTION_INPUT: {\"command\": \"Get-CimInstance Win32_StartupCommand | Select-Object Name,Command,Location | Format-Table -AutoSize -Wrap\"}"),
 
     # 3931: check network adapters
     _tc(3931, "Show my network adapters",
-        "THOUGHT: G:list network adapters | H:none | N:network info | T:shell\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.0 --- network adapter state is runtime data\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: shell with Get-NetAdapter. (Risk: Low, Time: Fast)\n"
+        "Option B: shell with ipconfig /all. (Risk: Low, verbose)\n"
+        "Selection: Option A --- Get-NetAdapter returns clean tabular data with status and speed.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns adapter names, descriptions, status, and link speed.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"Get-NetAdapter | Select-Object Name,InterfaceDescription,Status,LinkSpeed | Format-Table -AutoSize\"}\n"
-        "OBSERVATION: Name         InterfaceDescription              Status LinkSpeed\n----         --------------------              ------ ---------\nEthernet     Realtek Gaming 2.5GbE              Up     2.5 Gbps\nWi-Fi        Intel Wi-Fi 6E AX211              Up     1.2 Gbps\nBluetooth    Bluetooth Device (PAN)             Disconnected 3 Mbps\n"
-        "ANSWER: **3 network adapters**:\n\n| Adapter | Status | Speed |\n|---------|--------|-------|\n| Ethernet (Realtek 2.5GbE) | Up | 2.5 Gbps |\n| Wi-Fi (Intel AX211) | Up | 1.2 Gbps |\n| Bluetooth (PAN) | Disconnected | — |"),
+        "ACTION_INPUT: {\"command\": \"Get-NetAdapter | Select-Object Name,InterfaceDescription,Status,LinkSpeed | Format-Table -AutoSize\"}"),
 
     # 3932: get public IP
     _tc(3932, "What's my public IP?",
-        "THOUGHT: G:get public IP address | H:none | N:external IP | T:shell\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.0 --- public IP is runtime data\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: shell with Invoke-RestMethod to ipify API. (Risk: Low, Time: Fast)\n"
+        "Option B: web_fetch on an IP detection page. (Risk: Low, more data to parse)\n"
+        "Selection: Option A --- ipify returns a clean JSON response with just the IP.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns the public IPv4 address.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"(Invoke-RestMethod -Uri 'https://api.ipify.org?format=json').ip\"}\n"
-        "OBSERVATION: 73.162.45.128\n"
-        "ANSWER: Your public IP is **73.162.45.128**."),
+        "ACTION_INPUT: {\"command\": \"(Invoke-RestMethod -Uri 'https://api.ipify.org?format=json').ip\"}"),
 
     # 3933: check firewall status
     _tc(3933, "Is my firewall on?",
-        "THOUGHT: G:check firewall status | H:none | N:firewall query | T:shell\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.0 --- firewall state is runtime data\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: shell with Get-NetFirewallProfile. (Risk: Low, Time: Fast)\n"
+        "Option B: shell with netsh advfirewall show allprofiles. (Risk: Low, verbose)\n"
+        "Selection: Option A --- Get-NetFirewallProfile returns clean enabled/disabled per profile.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns Domain, Private, and Public profile enabled status.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"Get-NetFirewallProfile | Select-Object Name,Enabled | Format-Table -AutoSize\"}\n"
-        "OBSERVATION: Name    Enabled\n----    -------\nDomain     True\nPrivate    True\nPublic     True\n"
-        "ANSWER: **Firewall is ON** for all profiles:\n- Domain: Enabled\n- Private: Enabled\n- Public: Enabled"),
+        "ACTION_INPUT: {\"command\": \"Get-NetFirewallProfile | Select-Object Name,Enabled | Format-Table -AutoSize\"}"),
 
-    # 3934: check battery (laptop scenario — will show N/A on desktop)
+    # 3934: check battery (laptop scenario --- will show N/A on desktop)
     _tc(3934, "What's my battery level?",
-        "THOUGHT: G:battery level | H:none | N:power query | T:shell\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.5 --- may or may not have a battery depending on hardware\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: shell with Get-CimInstance Win32_Battery conditional. (Risk: Low, Time: Fast)\n"
+        "Option B: shell with powercfg /batteryreport. (Risk: Low, generates a full report)\n"
+        "Selection: Option A --- CIM query with null check gracefully handles desktops.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns battery percentage or 'No battery detected' for desktops.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"$batt = Get-CimInstance Win32_Battery; if ($batt) { \\\"$($batt.EstimatedChargeRemaining)% - $($batt.BatteryStatus)\\\" } else { 'No battery detected (desktop PC)' }\"}\n"
-        "OBSERVATION: No battery detected (desktop PC)\n"
-        "ANSWER: **No battery detected** — you're on a desktop PC with direct power."),
+        "ACTION_INPUT: {\"command\": \"$batt = Get-CimInstance Win32_Battery; if ($batt) { \\\"$($batt.EstimatedChargeRemaining)% - $($batt.BatteryStatus)\\\" } else { 'No battery detected (desktop PC)' }\"}"),
 
     # 3935: check GPU temperature
     _tc(3935, "How hot is my GPU?",
-        "THOUGHT: G:GPU temperature | H:AMD RX 7900 XT | N:temp sensor | T:shell\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.0 --- GPU temperature is runtime data\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: shell with OpenHardwareMonitor CIM query, fallback to rocm-smi. (Risk: Low, Time: Fast)\n"
+        "Option B: shell with rocm-smi only. (Risk: Low, misses non-AMD GPUs)\n"
+        "Selection: Option A --- trying OHM first with rocm-smi fallback covers both paths.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns GPU edge, junction, and memory temperatures in Celsius.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"$gpu = Get-CimInstance -Namespace root/OpenHardwareMonitor -ClassName Sensor -ErrorAction SilentlyContinue | Where-Object { $_.SensorType -eq 'Temperature' -and $_.Name -like '*GPU*' }; if ($gpu) { \\\"GPU: $($gpu.Value)C\\\" } else { rocm-smi --showtemp 2>$null }\"}\n"
-        "OBSERVATION: ============================ ROCm System Management Interface ============================\nGPU[0] : Temperature (Sensor edge) (C): 42.0\nGPU[0] : Temperature (Sensor junction) (C): 45.0\nGPU[0] : Temperature (Sensor memory) (C): 40.0\n"
-        "ANSWER: GPU temps (RX 7900 XT):\n\n| Sensor | Temp |\n|--------|------|\n| Edge | 42°C |\n| Junction | 45°C |\n| Memory | 40°C |\n\nAll within normal range (throttle at ~110°C junction)."),
+        "ACTION_INPUT: {\"command\": \"$gpu = Get-CimInstance -Namespace root/OpenHardwareMonitor -ClassName Sensor -ErrorAction SilentlyContinue | Where-Object { $_.SensorType -eq 'Temperature' -and $_.Name -like '*GPU*' }; if ($gpu) { \\\"GPU: $($gpu.Value)C\\\" } else { rocm-smi --showtemp 2>$null }\"}"),
 
     # 3936: scheduled task query
     _tc(3936, "Do I have any scheduled tasks for backups?",
-        "THOUGHT: G:find backup scheduled tasks | H:none | N:task scheduler query | T:shell\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.0 --- scheduled task inventory is runtime data\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: shell with Get-ScheduledTask filtered by *backup*. (Risk: Low, Time: Fast)\n"
+        "Option B: shell with schtasks /query. (Risk: Low, verbose output)\n"
+        "Selection: Option A --- PowerShell Where-Object gives clean filtered results with next run time.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns backup-related tasks with state and next run time.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"Get-ScheduledTask | Where-Object { $_.TaskName -like '*backup*' -or $_.TaskName -like '*Backup*' } | Select-Object TaskName,State,@{N='NextRun';E={(Get-ScheduledTaskInfo $_.TaskName).NextRunTime}} | Format-Table -AutoSize\"}\n"
-        "OBSERVATION: TaskName              State NextRun\n--------              ----- -------\nDailyProjectBackup    Ready 3/8/2025 2:00:00 AM\nWeeklyFullBackup      Ready 3/9/2025 3:00:00 AM\n"
-        "ANSWER: **2 backup tasks** scheduled:\n\n| Task | Status | Next Run |\n|------|--------|----------|\n| DailyProjectBackup | Ready | Mar 8, 2:00 AM |\n| WeeklyFullBackup | Ready | Mar 9, 3:00 AM |"),
+        "ACTION_INPUT: {\"command\": \"Get-ScheduledTask | Where-Object { $_.TaskName -like '*backup*' -or $_.TaskName -like '*Backup*' } | Select-Object TaskName,State,@{N='NextRun';E={(Get-ScheduledTaskInfo $_.TaskName).NextRunTime}} | Format-Table -AutoSize\"}"),
 
     # 3937: check recent Windows updates
     _tc(3937, "What were the last Windows updates installed?",
-        "THOUGHT: G:recent Windows updates | H:none | N:update history | T:shell\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.0 --- update history is runtime data\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: shell with Get-HotFix sorted by date. (Risk: Low, Time: Fast)\n"
+        "Option B: shell with wmic qfe list. (Risk: Low, wmic is deprecated)\n"
+        "Selection: Option A --- Get-HotFix gives clean KB IDs, descriptions, and install dates.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns last 5 updates with KB IDs, types, and install dates.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"Get-HotFix | Sort-Object InstalledOn -Descending | Select-Object -First 5 HotFixID,Description,InstalledOn | Format-Table -AutoSize\"}\n"
-        "OBSERVATION: HotFixID   Description     InstalledOn\n--------   -----------     -----------\nKB5034765  Security Update  3/5/2025\nKB5034441  Update           2/28/2025\nKB5033375  Security Update  2/15/2025\nKB5032288  Update           1/30/2025\nKB5031455  Security Update  1/15/2025\n"
-        "ANSWER: Last 5 Windows updates:\n\n| KB | Type | Date |\n|----|------|------|\n| KB5034765 | Security Update | Mar 5, 2025 |\n| KB5034441 | Update | Feb 28, 2025 |\n| KB5033375 | Security Update | Feb 15, 2025 |\n| KB5032288 | Update | Jan 30, 2025 |\n| KB5031455 | Security Update | Jan 15, 2025 |"),
+        "ACTION_INPUT: {\"command\": \"Get-HotFix | Sort-Object InstalledOn -Descending | Select-Object -First 5 HotFixID,Description,InstalledOn | Format-Table -AutoSize\"}"),
 
     # 3938: check user accounts
     _tc(3938, "What user accounts exist on this PC?",
-        "THOUGHT: G:list user accounts | H:none | N:user query | T:shell\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.0 --- user account list is runtime data\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: shell with Get-LocalUser. (Risk: Low, Time: Fast)\n"
+        "Option B: shell with net user. (Risk: Low, less detail)\n"
+        "Selection: Option A --- Get-LocalUser shows enabled status and last logon.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns user account names, enabled status, and last logon times.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"Get-LocalUser | Select-Object Name,Enabled,LastLogon | Format-Table -AutoSize\"}\n"
-        "OBSERVATION: Name               Enabled LastLogon\n----               ------- ---------\nAdministrator        False\nDefaultAccount       False\nGuest                False\ntreyd                 True 3/7/2025 8:00:00 AM\nWDAGUtilityAccount   False\n"
-        "ANSWER: **5 accounts** (1 active):\n\n| Account | Enabled | Last Logon |\n|---------|---------|------------|\n| treyd | Yes | Today 8:00 AM |\n| Administrator | No | Never |\n| Guest | No | Never |\n| DefaultAccount | No | Never |\n| WDAGUtilityAccount | No | Never |"),
+        "ACTION_INPUT: {\"command\": \"Get-LocalUser | Select-Object Name,Enabled,LastLogon | Format-Table -AutoSize\"}"),
 
     # 3939: check system uptime details
     _tc(3939, "When was this computer last rebooted?",
-        "THOUGHT: G:last reboot time | H:none | N:uptime/boot time | T:shell\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.0 --- boot time is runtime data\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: shell with Win32_OperatingSystem LastBootUpTime and calculated uptime. (Risk: Low, Time: Fast)\n"
+        "Option B: shell with systeminfo | findstr Boot. (Risk: Low, slower)\n"
+        "Selection: Option A --- CIM query gives precise boot time with uptime calculation.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns last boot timestamp and uptime in days/hours/minutes.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"$boot = (Get-CimInstance Win32_OperatingSystem).LastBootUpTime; $up = (Get-Date) - $boot; \\\"Last boot: $($boot.ToString('yyyy-MM-dd HH:mm:ss'))\\nUptime: $($up.Days)d $($up.Hours)h $($up.Minutes)m\\\"\"}\n"
-        "OBSERVATION: Last boot: 2025-03-04 01:15:33\nUptime: 3d 15h 14m\n"
-        "ANSWER: Last reboot: **March 4, 2025 at 1:15 AM** (uptime: 3 days, 15 hours)."),
+        "ACTION_INPUT: {\"command\": \"$boot = (Get-CimInstance Win32_OperatingSystem).LastBootUpTime; $up = (Get-Date) - $boot; \\\"Last boot: $($boot.ToString('yyyy-MM-dd HH:mm:ss'))\\nUptime: $($up.Days)d $($up.Hours)h $($up.Minutes)m\\\"\"}"),
 ]

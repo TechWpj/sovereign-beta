@@ -1,4 +1,4 @@
-"""Round 5 — Tool Calling Happy Path SFT Examples (Batch 27).
+"""Round 5 --- Tool Calling Happy Path SFT Examples (Batch 27).
 
 Nums 3520-3539 (20 examples).
 Focus: development workflows, data analysis, security tools, system automation.
@@ -6,197 +6,325 @@ Focus: development workflows, data analysis, security tools, system automation.
 
 from typing import Dict, List
 
-from r5_tool_calling_01 import _SYS
-
-
-def _tc(num: int, user: str, trace: str) -> Dict:
-    return {"num": num, "cat": 1, "trace": (
-        f"<|im_start|>system\n{_SYS}<|im_end|>\n"
-        f"<|im_start|>user\n{user}<|im_end|>\n"
-        f"<|im_start|>assistant\n{trace}<|im_end|>"
-    )}
-
-
-def _mt(num: int, user: str, turns: str) -> Dict:
-    return {"num": num, "cat": 1, "trace": (
-        f"<|im_start|>system\n{_SYS}<|im_end|>\n"
-        f"<|im_start|>user\n{user}<|im_end|>\n"
-        f"{turns}"
-    )}
+from r5_common import _SYS_TOOL_CALLING as _SYS, tc as _tc
 
 
 EXAMPLES: List[Dict] = [
 
     # 3520: check git log with stats
     _tc(3520, "Show me what changed in the last 5 commits",
-        "THOUGHT: G:recent git history with stats | H:git repo | N:log | T:shell\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.0 --- git history is project-specific runtime data\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: shell with git log --oneline --stat -5. (Risk: Low, Time: Fast)\n"
+        "Option B: code_execute with subprocess git log. (Risk: Low, Time: Slower)\n"
+        "Selection: Option A --- direct git command is the most natural approach.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns 5 commit summaries with file change stats.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"git log --oneline --stat -5\"}\n"
-        "OBSERVATION: abc1234 Add user authentication\n src/auth.py   | 45 ++++++++++++++++++++++++\n src/routes.py |  8 +++--\n 2 files changed, 49 insertions(+), 4 deletions(-)\n\ndef5678 Fix database connection pooling\n src/db.py | 12 ++++++------\n 1 file changed, 6 insertions(+), 6 deletions(-)\n\nghi9012 Update README with API docs\n README.md | 35 +++++++++++++++++++++++++++++\n 1 file changed, 35 insertions(+)\n\njkl3456 Refactor middleware stack\n src/middleware.py | 28 ++++++++++++--------\n src/app.py        |  5 ++--\n 2 files changed, 20 insertions(+), 13 deletions(-)\n\nmno7890 Add rate limiting\n src/rate_limit.py | 67 ++++++++++++++++++++++++++++++++++++++++\n src/routes.py     |  3 ++\n tests/test_rate.py| 42 +++++++++++++++++++++++++\n 3 files changed, 112 insertions(+)\n"
-        "ANSWER: Last 5 commits:\n\n| Commit | Message | Files | Changes |\n|--------|---------|-------|--------|\n| abc1234 | Add user authentication | 2 | +49/-4 |\n| def5678 | Fix DB connection pooling | 1 | +6/-6 |\n| ghi9012 | Update README with API docs | 1 | +35 |\n| jkl3456 | Refactor middleware | 2 | +20/-13 |\n| mno7890 | Add rate limiting | 3 | +112 |"),
+        "ACTION_INPUT: {\"command\": \"git log --oneline --stat -5\"}"),
 
     # 3521: generate a strong password
     _tc(3521, "Generate a strong 24-character password",
-        "THOUGHT: G:generate strong password | H:none | N:random password | T:code_execute\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.9 --- secrets module usage is well-known\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: code_execute with secrets.choice for cryptographic randomness. (Risk: Low, Time: Fast)\n"
+        "Option B: shell with PowerShell random generation. (Risk: Low, Time: Similar)\n"
+        "Selection: Option A --- Python secrets module is cryptographically secure.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns a 24-character string with mixed case, digits, and special characters.\n\n"
         "ACTION: code_execute\n"
-        "ACTION_INPUT: {\"code\": \"import secrets, string\\nalphabet = string.ascii_letters + string.digits + string.punctuation\\npassword = ''.join(secrets.choice(alphabet) for _ in range(24))\\npassword\"}\n"
-        "OBSERVATION: K#9mR!xP2$vL@7nW4&jF6qYt\n"
-        "ANSWER: Here's a cryptographically secure 24-character password:\n```\nK#9mR!xP2$vL@7nW4&jF6qYt\n```\nIncludes uppercase, lowercase, digits, and special characters."),
+        "ACTION_INPUT: {\"code\": \"import secrets, string\\nalphabet = string.ascii_letters + string.digits + string.punctuation\\npassword = ''.join(secrets.choice(alphabet) for _ in range(24))\\npassword\"}"),
 
     # 3522: check disk SMART status
     _tc(3522, "Check the health of my hard drives",
-        "THOUGHT: G:disk SMART health | H:none | N:disk status | T:shell\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.0 --- disk health is runtime hardware data\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: shell with Get-PhysicalDisk for health status. (Risk: Low, Time: Fast)\n"
+        "Option B: system_map storage query. (Risk: Low, Time: Fast)\n"
+        "Selection: Option A --- Get-PhysicalDisk includes SMART health status directly.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns drive names, types (SSD/HDD), health status, and sizes.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"Get-PhysicalDisk | Select-Object FriendlyName, MediaType, HealthStatus, @{N='SizeGB';E={[math]::Round($_.Size/1GB,0)}} | Format-Table\"}\n"
-        "OBSERVATION: FriendlyName               MediaType HealthStatus SizeGB\n-----------               --------- ------------ ------\nSamsung SSD 990 PRO 2TB   SSD       Healthy        1863\nWD Blue 4TB               HDD       Healthy        3726\n"
-        "ANSWER: Both drives are healthy:\n\n| Drive | Type | Status | Size |\n|-------|------|--------|------|\n| Samsung SSD 990 PRO | SSD | Healthy | 1.8 TB |\n| WD Blue | HDD | Healthy | 3.7 TB |"),
+        "ACTION_INPUT: {\"command\": \"Get-PhysicalDisk | Select-Object FriendlyName, MediaType, HealthStatus, @{N='SizeGB';E={[math]::Round($_.Size/1GB,0)}} | Format-Table\"}"),
 
     # 3523: find duplicate files
     _tc(3523, "Find duplicate files in my Downloads folder",
-        "THOUGHT: G:find duplicate files in Downloads | H:Downloads folder | N:hash comparison | T:code_execute\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.0 --- file contents are runtime data\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: code_execute with hashlib to hash and find duplicates. (Risk: Low, Time: Moderate)\n"
+        "Option B: shell with Get-FileHash pipeline. (Risk: Low, Time: Slower for many files)\n"
+        "Selection: Option A --- Python gives more control over hash comparison logic.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns list of duplicate file groups with sizes.\n\n"
         "ACTION: code_execute\n"
-        "ACTION_INPUT: {\"code\": \"import os, hashlib\\nfrom collections import defaultdict\\ndownloads = os.path.expanduser('~/Downloads')\\nhashes = defaultdict(list)\\nfor f in os.listdir(downloads):\\n    path = os.path.join(downloads, f)\\n    if os.path.isfile(path) and os.path.getsize(path) > 1024:\\n        with open(path, 'rb') as fh:\\n            h = hashlib.md5(fh.read(65536)).hexdigest()\\n        hashes[(h, os.path.getsize(path))].append(f)\\ndupes = {k: v for k, v in hashes.items() if len(v) > 1}\\nresult = []\\nfor (h, size), files in dupes.items():\\n    result.append(f'{size//1024}KB: {files}')\\nresult if result else 'No duplicates found'\"}\n"
-        "OBSERVATION: ['4512768KB: [\"dataset.zip\", \"dataset (1).zip\"]', '870400KB: [\"installer.exe\", \"installer (2).exe\"]', '2048KB: [\"report.pdf\", \"report - Copy.pdf\"]']\n"
-        "ANSWER: Found **3 sets of duplicates** in Downloads:\n\n| Files | Size |\n|-------|------|\n| `dataset.zip` + `dataset (1).zip` | 4.3 GB |\n| `installer.exe` + `installer (2).exe` | 850 MB |\n| `report.pdf` + `report - Copy.pdf` | 2 MB |\n\nRemoving duplicates would save **~5.15 GB**. The numbered copies were likely re-downloaded by the browser."),
+        "ACTION_INPUT: {\"code\": \"import os, hashlib\\nfrom collections import defaultdict\\ndownloads = os.path.expanduser('~/Downloads')\\nhashes = defaultdict(list)\\nfor f in os.listdir(downloads):\\n    path = os.path.join(downloads, f)\\n    if os.path.isfile(path) and os.path.getsize(path) > 1024:\\n        with open(path, 'rb') as fh:\\n            h = hashlib.md5(fh.read(65536)).hexdigest()\\n        hashes[(h, os.path.getsize(path))].append(f)\\ndupes = {k: v for k, v in hashes.items() if len(v) > 1}\\nresult = []\\nfor (h, size), files in dupes.items():\\n    result.append(f'{size//1024}KB: {files}')\\nresult if result else 'No duplicates found'\"}"),
 
     # 3524: set a reminder / scheduled task
     _tc(3524, "Remind me to check the server logs at 5 PM",
-        "THOUGHT: G:set reminder at 5 PM | H:none | N:scheduled notification | T:shell\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.8 --- scheduled task creation is standard PowerShell\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: shell with Register-ScheduledTask for a one-time reminder. (Risk: Low, Time: Fast)\n"
+        "Option B: code_execute with schtasks CLI. (Risk: Low, Time: Similar)\n"
+        "Selection: Option A --- PowerShell cmdlet provides clean task registration.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Creates a scheduled task that triggers a message at 5 PM.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"$action = New-ScheduledTaskAction -Execute 'msg' -Argument '* \\\"Reminder: Check the server logs\\\"\\'\\n$trigger = New-ScheduledTaskTrigger -Once -At '5:00 PM'\\nRegister-ScheduledTask -TaskName 'TitanReminder_ServerLogs' -Action $action -Trigger $trigger -Description 'Sovereign Titan reminder'\"}\n"
-        "OBSERVATION: TaskPath TaskName                   State\n-------- --------                   -----\n\\        TitanReminder_ServerLogs   Ready\n"
-        "ANSWER: Reminder set! You'll get a notification at **5:00 PM** to check the server logs."),
+        "ACTION_INPUT: {\"command\": \"$action = New-ScheduledTaskAction -Execute 'msg' -Argument '* \\\"Reminder: Check the server logs\\\"\\'\\n$trigger = New-ScheduledTaskTrigger -Once -At '5:00 PM'\\nRegister-ScheduledTask -TaskName 'TitanReminder_ServerLogs' -Action $action -Trigger $trigger -Description 'Sovereign Titan reminder'\"}"),
 
     # 3525: look up HTTP status code
     _tc(3525, "What does HTTP status code 418 mean?",
-        "THOUGHT: G:HTTP 418 status code meaning | H:none | N:direct knowledge | T:none (ANSWER directly)\n"
-        "ANSWER: **HTTP 418 — I'm a Teapot**\n\nThis is a joke status code defined in [RFC 2324](https://tools.ietf.org/html/rfc2324) (Hyper Text Coffee Pot Control Protocol). It was an April Fools' joke from 1998.\n\nThe server refuses to brew coffee because it's a teapot. While not a real production status code, many frameworks include it as an Easter egg. Google even returned 418 for `google.com/teapot`."),
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.95 --- HTTP 418 is a well-known RFC joke, stable knowledge\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: Direct ANSWER from parametric knowledge. (Risk: Low, Time: Instant)\n"
+        "Option B: web_search for HTTP 418. (Risk: Low but unnecessary)\n"
+        "Selection: Option A --- this is stable, well-documented RFC knowledge.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "ANSWER: **HTTP 418 --- I'm a Teapot**\n\nThis is a joke status code defined in [RFC 2324](https://tools.ietf.org/html/rfc2324) (Hyper Text Coffee Pot Control Protocol). It was an April Fools' joke from 1998.\n\nThe server refuses to brew coffee because it's a teapot. While not a real production status code, many frameworks include it as an Easter egg. Google even returned 418 for `google.com/teapot`."),
 
     # 3526: convert between number systems
     _tc(3526, "Convert 255 to binary, hex, and octal",
-        "THOUGHT: G:number base conversion | H:integer 255 | N:convert | T:code_execute\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.99 --- number base conversion is deterministic math\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: code_execute with Python bin/hex/oct builtins. (Risk: Zero, Time: Fast)\n"
+        "Option B: calculator. (Risk: Low but doesn't do base conversion)\n"
+        "Selection: Option A --- Python builtins handle all three conversions.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns 0b11111111, 0xff, 0o377.\n\n"
         "ACTION: code_execute\n"
-        "ACTION_INPUT: {\"code\": \"n = 255\\nf'Decimal: {n}\\\\nBinary:  {bin(n)}\\\\nHex:     {hex(n)}\\\\nOctal:   {oct(n)}'\"}\n"
-        "OBSERVATION: Decimal: 255\\nBinary:  0b11111111\\nHex:     0xff\\nOctal:   0o377\n"
-        "ANSWER: **255** in different bases:\n\n| Base | Value |\n|------|-------|\n| Decimal | 255 |\n| Binary | `11111111` (8 bits, all 1s) |\n| Hexadecimal | `FF` |\n| Octal | `377` |"),
+        "ACTION_INPUT: {\"code\": \"n = 255\\nf'Decimal: {n}\\\\nBinary:  {bin(n)}\\\\nHex:     {hex(n)}\\\\nOctal:   {oct(n)}'\"}"),
 
     # 3527: analyze git contributors
     _tc(3527, "Who has contributed the most to this repository?",
-        "THOUGHT: G:git contributor analysis | H:git repo | N:shortlog | T:shell\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.0 --- git contributor data is project-specific\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: shell with git shortlog -sn --all. (Risk: Low, Time: Fast)\n"
+        "Option B: code_execute with subprocess git log parsing. (Risk: Low, Time: Slower)\n"
+        "Selection: Option A --- git shortlog is purpose-built for contributor stats.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns sorted list of contributors with commit counts.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"git shortlog -sn --all | head -10\"}\n"
-        "OBSERVATION:    247  Trey D\n    142  Sarah Chen\n     89  Mike Johnson\n     34  Alex Kumar\n     12  Bot CI\n"
-        "ANSWER: Top contributors by commit count:\n\n| Contributor | Commits |\n|------------|--------|\n| Trey D | 247 |\n| Sarah Chen | 142 |\n| Mike Johnson | 89 |\n| Alex Kumar | 34 |\n| Bot CI | 12 |"),
+        "ACTION_INPUT: {\"command\": \"git shortlog -sn --all | head -10\"}"),
 
     # 3528: merge PDF files
     _tc(3528, "Merge invoice1.pdf and invoice2.pdf into one file",
-        "THOUGHT: G:merge PDF files | H:two PDFs | N:combine | T:code_execute\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.85 --- PyPDF2 merger API is well-documented\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: code_execute with PyPDF2 PdfMerger. (Risk: Low, Time: Fast)\n"
+        "Option B: shell with a PDF CLI tool. (Risk: Medium, tool may not be installed)\n"
+        "Selection: Option A --- PyPDF2 is reliable for PDF merging.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Creates merged_invoices.pdf combining both input files.\n\n"
         "ACTION: code_execute\n"
-        "ACTION_INPUT: {\"code\": \"from PyPDF2 import PdfMerger\\nmerger = PdfMerger()\\nmerger.append('invoice1.pdf')\\nmerger.append('invoice2.pdf')\\nmerger.write('merged_invoices.pdf')\\nmerger.close()\\nimport os\\nf'Created merged_invoices.pdf ({os.path.getsize(\\\"merged_invoices.pdf\\\")//1024} KB)'\"}\n"
-        "OBSERVATION: Created merged_invoices.pdf (245 KB)\n"
-        "ANSWER: Created `merged_invoices.pdf` (245 KB) — both invoices combined into a single PDF."),
+        "ACTION_INPUT: {\"code\": \"from PyPDF2 import PdfMerger\\nmerger = PdfMerger()\\nmerger.append('invoice1.pdf')\\nmerger.append('invoice2.pdf')\\nmerger.write('merged_invoices.pdf')\\nmerger.close()\\nimport os\\nf'Created merged_invoices.pdf ({os.path.getsize(\\\"merged_invoices.pdf\\\")//1024} KB)'\"}"),
 
     # 3529: check website response time
     _tc(3529, "How fast is my website responding?",
-        "THOUGHT: G:website response time | H:website URL | N:latency test | T:code_execute\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.0 --- response time is live runtime data\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: code_execute with requests to measure latency over 5 requests. (Risk: Low, Time: Moderate)\n"
+        "Option B: web_fetch and time it. (Risk: Low but single sample)\n"
+        "Selection: Option A --- multiple requests give avg/min/max for reliable measurement.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns HTTP status, average latency, min and max times.\n\n"
         "ACTION: code_execute\n"
-        "ACTION_INPUT: {\"code\": \"import requests, time\\nurl = 'http://localhost:8000'\\ntimes = []\\nfor _ in range(5):\\n    start = time.time()\\n    r = requests.get(url)\\n    elapsed = (time.time() - start) * 1000\\n    times.append(elapsed)\\navg = sum(times)/len(times)\\nf'Status: {r.status_code}\\\\nAvg: {avg:.0f}ms\\\\nMin: {min(times):.0f}ms\\\\nMax: {max(times):.0f}ms'\"}\n"
-        "OBSERVATION: Status: 200\\nAvg: 42ms\\nMin: 35ms\\nMax: 58ms\n"
-        "ANSWER: Website response times (5 requests to localhost:8000):\n\n| Metric | Value |\n|--------|-------|\n| Status | 200 OK |\n| Average | 42ms |\n| Min | 35ms |\n| Max | 58ms |\n\nResponse times are good for a local server."),
+        "ACTION_INPUT: {\"code\": \"import requests, time\\nurl = 'http://localhost:8000'\\ntimes = []\\nfor _ in range(5):\\n    start = time.time()\\n    r = requests.get(url)\\n    elapsed = (time.time() - start) * 1000\\n    times.append(elapsed)\\navg = sum(times)/len(times)\\nf'Status: {r.status_code}\\\\nAvg: {avg:.0f}ms\\\\nMin: {min(times):.0f}ms\\\\nMax: {max(times):.0f}ms'\"}"),
 
     # 3530: multi-step: set up git hooks
-    _mt(3530, "Set up a pre-commit hook that runs black and pytest",
-        "<|im_start|>assistant\n"
-        "THOUGHT: G:create pre-commit hook with black + pytest | H:git repo | N:hook setup | T:file_write S:1/2\n"
+    _tc(3530, "Set up a pre-commit hook that runs black and pytest",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.85 --- pre-commit config format is well-documented\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: file_write the .pre-commit-config.yaml then shell to install. (Risk: Low, Time: Fast)\n"
+        "Option B: shell to write file and install in one command. (Risk: Medium, quoting issues)\n"
+        "Selection: Option A --- file_write gives clean YAML output, then install separately.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Creates .pre-commit-config.yaml with black and pytest hooks.\n\n"
         "ACTION: file_write\n"
-        "ACTION_INPUT: {\"path\": \".pre-commit-config.yaml\", \"content\": \"repos:\\n  - repo: https://github.com/psf/black\\n    rev: 24.3.0\\n    hooks:\\n      - id: black\\n  - repo: local\\n    hooks:\\n      - id: pytest\\n        name: pytest\\n        entry: pytest tests/ -x -q\\n        language: system\\n        pass_filenames: false\\n        always_run: true\\n\"}\n"
-        "OBSERVATION: File written: .pre-commit-config.yaml (289 bytes)\n"
-        "<|im_end|>\n"
-        "<|im_start|>assistant\n"
-        "THOUGHT: config created | S:2/2 install hooks\n"
-        "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"pip install pre-commit && pre-commit install\"}\n"
-        "OBSERVATION: Successfully installed pre-commit-3.6.2\npre-commit installed at .git/hooks/pre-commit\n"
-        "ANSWER: Pre-commit hooks are set up! On every `git commit`:\n\n1. **Black** will auto-format your Python files\n2. **Pytest** will run your test suite\n\nIf either fails, the commit is blocked. To run manually: `pre-commit run --all-files`\n"
-        "<|im_end|>"),
+        "ACTION_INPUT: {\"path\": \".pre-commit-config.yaml\", \"content\": \"repos:\\n  - repo: https://github.com/psf/black\\n    rev: 24.3.0\\n    hooks:\\n      - id: black\\n  - repo: local\\n    hooks:\\n      - id: pytest\\n        name: pytest\\n        entry: pytest tests/ -x -q\\n        language: system\\n        pass_filenames: false\\n        always_run: true\\n\"}"),
 
     # 3531: check SSL certificate details
     _tc(3531, "Show me the SSL certificate details for python.org",
-        "THOUGHT: G:SSL certificate info for python.org | H:none | N:cert inspection | T:code_execute\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.4 --- SSL cert details change frequently\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: code_execute with ssl + socket for cert inspection. (Risk: Low, Time: Fast)\n"
+        "Option B: encrypted_traffic analyze action. (Risk: Low, Time: Fast)\n"
+        "Selection: Option A --- gives full programmatic access to cert fields.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns subject, issuer, expiry, and SANs for python.org.\n\n"
         "ACTION: code_execute\n"
-        "ACTION_INPUT: {\"code\": \"import ssl, socket\\nfrom datetime import datetime\\nctx = ssl.create_default_context()\\nwith ctx.wrap_socket(socket.socket(), server_hostname='python.org') as s:\\n    s.connect(('python.org', 443))\\n    cert = s.getpeercert()\\n    subject = dict(x[0] for x in cert['subject'])\\n    issuer = dict(x[0] for x in cert['issuer'])\\n    expires = cert['notAfter']\\n    sans = [x[1] for x in cert.get('subjectAltName', [])]\\n    f'Subject: {subject[\\\"commonName\\\"]}\\\\nIssuer: {issuer[\\\"organizationName\\\"]}\\\\nExpires: {expires}\\\\nSANs: {sans}'\"}\n"
-        "OBSERVATION: Subject: python.org\\nIssuer: Let's Encrypt\\nExpires: Jun 15 23:59:59 2025 GMT\\nSANs: ['python.org', 'www.python.org', 'docs.python.org', 'pypi.python.org']\n"
-        "ANSWER: SSL certificate for python.org:\n\n| Field | Value |\n|-------|-------|\n| Subject | python.org |\n| Issuer | Let's Encrypt |\n| Expires | June 15, 2025 |\n| Domains | python.org, www.python.org, docs.python.org, pypi.python.org |"),
+        "ACTION_INPUT: {\"code\": \"import ssl, socket\\nfrom datetime import datetime\\nctx = ssl.create_default_context()\\nwith ctx.wrap_socket(socket.socket(), server_hostname='python.org') as s:\\n    s.connect(('python.org', 443))\\n    cert = s.getpeercert()\\n    subject = dict(x[0] for x in cert['subject'])\\n    issuer = dict(x[0] for x in cert['issuer'])\\n    expires = cert['notAfter']\\n    sans = [x[1] for x in cert.get('subjectAltName', [])]\\n    f'Subject: {subject[\\\"commonName\\\"]}\\\\nIssuer: {issuer[\\\"organizationName\\\"]}\\\\nExpires: {expires}\\\\nSANs: {sans}'\"}"),
 
     # 3532: calculate file checksum
     _tc(3532, "Verify the checksum of my downloaded ISO file",
-        "THOUGHT: G:calculate file checksum | H:ISO file | N:hash verification | T:shell\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.0 --- file hash is runtime data specific to the file\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: shell with Get-FileHash SHA256. (Risk: Low, Time: Moderate for large file)\n"
+        "Option B: code_execute with hashlib. (Risk: Low, Time: Similar)\n"
+        "Selection: Option A --- PowerShell Get-FileHash is purpose-built for this.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns SHA256 hash string for the ISO file.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"(Get-FileHash ubuntu-24.04-desktop-amd64.iso -Algorithm SHA256).Hash\"}\n"
-        "OBSERVATION: 81FBE04D6B1C0E78A0F9E1F5B79F21AA9B5C4F6E2D8A3B7C0E1F4D5A6B8C9E0\n"
-        "ANSWER: SHA256 checksum of `ubuntu-24.04-desktop-amd64.iso`:\n```\n81FBE04D6B1C0E78A0F9E1F5B79F21AA9B5C4F6E2D8A3B7C0E1F4D5A6B8C9E0\n```\n\nCompare this with the official checksum from Ubuntu's download page to verify the file hasn't been tampered with."),
+        "ACTION_INPUT: {\"command\": \"(Get-FileHash ubuntu-24.04-desktop-amd64.iso -Algorithm SHA256).Hash\"}"),
 
     # 3533: run a specific pytest test
     _tc(3533, "Run just the test_login function from the auth tests",
-        "THOUGHT: G:run specific pytest test | H:test file | N:execute single test | T:shell\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.0 --- test results are runtime data\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: shell with pytest specific test selector. (Risk: Low, Time: Fast)\n"
+        "Option B: code_execute with subprocess pytest. (Risk: Low, Time: Slightly slower)\n"
+        "Selection: Option A --- pytest :: selector syntax is the standard way.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns PASSED or FAILED for test_login with execution time.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"pytest tests/test_auth.py::test_login -v\"}\n"
-        "OBSERVATION: tests/test_auth.py::test_login PASSED                     [100%]\n\n1 passed in 0.34s\n"
-        "ANSWER: `test_login` passed (0.34 seconds)."),
+        "ACTION_INPUT: {\"command\": \"pytest tests/test_auth.py::test_login -v\"}"),
 
     # 3534: open Discord
     _tc(3534, "Open Discord",
-        "THOUGHT: G:open Discord | H:none | N:launch app | T:system_control\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.85 --- Discord is a known application, launch is standard\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: system_control launch Discord. (Risk: Low, Time: Fast)\n"
+        "Option B: shell Start-Process. (Risk: Low, Time: Similar)\n"
+        "Selection: Option A --- system_control is purpose-built for app launches.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Discord launches and returns a PID.\n\n"
         "ACTION: system_control\n"
-        "ACTION_INPUT: {\"action\": \"launch\", \"target\": \"Discord\"}\n"
-        "OBSERVATION: Launched Discord (PID: 22140)\n"
-        "ANSWER: Discord is open."),
+        "ACTION_INPUT: {\"action\": \"launch\", \"target\": \"Discord\"}"),
 
     # 3535: search the web for a technical answer
     _tc(3535, "What's the latest stable version of Node.js?",
-        "THOUGHT: G:latest Node.js stable version | H:none | N:web search | T:web_search\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.3 --- software versions change frequently\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: web_search for latest Node.js LTS. (Risk: Low, Time: Fast)\n"
+        "Option B: web_fetch nodejs.org directly. (Risk: Low, Time: Similar)\n"
+        "Selection: Option A --- web_search gives concise version info.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns current LTS version number and release date.\n\n"
         "ACTION: web_search\n"
-        "ACTION_INPUT: {\"query\": \"latest stable Node.js LTS version 2025\"}\n"
-        "OBSERVATION: Node.js v22.14.0 (LTS) is the current long-term support version. Released March 2025.\n"
-        "ANSWER: The latest stable (LTS) version of Node.js is **v22.14.0** (released March 2025). Download from nodejs.org or update via nvm: `nvm install --lts`"),
+        "ACTION_INPUT: {\"query\": \"latest stable Node.js LTS version 2025\"}"),
 
     # 3536: encode/decode URL
     _tc(3536, "URL encode this string: Hello World! How are you?",
-        "THOUGHT: G:URL encode string | H:text | N:encode | T:code_execute\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.95 --- URL encoding rules are deterministic\n"
+        "TEMPORAL VARIANCE: LOW\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: code_execute with urllib.parse.quote. (Risk: Zero, Time: Fast)\n"
+        "Option B: Direct ANSWER from parametric knowledge. (Risk: Low, might misquote)\n"
+        "Selection: Option A --- let Python handle the exact encoding.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns Hello%20World%21%20How%20are%20you%3F.\n\n"
         "ACTION: code_execute\n"
-        "ACTION_INPUT: {\"code\": \"from urllib.parse import quote\\nresult = quote('Hello World! How are you?')\\nresult\"}\n"
-        "OBSERVATION: Hello%20World%21%20How%20are%20you%3F\n"
-        "ANSWER: URL encoded:\n```\nHello%20World%21%20How%20are%20you%3F\n```"),
+        "ACTION_INPUT: {\"code\": \"from urllib.parse import quote\\nresult = quote('Hello World! How are you?')\\nresult\"}"),
 
     # 3537: check if a website is down
     _tc(3537, "Is github.com down?",
-        "THOUGHT: G:check if github.com is accessible | H:none | N:HTTP check | T:web_fetch\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.0 --- website availability is real-time data\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: web_fetch github.com and check response. (Risk: Low, Time: Fast)\n"
+        "Option B: web_search for GitHub status. (Risk: Low, Time: Similar)\n"
+        "Selection: Option A --- direct fetch is the most reliable check.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns page title confirming GitHub is up, or error if down.\n\n"
         "ACTION: web_fetch\n"
-        "ACTION_INPUT: {\"url\": \"https://github.com\", \"extract_text\": true}\n"
-        "OBSERVATION: GitHub: Let's build from here · GitHub\n"
-        "ANSWER: **GitHub is up and responding normally.** The homepage loaded successfully."),
+        "ACTION_INPUT: {\"url\": \"https://github.com\", \"extract_text\": true}"),
 
     # 3538: show environment variables
     _tc(3538, "Show me the PATH environment variable",
-        "THOUGHT: G:show PATH env var | H:none | N:env variable | T:shell\n"
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.0 --- environment variables are system-specific\n"
+        "TEMPORAL VARIANCE: HIGH\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: shell to split and display PATH entries. (Risk: Low, Time: Fast)\n"
+        "Option B: code_execute with os.environ. (Risk: Low, Time: Similar)\n"
+        "Selection: Option A --- PowerShell split gives clean per-line output.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Returns list of directories in PATH, one per line.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"$env:PATH -split ';' | Where-Object {$_} | ForEach-Object { $_ }\"}\n"
-        "OBSERVATION: C:\\Windows\\system32\nC:\\Windows\nC:\\Program Files\\AMD\\ROCm\\7.1\\bin\nC:\\Program Files\\nodejs\nC:\\Users\\treyd\\AppData\\Local\\Programs\\Python\\Python312\\Scripts\nC:\\Users\\treyd\\AppData\\Local\\Programs\\Python\\Python312\nC:\\Program Files\\Git\\cmd\nC:\\Users\\treyd\\.cargo\\bin\n"
-        "ANSWER: Your PATH includes:\n\n| Path | Purpose |\n|------|--------|\n| `C:\\Windows\\system32` | Windows system |\n| `C:\\Program Files\\AMD\\ROCm\\7.1\\bin` | AMD ROCm GPU tools |\n| `C:\\Program Files\\nodejs` | Node.js |\n| `Python312\\Scripts` + `Python312` | Python 3.12 |\n| `C:\\Program Files\\Git\\cmd` | Git |\n| `.cargo\\bin` | Rust tools |"),
+        "ACTION_INPUT: {\"command\": \"$env:PATH -split ';' | Where-Object {$_} | ForEach-Object { $_ }\"}"),
 
     # 3539: multi-step: create a database backup and verify it
-    _mt(3539, "Back up my PostgreSQL database",
-        "<|im_start|>assistant\n"
-        "THOUGHT: G:backup PostgreSQL database | H:PostgreSQL | N:pg_dump, verify | T:shell S:1/2\n"
+    _tc(3539, "Back up my PostgreSQL database",
+        "[SYSTEM 2: EPISTEMIC CONFIDENCE ENGINE]\n"
+        "PARAMETRIC CONFIDENCE: 0.7 --- pg_dump syntax is well-known, but DB state varies\n"
+        "TEMPORAL VARIANCE: MEDIUM\n\n"
+        "[SYSTEM 2: TEST-TIME COMPUTE]\n"
+        "Option A: shell with pg_dump to create compressed backup. (Risk: Low, Time: Moderate)\n"
+        "Option B: code_execute with subprocess pg_dump. (Risk: Low, Time: Similar)\n"
+        "Selection: Option A --- direct shell command with timestamp in filename.\n\n"
+        "[INTEGRITY CHECK]\n"
+        "No omissions detected.\n\n"
+        "[PREDICTIVE ANCHOR]\n"
+        "PREDICTION: Creates timestamped .dump file and reports the filename.\n\n"
         "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"$timestamp = Get-Date -Format 'yyyyMMdd_HHmmss'; pg_dump -U postgres -d myapp -F c -f \\\"backup_${timestamp}.dump\\\"; echo \\\"Backup: backup_${timestamp}.dump\\\"\"}\n"
-        "OBSERVATION: Backup: backup_20250307_153042.dump\n"
-        "<|im_end|>\n"
-        "<|im_start|>assistant\n"
-        "THOUGHT: backup created | S:2/2 verify it's valid\n"
-        "ACTION: shell\n"
-        "ACTION_INPUT: {\"command\": \"pg_restore --list backup_20250307_153042.dump | Select-Object -First 5; (Get-Item backup_20250307_153042.dump).Length / 1MB\"}\n"
-        "OBSERVATION: ; Archive created at 2025-03-07 15:30:42\n;     dbname: myapp\n;     TOC Entries: 42\n;     Compression: -1\n; Selected TOC Entries: 42\n24.6\n"
-        "ANSWER: Database backup completed and verified:\n\n| Detail | Value |\n|--------|-------|\n| File | `backup_20250307_153042.dump` |\n| Size | 24.6 MB |\n| Format | Custom (compressed) |\n| Tables | 42 entries |\n\nRestore with: `pg_restore -U postgres -d myapp backup_20250307_153042.dump`\n"
-        "<|im_end|>"),
+        "ACTION_INPUT: {\"command\": \"$timestamp = Get-Date -Format 'yyyyMMdd_HHmmss'; pg_dump -U postgres -d myapp -F c -f \\\"backup_${timestamp}.dump\\\"; echo \\\"Backup: backup_${timestamp}.dump\\\"\"}"),
 ]
