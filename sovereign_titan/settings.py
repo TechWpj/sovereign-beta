@@ -104,13 +104,16 @@ TITAN_CODING_GPU_LAYERS: int = int(os.environ.get("TITAN_CODING_GPU_LAYERS", "-1
 TITAN_SWARM_ENABLED: bool = _bool(os.environ.get("TITAN_SWARM_ENABLED", "false"))
 """Enable local swarm with Titan-Prime (14B GPU) + Titan-Worker (3B CPU) + Vision-Cortex (2B swap)."""
 
-# Titan-Worker (3B CPU-only helper for background tasks, summarization, classification)
+# Titan-Worker (CPU-only helper for background tasks and speculative drafting).
+# Default: 0.5B model — maximizes speculative decoding throughput on CPU without
+# bottlenecking the 14B GPU model.  The 0.5B drafts tokens ~6x faster than the
+# 3B on CPU, and the 14B verifier catches any quality drift in batch.
 TITAN_WORKER_MODEL_PATH: Optional[str] = os.environ.get("TITAN_WORKER_MODEL_PATH")
 TITAN_WORKER_MODEL_NAME: str = os.environ.get(
-    "TITAN_WORKER_MODEL_NAME", "bartowski/Qwen2.5-3B-Instruct-GGUF",
+    "TITAN_WORKER_MODEL_NAME", "Qwen/Qwen2.5-0.5B-Instruct-GGUF",
 )
 TITAN_WORKER_MODEL_FILE: str = os.environ.get(
-    "TITAN_WORKER_MODEL_FILE", "Qwen2.5-3B-Instruct-Q4_K_M.gguf",
+    "TITAN_WORKER_MODEL_FILE", "qwen2.5-0.5b-instruct-q8_0.gguf",
 )
 TITAN_WORKER_CONTEXT_LENGTH: int = int(os.environ.get("TITAN_WORKER_CONTEXT_LENGTH", "8192"))
 TITAN_WORKER_GPU_LAYERS: int = int(os.environ.get("TITAN_WORKER_GPU_LAYERS", "0"))

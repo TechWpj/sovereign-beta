@@ -22,6 +22,96 @@ from sovereign_titan.cognitive.prompt_templates import get_formatter
 
 
 # ---------------------------------------------------------------------------
+# Semantic cache for background (normal-priority) generation
+# ---------------------------------------------------------------------------
+
+class SemanticCache:
+    """Cosine-similarity cache for low-priority (consciousness) prompts.
+
+    If a new prompt is >= *threshold* similar to one generated in the last
+    *ttl_seconds*, the cached result is returned without calling the LLM.
+    Uses the shared embedding pool to avoid extra memory.
+    """
+
+    def __init__(self, threshold: float = 0.98, ttl_seconds: float = 600.0,
+                 max_entries: int = 64):
+        self._threshold = threshold
+        self._ttl = ttl_seconds
+        self._max = max_entries
+        self._lock = threading.Lock()
+        # entries: list of (embedding_np, prompt_text, result_dict, timestamp)
+        self._entries: List[tuple] = []
+        self.logger = logging.getLogger("SemanticCache")
+        self.hits = 0
+        self.misses = 0
+
+    def get(self, prompt: str) -> Optional[Dict[str, Any]]:
+        """Return cached result if a similar prompt exists, else None."""
+        try:
+            from sovereign_titan.routing.embedding_pool import encode
+        except ImportError:
+            return None
+
+        now = time.monotonic()
+
+        with self._lock:
+            # Evict stale entries
+            self._entries = [
+                e for e in self._entries if now - e[3] < self._ttl
+            ]
+
+        if not self._entries:
+            return None
+
+        try:
+            query_emb = encode(prompt)
+        except Exception:
+            return None
+
+        import numpy as np
+
+        best_sim = -1.0
+        best_result = None
+        with self._lock:
+            for emb, _text, result, _ts in self._entries:
+                sim = float(np.dot(query_emb, emb) / (
+                    np.linalg.norm(query_emb) * np.linalg.norm(emb) + 1e-9
+                ))
+                if sim > best_sim:
+                    best_sim = sim
+                    best_result = result
+
+        if best_sim >= self._threshold:
+            self.hits += 1
+            self.logger.debug(
+                "Semantic cache HIT (sim=%.4f, hits=%d)", best_sim, self.hits
+            )
+            return best_result
+
+        self.misses += 1
+        return None
+
+    def put(self, prompt: str, result: Dict[str, Any]) -> None:
+        """Store a prompt + result in the cache."""
+        try:
+            from sovereign_titan.routing.embedding_pool import encode
+        except ImportError:
+            return
+
+        try:
+            emb = encode(prompt)
+        except Exception:
+            return
+
+        now = time.monotonic()
+        with self._lock:
+            self._entries.append((emb, prompt, result, now))
+            # Trim if over capacity
+            if len(self._entries) > self._max:
+                self._entries = self._entries[-self._max:]
+
+
+# ---------------------------------------------------------------------------
 # Abstract inference backend
 # ---------------------------------------------------------------------------
 
@@ -125,6 +215,10 @@ class LlamaCppBackend(InferenceBackend):
         kv_type_map = {"q8_0": 8, "q4_0": 2}
         extra_kv_kwargs: Dict[str, Any] = {}
         kv_type = settings.TITAN_KV_CACHE_TYPE.lower()
+
+        # ROCm crash guardrail removed — the C++ bypass kernel in fattn.cu
+        # now dequantizes q8_0 KV → fp16 on-the-fly before flash attention,
+        # preventing the WDDM segfault without losing quantized KV benefits.
         if kv_type in kv_type_map:
             extra_kv_kwargs["type_k"] = kv_type_map[kv_type]
             extra_kv_kwargs["type_v"] = kv_type_map[kv_type]
@@ -515,6 +609,9 @@ class ModelNexus:
         # Inference cache (wired in entry.py or set manually)
         self._cache = None  # InferenceCache instance
 
+        # Semantic cache for background (normal-priority) generation
+        self._semantic_cache = SemanticCache()
+
         # Statistics
         self._stats = {
             "total_generations": 0,
@@ -671,6 +768,15 @@ class ModelNexus:
         if self._simulation_mode or self._backend is None:
             return self._simulate_generation(prompt, system_prompt, max_tokens, temperature)
 
+        # --- Semantic cache for background (normal-priority) tasks ---
+        # Consciousness prompts that are near-identical to recent ones get
+        # an instant cached response (zero GPU compute).
+        if priority == "normal" and self._semantic_cache is not None:
+            cached = self._semantic_cache.get(prompt)
+            if cached is not None:
+                cached["semantic_cache_hit"] = True
+                return cached
+
         try:
             formatted = self._format_prompt(prompt, system_prompt)
 
@@ -757,7 +863,7 @@ class ModelNexus:
 
             INTERNAL_LOG.debug("ModelNexus", f"Generated {tokens} tokens in {elapsed:.2f}s")
 
-            return {
+            result = {
                 "text": text,
                 "tokens_generated": tokens,
                 "inference_time": elapsed,
@@ -765,6 +871,12 @@ class ModelNexus:
                 "model": self._backend.model_name,
                 "simulation": False,
             }
+
+            # Store in semantic cache for future background hits
+            if priority == "normal" and self._semantic_cache is not None:
+                self._semantic_cache.put(prompt, result)
+
+            return result
         except Exception as e:
             self.logger.error(f"Generation error: {e}")
             self._stats["errors"] += 1

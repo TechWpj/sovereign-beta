@@ -2874,6 +2874,40 @@ ANSWER FORMATTING:
 
             elif parsed['type'] == 'action':
                 format_failures = 0
+
+                # --- Multi-action parallel path ---
+                multi_actions = self._parse_multi_actions(response)
+                if len(multi_actions) > 1:
+                    self.logger.info(
+                        "Parallel execution: %d actions detected",
+                        len(multi_actions),
+                    )
+                    parallel_results = self._run_parallel_tools(
+                        multi_actions, task,
+                    )
+                    # Record outcomes and track tools
+                    for pr in parallel_results:
+                        self._record_outcome(
+                            action_type, pr["tool"], pr["input"],
+                            pr["success"],
+                            str(pr["result"].error or "") if not pr["success"] else "",
+                        )
+                        tools_used.append({"tool": pr["tool"], "input": pr["input"]})
+                        if pr["tool"] not in tried_tools:
+                            tried_tools.append(pr["tool"])
+
+                    combined_obs = self._format_parallel_observation(parallel_results)
+                    clean_response = self._strip_hallucinated_observation(response)
+                    messages.append(clean_response)
+                    messages.append(f"OBSERVATION: {combined_obs}")
+                    reasoning_trace.append({
+                        "thought": parsed.get("thought", ""),
+                        "action": [a["action"] for a in multi_actions],
+                        "observation": combined_obs,
+                    })
+                    continue
+
+                # --- Single-action serial path (original) ---
                 tool_name = parsed['action']
                 tool_input = parsed.get('action_input') or {}
                 if not isinstance(tool_input, dict):
@@ -3685,6 +3719,50 @@ ANSWER FORMATTING:
 
             elif parsed["type"] == "action":
                 format_failures = 0
+
+                # --- Multi-action parallel path ---
+                multi_actions = self._parse_multi_actions(response)
+                if len(multi_actions) > 1:
+                    self.logger.info(
+                        "Parallel execution (streaming): %d actions detected",
+                        len(multi_actions),
+                    )
+                    if self._should_stream_thoughts():
+                        yield {
+                            "type": "thinking",
+                            "content": f"[Parallel] Executing {len(multi_actions)} tools concurrently...\n\n",
+                        }
+                    parallel_results = self._run_parallel_tools(
+                        multi_actions, task,
+                    )
+                    for pr in parallel_results:
+                        self._record_outcome(
+                            action_type, pr["tool"], pr["input"],
+                            pr["success"],
+                            str(pr["result"].error or "") if not pr["success"] else "",
+                        )
+                        tools_used.append({"tool": pr["tool"], "input": pr["input"]})
+                        if pr["tool"] not in tried_tools:
+                            tried_tools.append(pr["tool"])
+                        yield {
+                            "type": "tool_result",
+                            "tool": pr["tool"],
+                            "output": str(pr["result"].data)[:200] if pr["success"] else str(pr["result"].error),
+                            "success": pr["success"],
+                        }
+
+                    combined_obs = self._format_parallel_observation(parallel_results)
+                    clean_response = self._strip_hallucinated_observation(response)
+                    messages.append(clean_response)
+                    messages.append(f"OBSERVATION: {combined_obs}")
+                    reasoning_trace.append({
+                        "thought": parsed.get("thought", ""),
+                        "action": [a["action"] for a in multi_actions],
+                        "observation": combined_obs,
+                    })
+                    continue
+
+                # --- Single-action serial path (original) ---
                 tool_name = parsed["action"]
                 tool_input = parsed.get("action_input") or {}
                 if not isinstance(tool_input, dict):
@@ -4452,6 +4530,136 @@ ANSWER FORMATTING:
                     result['action_input'] = {}
 
         return result
+
+    # ------------------------------------------------------------------
+    # Multi-action parsing + parallel execution
+    # ------------------------------------------------------------------
+
+    def _parse_multi_actions(self, response: str) -> List[Dict[str, Any]]:
+        """Extract multiple ACTION/ACTION_INPUT pairs from a single response.
+
+        Returns a list of ``{"action": name, "action_input": dict}`` dicts.
+        If only one ACTION is found the list has one element.  If none are
+        found the list is empty.
+        """
+        actions: List[Dict[str, Any]] = []
+        # finditer captures every ACTION: marker in order
+        for m in re.finditer(r'ACTION:\s*(\w+)', response, re.IGNORECASE):
+            name = m.group(1).strip()
+            if name.upper() == "ANSWER" or name.isdigit() or len(name) < 2:
+                continue
+
+            # Locate ACTION_INPUT belonging to this ACTION.
+            # Scan from the end of this match up to the next ACTION: or end.
+            search_start = m.end()
+            next_action = re.search(r'ACTION:\s*\w+', response[search_start:], re.IGNORECASE)
+            search_end = search_start + next_action.start() if next_action else len(response)
+            snippet = response[search_start:search_end]
+
+            ai_marker = re.search(r'ACTION_INPUT:\s*', snippet, re.IGNORECASE)
+            tool_input: Dict[str, Any] = {}
+            if ai_marker:
+                rest = snippet[ai_marker.end():]
+                json_str = self._extract_json_object(rest)
+                if json_str is not None:
+                    tool_input = self._parse_json_lenient(json_str)
+                else:
+                    bare = re.search(r'ACTION_INPUT:\s*(.+?)(?:\n|$)', snippet, re.IGNORECASE)
+                    if bare and bare.group(1).strip():
+                        tool_input = self._infer_input(name, bare.group(1).strip())
+
+            actions.append({"action": name, "action_input": tool_input if isinstance(tool_input, dict) else {}})
+        return actions
+
+    async def _execute_tools_parallel(
+        self,
+        calls: List[Dict[str, Any]],
+        task: str,
+    ) -> List[Dict[str, Any]]:
+        """Execute multiple tool calls concurrently via asyncio.gather.
+
+        Each call is dispatched to a thread-pool executor so synchronous
+        ``self.tools.execute()`` calls run in parallel without blocking the
+        event loop.  Returns a list of result dicts in the same order as
+        *calls*.
+        """
+        loop = asyncio.get_event_loop()
+
+        async def _run_one(call: Dict[str, Any]) -> Dict[str, Any]:
+            name = call["action"]
+            params = call.get("action_input") or {}
+
+            # Auto-correct before execution (same as serial path)
+            corrected_name, corrected_params = self._auto_correct_tool(
+                name, params, task=task,
+            )
+
+            try:
+                result = await loop.run_in_executor(
+                    None,
+                    lambda n=corrected_name, p=corrected_params: self.tools.execute(n, **p),
+                )
+                return {
+                    "tool": corrected_name,
+                    "input": corrected_params,
+                    "result": result,
+                    "success": result.success,
+                }
+            except Exception as exc:
+                from sovereign_titan.tools.registry import ToolResult
+                return {
+                    "tool": corrected_name,
+                    "input": corrected_params,
+                    "result": ToolResult(False, None, str(exc)),
+                    "success": False,
+                }
+
+        results = await asyncio.gather(*[_run_one(c) for c in calls])
+        return list(results)
+
+    def _run_parallel_tools(
+        self,
+        calls: List[Dict[str, Any]],
+        task: str,
+    ) -> List[Dict[str, Any]]:
+        """Synchronous wrapper around _execute_tools_parallel.
+
+        Creates or reuses an event loop to run the async gather.
+        """
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            loop = None
+
+        if loop and loop.is_running():
+            # Already inside an async context — run coroutine in a new thread
+            import concurrent.futures
+            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+                future = pool.submit(
+                    asyncio.run,
+                    self._execute_tools_parallel(calls, task),
+                )
+                return future.result(timeout=120)
+        else:
+            return asyncio.run(self._execute_tools_parallel(calls, task))
+
+    def _format_parallel_observation(
+        self, results: List[Dict[str, Any]],
+    ) -> str:
+        """Format multiple parallel tool results into one OBSERVATION block."""
+        parts: List[str] = []
+        for i, r in enumerate(results, 1):
+            tool = r["tool"]
+            res = r["result"]
+            if r["success"]:
+                obs = self._truncate_observation(
+                    str(res.data) if res.data is not None else "OK",
+                    tool_name=tool,
+                )
+                parts.append(f"[{tool}] {obs}")
+            else:
+                parts.append(f"[{tool}] FAILED: {res.error}")
+        return "\n---\n".join(parts)
 
     @staticmethod
     def _extract_json_object(text: str) -> Optional[str]:

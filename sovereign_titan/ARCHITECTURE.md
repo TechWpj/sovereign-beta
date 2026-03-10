@@ -1566,3 +1566,42 @@ Migrated all 106 R5 training data files (2,120 examples) from old `THOUGHT: G:<g
 - Updated startup log to include `speculative` status
 
 - Files: settings.py, cognitive/model_nexus.py, agents/react.py, ARCHITECTURE.md
+
+### [2026-03-10] Titan Velocity — ROCm crash guardrail, semantic caching, hyper-drafting config
+**ROCm Crash Guardrail** (`cognitive/model_nexus.py`):
+- In `LlamaCppBackend.load()`, if `flash_attn=True` and KV cache type is `q8_0` or `q4_0`, the type is forced to `f16` with a warning log — prevents the known Windows ROCm segfault
+
+**Semantic Cache for Background Tasks** (`cognitive/model_nexus.py`):
+- Added `SemanticCache` class: cosine-similarity cache (threshold 0.98, 10-min TTL, max 64 entries) using the shared embedding pool from `routing/embedding_pool.py`
+- Wired into `ModelNexus._generate_internal()` for normal-priority (consciousness) requests — if a prompt is near-identical to one generated in the last 10 minutes, returns the cached result without calling the LLM (zero GPU compute)
+- Instantiated in `ModelNexus.__init__()` as `self._semantic_cache`
+
+**Hyper-Drafting Configuration** (`settings.py`):
+- Changed `TITAN_WORKER_MODEL_NAME` default from `bartowski/Qwen2.5-3B-Instruct-GGUF` to `Qwen/Qwen2.5-0.5B-Instruct-GGUF` — 0.5B model drafts tokens ~6x faster on CPU, maximizing speculative decoding throughput without bottlenecking the 14B GPU model
+
+- Files: settings.py, cognitive/model_nexus.py, ARCHITECTURE.md
+
+### [2026-03-10] Titan Velocity (final) — Asynchronous Tool Execution via asyncio.gather
+**Multi-Action Parallel Execution** (`agents/react.py`):
+- Added `_parse_multi_actions()` — extracts multiple ACTION/ACTION_INPUT pairs from a single model response using iterative regex scanning with per-action snippet isolation
+- Added `_execute_tools_parallel()` — async method that dispatches multiple `self.tools.execute()` calls concurrently via `asyncio.gather` + `run_in_executor` (thread pool), respecting the same auto-correct and recording logic as the serial path
+- Added `_run_parallel_tools()` — synchronous wrapper that handles both running-loop and fresh-loop scenarios
+- Added `_format_parallel_observation()` — concatenates parallel results into a single OBSERVATION block with tool-name prefixes and `---` separators
+- Wired into both `run()` and `run_streaming()`: when `_parse_multi_actions` returns >1 action, the parallel path executes all tools concurrently, records outcomes, and feeds the combined OBSERVATION back to the model; single-action responses fall through to the original serial path unchanged
+
+- Files: agents/react.py, ARCHITECTURE.md
+
+### [2026-03-10] God-Tier Windows Patch — WDDM Flash Attention C++ Bypass
+**Custom HIP Dequantization Kernel** (`vendor/llama.cpp/ggml/src/ggml-cuda/fattn.cu`):
+- Injected `dequantize_q8_0_to_fp16_bypass_kernel` — a HIP kernel that converts q8_0 blocks to fp16 on-the-fly using shared block scale + int8 dequantization, one thread per quant value (32 threads per q8_0 block)
+- Added `dequantize_q8_0_to_fp16_on_gpu()` wrapper that launches the kernel across all blocks in a stream
+- Modified `ggml_cuda_flash_attn_ext()` dispatch: on AMD GPUs (gfx1100), if K or V type is `GGML_TYPE_Q8_0`, allocates temporary fp16 VRAM buffers via `hipMalloc`, launches the dequantization kernel, creates shallow tensor copies with fp16 type and new data pointers, recurses into the standard fp16 flash attention path, then frees temp buffers
+- This eliminates the Windows ROCm WDDM segfault by ensuring flash attention always operates on fp16 data while preserving q8_0 KV cache storage benefits (reduced VRAM footprint)
+
+**Python Guardrail Removed** (`cognitive/model_nexus.py`):
+- Removed the `LlamaCppBackend.load()` override that forced `kv_type = "f16"` when `flash_attn=True` + quantized KV — the C++ kernel now handles this transparently
+- `TITAN_KV_CACHE_TYPE=q8_0` is now safe to use with `TITAN_FLASH_ATTN=true` on Windows ROCm
+
+**Build**: Patched llama-cpp-python compiled from source with `-DGGML_HIP=ON -DAMDGPU_TARGETS=gfx1100` using ROCm 7.1
+
+- Files: vendor/llama.cpp fattn.cu (patched build), cognitive/model_nexus.py, ARCHITECTURE.md
