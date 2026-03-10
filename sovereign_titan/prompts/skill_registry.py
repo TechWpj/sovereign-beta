@@ -1,6 +1,6 @@
 """SkillRegistry — discovers *skill*.txt files and matches user queries to skills.
 
-Skill files live in the project root and follow a convention:
+Skill files live in ``sovereign_titan/prompts/skills/`` and follow a convention:
   - Filename ends with ``skill.txt`` (e.g., ``researchskill.txt``)
   - YAML frontmatter with ``name:`` and ``description:`` fields
   - The description contains trigger conditions and example queries
@@ -22,9 +22,9 @@ from typing import Dict, List, Optional, Tuple
 logger = logging.getLogger("SkillRegistry")
 
 # ---------------------------------------------------------------------------
-# Project root (three levels up from this file)
+# Skills directory (sibling to this file)
 # ---------------------------------------------------------------------------
-_PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
+_SKILLS_DIR = Path(__file__).resolve().parent / "skills"
 
 # Max chars of skill content to inject into the prompt (~3500 tokens).
 # The PromptCompiler will further trim if needed.
@@ -179,7 +179,7 @@ class SkillRegistry:
     """
 
     def __init__(self, skills_dir: Optional[Path] = None):
-        self._skills_dir = skills_dir or _PROJECT_ROOT
+        self._skills_dir = skills_dir or _SKILLS_DIR
         self._skills: Dict[str, _SkillFile] = {}
         self._content_cache: Dict[str, str] = {}
         self._discover()

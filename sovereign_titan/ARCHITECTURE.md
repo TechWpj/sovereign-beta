@@ -1502,3 +1502,11 @@ Migrated all 106 R5 training data files (2,120 examples) from old `THOUGHT: G:<g
   - Wired into both `run()` and `run_streaming()` fast-path chains (after DAG, before external AI)
 - Modified: `cli/entry.py` — wires `MCTSSandboxEngine` when `TITAN_MCTS_ENABLED=true`
 - Files: agents/mcts_sandbox.py, settings.py, agents/react.py, cli/entry.py, cognitive/gpu_scheduler.py, cognitive/model_nexus.py, ARCHITECTURE.md
+
+### [2026-03-10] Repo cleanup: relocate skill files, remove clutter
+- Moved 18 skill .txt files from project root → `sovereign_titan/prompts/skills/`
+- Modified: `sovereign_titan/prompts/skill_registry.py` — `_PROJECT_ROOT` → `_SKILLS_DIR = Path(__file__).resolve().parent / "skills"`; default `skills_dir` parameter updated
+- Removed from repo: one-off scripts (assistant_test.py, test_tool_model.py, validate_models.py), legacy training duplicates (round4_*.py, extra_training_examples.py), conversion utils, session logs, feedback forms, workspace runtime state
+- Updated `.gitignore`: added runtime state exclusions (titan_*.json, path_outcomes.json, tool_outcomes.json, workspace/, audit_logs/, *.gguf at root, generated training JSONL)
+- Archived removed files to `sovereign-cleanup-backup/` repo
+- Files: sovereign_titan/prompts/skill_registry.py, sovereign_titan/prompts/skills/*, .gitignore, ARCHITECTURE.md

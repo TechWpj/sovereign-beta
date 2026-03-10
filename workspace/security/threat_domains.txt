@@ -1,7 +1,0 @@
-# Threat Domain List — User-Expandable
-# Add one domain per line. Lines starting with # are comments.
-# These domains will be flagged by the DNS Intelligence engine.
-#
-# Examples:
-# malicious-site.example.com
-# phishing-kit.bad-domain.tk
