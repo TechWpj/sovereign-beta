@@ -101,7 +101,7 @@ TITAN_CODING_GPU_LAYERS: int = int(os.environ.get("TITAN_CODING_GPU_LAYERS", "-1
 # ---------------------------------------------------------------------------
 # Swarm: Local Agentic Swarm (MoE) — 3 model profiles
 # ---------------------------------------------------------------------------
-TITAN_SWARM_ENABLED: bool = _bool(os.environ.get("TITAN_SWARM_ENABLED", "false"))
+TITAN_SWARM_ENABLED: bool = _bool(os.environ.get("TITAN_SWARM_ENABLED", "true"))
 """Enable local swarm with Titan-Prime (14B GPU) + Titan-Worker (3B CPU) + Vision-Cortex (2B swap)."""
 
 # Titan-Worker (CPU-only helper for background tasks and speculative drafting).
@@ -164,7 +164,7 @@ TITAN_OP_OFFLOAD: bool = _bool(os.environ.get("TITAN_OP_OFFLOAD", "true"))
 TITAN_NO_PERF: bool = _bool(os.environ.get("TITAN_NO_PERF", "true"))
 """Disable internal llama.cpp perf timing overhead (we track our own timing)."""
 
-TITAN_SPECULATIVE_DECODING: bool = _bool(os.environ.get("TITAN_SPECULATIVE_DECODING", "false"))
+TITAN_SPECULATIVE_DECODING: bool = _bool(os.environ.get("TITAN_SPECULATIVE_DECODING", "true"))
 """Enable speculative decoding: 3B worker drafts tokens, 14B prime verifies in batch.
 Requires TITAN_SWARM_ENABLED=true and a loaded worker model."""
 

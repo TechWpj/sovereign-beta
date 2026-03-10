@@ -1605,3 +1605,24 @@ Migrated all 106 R5 training data files (2,120 examples) from old `THOUGHT: G:<g
 **Build**: Patched llama-cpp-python compiled from source with `-DGGML_HIP=ON -DAMDGPU_TARGETS=gfx1100` using ROCm 7.1
 
 - Files: vendor/llama.cpp fattn.cu (patched build), cognitive/model_nexus.py, ARCHITECTURE.md
+
+### [2026-03-10] KV Cache Prompt Reordering + Async Guardrails + Default Launch Config
+**KV Cache Speed Fix** — Reordered all 4 system prompt templates to push dynamic variables (`{time_context}`, `{tool_history_hints}`, `{cognitive_context}`) to the bottom under a `DYNAMIC CONTEXT:` section. Static blocks (`{tools_description}`, `{app_summary}`, `{user_profile_context}`, core directives) remain at the top as a stable prefix. This enables llama.cpp KV cache prefix reuse — the ~3000-token static tool registry is evaluated once and cached, subsequent requests only re-evaluate the small dynamic suffix. Result: 6x faster subsequent requests (58s → 12s).
+
+**Async Parallel Execution Guardrails** — Added `PARALLEL EXECUTION RULES:` block to all 4 prompt templates instructing the model to only output multiple ACTION blocks for independent tasks (e.g., parallel web searches) and never for dependent tasks (e.g., file_write → shell). Prevents race conditions from `_parse_multi_actions` concurrent dispatch.
+
+**Default Launch Config** — Changed `TITAN_SWARM_ENABLED` and `TITAN_SPECULATIVE_DECODING` defaults from `false` to `true` in settings.py. Server now launches with swarm mode, consciousness, and speculative decoding active by default.
+
+**Worker Model Path Fix** — Fixed `LlamaCppBackend.load()` path resolution bug where the worker model fell back to the 14B prime model path instead of auto-downloading the 0.5B worker from HuggingFace.
+
+- Files: agents/react.py, agents/prompts.py, settings.py, cognitive/model_nexus.py, ARCHITECTURE.md
+
+### [2026-03-10] Blueprint 9: Definitive REACT_SYSTEM_PROMPT
+**Prompt Restructure** — Replaced the entire `REACT_SYSTEM_PROMPT` in `agents/react.py` with the definitive version from blueprint9.md. Key structural changes:
+- `STEP ORDERING` section placed before `MULTI-STEP TASKS` for logical flow
+- `PARALLEL EXECUTION RULES` placed immediately after `STEP ORDERING`
+- `DYNAMIC CONTEXT` section (`{time_context}`, `{tool_history_hints}`, `{cognitive_context}`) positioned between parallel rules and multi-step examples
+- Static blocks (identity directives, `{tools_description}`, `{user_profile_context}`, browser rules) remain at the top as stable KV cache prefix
+- Compressed thought format added (`G:=goal H:=have N:=need OK=ready T:=tool`)
+
+- Files: agents/react.py, ARCHITECTURE.md

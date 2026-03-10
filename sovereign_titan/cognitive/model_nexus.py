@@ -185,9 +185,20 @@ class LlamaCppBackend(InferenceBackend):
     def load(self, config: Dict[str, Any]) -> bool:
         from llama_cpp import Llama
 
-        model_path = config.get("model_path") or settings.TITAN_MODEL_PATH
+        model_path = config.get("model_path")
         n_gpu_layers = config.get("gpu_layers", settings.TITAN_GPU_LAYERS)
         n_ctx = config.get("context_length", settings.TITAN_CONTEXT_LENGTH)
+
+        # If no explicit model_path but config specifies a different model_name/
+        # model_file (e.g. the worker), go straight to auto-download instead of
+        # falling back to the prime model path.
+        if model_path is None:
+            has_custom_model = (
+                config.get("model_name") and
+                config.get("model_name") != settings.TITAN_MODEL_NAME
+            )
+            if not has_custom_model:
+                model_path = settings.TITAN_MODEL_PATH
 
         # Auto-download from HuggingFace Hub if no local path
         if model_path is None:
