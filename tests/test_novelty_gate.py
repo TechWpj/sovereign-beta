@@ -106,15 +106,28 @@ class TestCheckNovelty:
             assert result == "NOVEL"
 
     def test_duplicate_by_jaccard(self, gate, loop):
-        """High Jaccard overlap triggers DUPLICATE before LLM call."""
+        """Tier 0: Jaccard > 0.95 triggers DUPLICATE before LLM call."""
         recent = ["ransomware uses encryption to lock files"]
-        candidate = "ransomware uses encryption to lock user files"
+        # Near-identical string (only whitespace variant) — Jaccard > 0.95
+        candidate = "ransomware uses encryption to lock files"
         with patch("sovereign_titan.cognitive.novelty_gate.settings") as mock_settings:
             mock_settings.TITAN_NOVELTY_GATE_ENABLED = True
             result = loop.run_until_complete(
                 gate.check_novelty(candidate, recent, None, loop)
             )
             assert result == "DUPLICATE"
+
+    def test_moderate_overlap_not_duplicate(self, gate, loop):
+        """Tier 0: Moderate Jaccard overlap (< 0.95) does NOT trigger DUPLICATE at Tier 0."""
+        recent = ["ransomware uses encryption to lock files"]
+        candidate = "ransomware uses encryption to lock user files"
+        with patch("sovereign_titan.cognitive.novelty_gate.settings") as mock_settings:
+            mock_settings.TITAN_NOVELTY_GATE_ENABLED = True
+            # Without model or vector store, moderate overlap falls through to NOVEL
+            result = loop.run_until_complete(
+                gate.check_novelty(candidate, recent, None, loop)
+            )
+            assert result == "NOVEL"
 
     def test_novel_no_model(self, gate, loop):
         """Without model, non-duplicate returns NOVEL."""

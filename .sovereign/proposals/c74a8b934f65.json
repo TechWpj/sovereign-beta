@@ -1,0 +1,22 @@
+{
+  "id": "c74a8b934f65",
+  "prompt": "hello",
+  "description": "hello",
+  "diff": "{\"result\": \"done\"}",
+  "test_results": {
+    "ran": false,
+    "reason": "no tests/ directory"
+  },
+  "analysis": "done",
+  "status": "pending",
+  "trigger": "user",
+  "model": "haiku",
+  "cost_usd": 0.0,
+  "duration": 0.0,
+  "branch_name": "proposal/c74a8b934f65",
+  "files_changed": [
+    "{\"result\": \"done\"}"
+  ],
+  "created_at": 1772429402.2114885,
+  "resolved_at": 0.0
+}

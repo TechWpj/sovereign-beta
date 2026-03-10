@@ -1,0 +1,22 @@
+{
+  "id": "f07aa1bca75c",
+  "prompt": "hello",
+  "description": "hello",
+  "diff": "{\"result\": \"done\"}",
+  "test_results": {
+    "ran": false,
+    "reason": "no tests/ directory"
+  },
+  "analysis": "done",
+  "status": "pending",
+  "trigger": "user",
+  "model": "sonnet",
+  "cost_usd": 0.0,
+  "duration": 0.0013124942779541016,
+  "branch_name": "proposal/f07aa1bca75c",
+  "files_changed": [
+    "{\"result\": \"done\"}"
+  ],
+  "created_at": 1772429402.2099562,
+  "resolved_at": 0.0
+}

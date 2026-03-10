@@ -1,0 +1,22 @@
+{
+  "id": "0e9ac5131196",
+  "prompt": "hello",
+  "description": "hello",
+  "diff": "{\"result\": \"done\"}",
+  "test_results": {
+    "ran": false,
+    "reason": "no tests/ directory"
+  },
+  "analysis": "done",
+  "status": "pending",
+  "trigger": "user",
+  "model": "opus",
+  "cost_usd": 0.0,
+  "duration": 0.0,
+  "branch_name": "proposal/0e9ac5131196",
+  "files_changed": [
+    "{\"result\": \"done\"}"
+  ],
+  "created_at": 1772429402.2104821,
+  "resolved_at": 0.0
+}

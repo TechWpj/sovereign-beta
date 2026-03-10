@@ -537,8 +537,14 @@ def _extract_install_software(task: str) -> Dict[str, str]:
 
 
 def _extract_speak_text(task: str) -> Dict[str, str]:
-    """Extract text to speak from say/speak commands."""
+    """Extract text to speak from say/speak commands.
+
+    Only matches when say/speak is the imperative verb at the start of the
+    sentence (with optional polite prefix).  Does NOT match conversational
+    uses like "what did you say" or "I'd say that's cool".
+    """
     match = re.search(
+        r'^(?:please\s+|can\s+you\s+|could\s+you\s+)?'
         r'(?:say|speak|read\s+aloud|tell\s+me)\s+(.+?)\.?\s*$',
         task.strip(), re.IGNORECASE,
     )
@@ -824,7 +830,7 @@ class ToolDecisionTree:
             r'\b(?:install|setup)\s+\w+',
             re.IGNORECASE)),
         ("speak", re.compile(
-            r'\b(?:say|speak|read\s+aloud)\s+',
+            r'^(?:please\s+|can\s+you\s+|could\s+you\s+)?(?:say|speak|read\s+aloud)\s+',
             re.IGNORECASE)),
         ("list_windows", re.compile(
             r'\b(?:what|list|show)\b.*\b(?:windows?|apps?)\b.*\b(?:open|running|active)\b',
@@ -1285,10 +1291,13 @@ class ExecutionPathRouter:
         ))
 
         # ----- Path: speak_text -----
+        # Anchored to start of sentence — "say hello" matches but
+        # "what did you say" or "I'd say that's cool" do NOT.
         self.register(ExecutionPath(
             name="speak_text",
             pattern=re.compile(
-                r'\b(?:say|speak|read\s+aloud|tell\s+me)\s+',
+                r'^(?:please\s+|can\s+you\s+|could\s+you\s+)?'
+                r'(?:say|speak|read\s+aloud|tell\s+me)\s+',
                 re.IGNORECASE,
             ),
             steps=[

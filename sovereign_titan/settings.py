@@ -122,7 +122,10 @@ TITAN_VISION_MODEL_NAME: str = os.environ.get(
     "TITAN_VISION_MODEL_NAME", "vikhyatk/moondream2",
 )
 TITAN_VISION_GPU_SWAP: bool = _bool(os.environ.get("TITAN_VISION_GPU_SWAP", "true"))
-"""When true, suspends Prime from VRAM before loading Vision-Cortex, then reloads."""
+"""Enable Vision-Cortex visual inference."""
+TITAN_VISION_CORESIDENT: bool = _bool(os.environ.get("TITAN_VISION_CORESIDENT", "true"))
+"""When true, keep VLM loaded alongside Prime (needs ~5GB headroom).
+When false, suspend Prime before loading VLM (swap mode)."""
 
 # ---------------------------------------------------------------------------
 # MCTS Sandboxing (Sequential code verification)

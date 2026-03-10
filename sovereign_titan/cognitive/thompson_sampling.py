@@ -35,6 +35,9 @@ class ThompsonSampler:
         self._total_selections: int = 0
         self._decay_interval: int = 50
 
+        # Homeostatic balancing: tracks cycles since each mode last fired
+        self._cycles_since_last: Dict[str, int] = {}
+
         # Bootstrap from disk if available
         self._load()
 
@@ -43,7 +46,12 @@ class ThompsonSampler:
     # ------------------------------------------------------------------
 
     def select(self, eligible_modes: List[str]) -> str:
-        """Draw from each eligible mode's Beta and return the winner."""
+        """Draw from each eligible mode's Beta and return the winner.
+
+        Applies a homeostatic starvation boost: modes that haven't fired
+        in > 5 cycles get their sample multiplied by 1.5^(cycles - 5),
+        capped at 1.5^5 ≈ 7.59. This prevents THINK/LEARN dominance.
+        """
         if not eligible_modes:
             raise ValueError("eligible_modes must be non-empty")
 
@@ -56,6 +64,13 @@ class ThompsonSampler:
         for mode in eligible_modes:
             dist = self._distributions[mode]
             sample = random.betavariate(dist["alpha"], dist["beta"])
+
+            # Homeostatic starvation boost
+            cycles_idle = self._cycles_since_last.get(mode, 0)
+            if cycles_idle > 5:
+                boost = min(1.5 ** (cycles_idle - 5), 1.5 ** 5)  # cap ~7.59
+                sample *= boost
+
             if sample > best_sample:
                 best_sample = sample
                 best_mode = mode
@@ -73,6 +88,16 @@ class ThompsonSampler:
         else:
             dist["beta"] += 1.0
         self._persist()
+
+    def record_selection(self, mode: str) -> None:
+        """Record that *mode* was selected this cycle.
+
+        Resets its starvation counter to 0 and increments all others.
+        Called from inner_monologue after each consciousness cycle.
+        """
+        for m in self._cycles_since_last:
+            self._cycles_since_last[m] += 1
+        self._cycles_since_last[mode] = 0
 
     def get_stats(self) -> Dict[str, Any]:
         """Return a snapshot of all mode distributions."""
@@ -97,6 +122,8 @@ class ThompsonSampler:
                     "alpha": _DEFAULT_ALPHA,
                     "beta": _DEFAULT_BETA,
                 }
+            if name not in self._cycles_since_last:
+                self._cycles_since_last[name] = 0
 
     # ------------------------------------------------------------------
     # Decay

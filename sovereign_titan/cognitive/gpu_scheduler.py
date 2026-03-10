@@ -189,15 +189,18 @@ gpu_scheduler = GPUScheduler()
 # ======================================================================
 
 class VRAMSwapManager:
-    """Manages dynamic VRAM hot-swapping between Titan-Prime and Vision-Cortex.
+    """Manages Vision-Cortex (2B VLM) for visual inference.
 
-    The 20GB GPU cannot hold the 14B and 2B models simultaneously.
-    This manager:
-      1. Suspends Titan-Prime from VRAM
-      2. Loads Vision-Cortex (2B VLM)
-      3. Processes the visual input
-      4. Unloads Vision-Cortex
-      5. Reloads Titan-Prime back into VRAM
+    Supports two modes controlled by TITAN_VISION_CORESIDENT:
+
+      Co-resident (default, ~5GB headroom):
+        Both Titan-Prime (14B) and Vision-Cortex (2B) stay loaded in VRAM.
+        The VLM is loaded on first use and kept warm for subsequent calls.
+        No suspend/resume overhead.
+
+      Swap mode (tight VRAM):
+        Suspends Titan-Prime, loads VLM, processes, unloads, resumes Prime.
+        Use when VRAM headroom is <4GB.
 
     Usage::
 
@@ -209,8 +212,9 @@ class VRAMSwapManager:
     def __init__(self):
         self._swap_lock = asyncio.Lock()
         self._vision_model: Any = None
-        self._swap_count = 0
-        self._total_swap_time = 0.0
+        self._vision_tokenizer: Any = None
+        self._call_count = 0
+        self._total_time = 0.0
         self.logger = logging.getLogger("VRAMSwapManager")
 
     async def visual_inference(
@@ -220,61 +224,81 @@ class VRAMSwapManager:
         prompt: str,
         max_tokens: int = 256,
     ) -> str:
-        """Execute a visual inference request with VRAM hot-swap.
+        """Execute a visual inference request.
 
-        Args:
-            model_nexus: The ModelNexus instance (holds Titan-Prime).
-            image_input: Path to image or PIL Image object.
-            prompt: The visual query prompt.
-            max_tokens: Max tokens for the VLM response.
-
-        Returns:
-            The VLM's text response, or an error message.
+        Automatically picks co-resident or swap mode based on settings.
         """
         from sovereign_titan import settings
 
         if not settings.TITAN_VISION_GPU_SWAP:
-            return "[Vision swap disabled — TITAN_VISION_GPU_SWAP=false]"
+            return "[Vision disabled — TITAN_VISION_GPU_SWAP=false]"
+
+        coresident = getattr(settings, "TITAN_VISION_CORESIDENT", True)
 
         async with self._swap_lock:
-            swap_start = time.time()
-            self._swap_count += 1
+            start = time.time()
+            self._call_count += 1
 
             try:
-                # Phase 1: Suspend Titan-Prime from VRAM
-                self.logger.info("VRAM swap #%d: suspending Titan-Prime", self._swap_count)
-                if not model_nexus.suspend_prime():
-                    return "[VRAM swap failed: could not suspend Prime]"
-
-                # Phase 2: Load Vision-Cortex
-                self.logger.info("VRAM swap #%d: loading Vision-Cortex", self._swap_count)
-                result = await self._run_vision(image_input, prompt, max_tokens)
-
+                if coresident:
+                    result = await self._run_coresident(image_input, prompt, max_tokens)
+                else:
+                    result = await self._run_swap(model_nexus, image_input, prompt, max_tokens)
                 return result
 
             except Exception as exc:
-                self.logger.error("VRAM swap error: %s", exc)
-                return f"[VRAM swap error: {exc}]"
+                self.logger.error("Vision inference error: %s", exc)
+                return f"[Vision error: {exc}]"
 
             finally:
-                # Phase 3: Unload Vision-Cortex
-                self._unload_vision()
-
-                # Phase 4: Reload Titan-Prime
-                self.logger.info("VRAM swap #%d: resuming Titan-Prime", self._swap_count)
-                if not model_nexus.resume_prime():
-                    self.logger.error("CRITICAL: Failed to resume Titan-Prime after swap!")
-
-                elapsed = time.time() - swap_start
-                self._total_swap_time += elapsed
+                elapsed = time.time() - start
+                self._total_time += elapsed
                 self.logger.info(
-                    "VRAM swap #%d complete in %.1fs", self._swap_count, elapsed,
+                    "Vision call #%d complete in %.1fs (mode=%s)",
+                    self._call_count, elapsed,
+                    "coresident" if coresident else "swap",
                 )
+
+    # ── Co-resident mode: both models stay in VRAM ───────────────
+
+    async def _run_coresident(
+        self, image_input: Any, prompt: str, max_tokens: int,
+    ) -> str:
+        """Run VLM inference with both models co-resident in VRAM."""
+        # Load VLM on first call, keep it warm after that
+        if self._vision_model is None:
+            self.logger.info("Loading Vision-Cortex (co-resident, first call)")
+        return await self._run_vision(image_input, prompt, max_tokens)
+
+    # ── Swap mode: suspend Prime, load VLM, unload, resume ──────
+
+    async def _run_swap(
+        self, model_nexus: Any, image_input: Any, prompt: str, max_tokens: int,
+    ) -> str:
+        """Run VLM inference with suspend/resume of Titan-Prime."""
+        try:
+            self.logger.info("VRAM swap #%d: suspending Titan-Prime", self._call_count)
+            if not model_nexus.suspend_prime():
+                return "[VRAM swap failed: could not suspend Prime]"
+
+            self.logger.info("VRAM swap #%d: loading Vision-Cortex", self._call_count)
+            result = await self._run_vision(image_input, prompt, max_tokens)
+            return result
+
+        finally:
+            # Always unload VLM and resume Prime in swap mode
+            self._unload_vision()
+
+            self.logger.info("VRAM swap #%d: resuming Titan-Prime", self._call_count)
+            if not model_nexus.resume_prime():
+                self.logger.error("CRITICAL: Failed to resume Titan-Prime after swap!")
+
+    # ── Shared VLM loading & inference ───────────────────────────
 
     async def _run_vision(
         self, image_input: Any, prompt: str, max_tokens: int,
     ) -> str:
-        """Load VLM and process the image. Runs synchronously in executor."""
+        """Load VLM (if needed) and process the image."""
         import asyncio
         loop = asyncio.get_event_loop()
         return await loop.run_in_executor(
@@ -286,7 +310,6 @@ class VRAMSwapManager:
     ) -> str:
         """Synchronous VLM inference (runs in thread pool)."""
         try:
-            # Try to use the existing VisionEngine if transformers available
             try:
                 from transformers import AutoModelForCausalLM, AutoTokenizer
                 import torch
@@ -294,18 +317,24 @@ class VRAMSwapManager:
                 return "[Vision-Cortex unavailable: transformers not installed]"
 
             from sovereign_titan import settings
-
             model_name = settings.TITAN_VISION_MODEL_NAME
 
-            self.logger.info("Loading VLM: %s", model_name)
-            tokenizer = AutoTokenizer.from_pretrained(model_name, trust_remote_code=True)
-            model = AutoModelForCausalLM.from_pretrained(
-                model_name,
-                trust_remote_code=True,
-                torch_dtype=torch.float16,
-                device_map="cuda",
-            )
-            self._vision_model = model
+            # Load model if not already resident
+            if self._vision_model is None:
+                self.logger.info("Loading VLM: %s", model_name)
+                self._vision_tokenizer = AutoTokenizer.from_pretrained(
+                    model_name, trust_remote_code=True,
+                )
+                self._vision_model = AutoModelForCausalLM.from_pretrained(
+                    model_name,
+                    trust_remote_code=True,
+                    torch_dtype=torch.float16,
+                    device_map="cuda",
+                )
+                self.logger.info("VLM loaded and resident in VRAM")
+
+            model = self._vision_model
+            tokenizer = self._vision_tokenizer
 
             # Process image
             try:
@@ -338,9 +367,10 @@ class VRAMSwapManager:
         if self._vision_model is not None:
             try:
                 del self._vision_model
+                del self._vision_tokenizer
                 self._vision_model = None
+                self._vision_tokenizer = None
 
-                # Force CUDA memory cleanup
                 try:
                     import torch
                     if torch.cuda.is_available():
@@ -357,11 +387,11 @@ class VRAMSwapManager:
 
     def get_stats(self) -> Dict[str, Any]:
         return {
-            "swap_count": self._swap_count,
-            "total_swap_time": self._total_swap_time,
-            "avg_swap_time": (
-                self._total_swap_time / self._swap_count
-                if self._swap_count > 0 else 0.0
+            "call_count": self._call_count,
+            "total_time": self._total_time,
+            "avg_time": (
+                self._total_time / self._call_count
+                if self._call_count > 0 else 0.0
             ),
             "vision_loaded": self._vision_model is not None,
         }

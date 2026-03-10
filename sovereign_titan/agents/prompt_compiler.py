@@ -137,10 +137,17 @@ class PromptCompiler:
         communication_rules: str = "",
         tool_history_hints: str = "",
         conversation_history: str = "",
+        user_active: bool = True,
     ) -> List[PromptSection]:
         """Build a list of PromptSection objects from component strings.
 
         This is a convenience method that assigns appropriate tiers.
+
+        Args:
+            user_active: When False (user absent > 5 min), user-related
+                context sections (conversation_history, app_summary) are
+                excluded to avoid modeling human behavior during headless
+                consciousness cycles.
         """
         sections = []
 
@@ -184,12 +191,13 @@ class PromptCompiler:
                 name="skill_content", content=skill_content, tier=3,
             ))
 
-        if conversation_history:
+        # User-context sections: only include when user is active
+        if conversation_history and user_active:
             sections.append(PromptSection(
                 name="conversation_history", content=conversation_history, tier=3,
             ))
 
-        if app_summary:
+        if app_summary and user_active:
             sections.append(PromptSection(
                 name="app_summary", content=app_summary, tier=4,
             ))

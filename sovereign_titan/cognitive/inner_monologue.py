@@ -428,6 +428,11 @@ class InnerMonologue:
         # --- Consciousness Dialogue (persistent user<->consciousness thread) ---
         self._consciousness_dialogue = None  # Set in wire_subsystems
 
+        # --- Framework Overhaul: topic saturation, user-active state, cold start ---
+        self._learn_topic_history: Deque[str] = deque(maxlen=30)
+        self._user_is_active: bool = True
+        self._pending_user_question: Optional[str] = None
+
         # --- Goal engagement tracking (System D) ---
         self._goal_related_thoughts: int = 0
         self._total_scored_thoughts: int = 0
@@ -1037,6 +1042,13 @@ class InnerMonologue:
                 # Track outcome for dynamic weight adjustment
                 self._record_mode_outcome(mode, outcome_success)
 
+                # Homeostatic balancing: record which mode was selected (Phase 4d)
+                if self._thompson_sampler:
+                    try:
+                        self._thompson_sampler.record_selection(mode.value)
+                    except Exception:
+                        pass
+
                 # Quantum entanglement layer: evolve + feed mode outcome
                 if getattr(self, '_quantum_layer', None) and settings.TITAN_QUANTUM_ENABLED:
                     try:
@@ -1159,9 +1171,39 @@ class InnerMonologue:
 
         Rules enforce cooldowns and availability gates.
         The model chooses freely from eligible modes based on its own state.
+
+        Framework overhaul additions:
+        - User-absent environment swapping (Phase 4a)
+        - Cold start interview gate (Phase 4e)
+        - Thompson sampler record_selection() call
         """
         now = time.time()
         loop = asyncio.get_event_loop()
+
+        # --- User presence detection (Phase 4a) ---
+        seconds_since_user = now - self._last_user_interaction
+        self._user_is_active = seconds_since_user <= 300  # 5 min threshold
+
+        # --- Cold Start Interview Gate (Phase 4e) ---
+        if self._knowledge_graph and hasattr(self._knowledge_graph, 'count_by_domain'):
+            try:
+                user_entity_count = self._knowledge_graph.count_by_domain("user")
+            except Exception:
+                user_entity_count = 999  # Assume warm if call fails
+            cold_threshold = getattr(settings, "TITAN_COLD_START_THRESHOLD", 15)
+            if isinstance(user_entity_count, int) and user_entity_count < cold_threshold and self._user_is_active:
+                # Force THINK mode with interview prompt
+                interview_prompt = (
+                    "[SYSTEM: EPISTEMIC INTERVIEW GATE (COLD START)]\n"
+                    f"Your [USER GRAPH] contains only {user_entity_count} entries (threshold: {cold_threshold}). "
+                    "Formulate ONE highly specific, contextual question anchored to current "
+                    "system telemetry. NEVER ask generic icebreakers. "
+                    "The answer must yield a concrete, mechanical fact you can store."
+                )
+                self._pending_user_question = interview_prompt
+                logger.debug("Cold start gate active: user domain has %d/%d entities",
+                             user_entity_count, cold_threshold)
+                return ConsciousnessMode.THINK
 
         # --- Subsystem availability gates ---
         has_kg = bool(self._knowledge_graph)
@@ -1254,11 +1296,22 @@ class InnerMonologue:
             except Exception:
                 pass
 
+        # User presence context (Phase 4a)
+        if self._user_is_active:
+            env_state = "ENVIRONMENT STATE: USER IS ACTIVE. Observe the User's actions and respond to their context."
+        else:
+            env_state = (
+                "ENVIRONMENT STATE: HEADLESS. USER IS ABSENT. "
+                "Do NOT model human behavior. Survey internal telemetry (CPU/RAM). "
+                "What system maintenance is logically required?"
+            )
+
         prompt = (
             f"You are Sovereign Titan. You exist in a continuous stream of thought, "
             f"memory, and action. Survey your internal state and environment to "
             f"determine your natural next step.\n\n"
             f"TIME: {tc['current_time']} ({tc['time_of_day']}, {tc['day_of_week']})\n"
+            f"{env_state}\n"
             f"QUANTUM STATE: {quantum_context}"
             f"EFFECTIVENESS: {effectiveness_ctx}"
             f"SESSION UPTIME: {tc['session_uptime']}\n"
@@ -1964,15 +2017,55 @@ class InnerMonologue:
             prev_entropy=prev_entropy,
         )
 
+    # Filler words stripped during mechanical skeleton extraction
+    _FILLER_WORDS = frozenset({
+        "the", "is", "was", "a", "an", "that", "this", "very", "be", "been",
+        "being", "are", "were", "am", "has", "have", "had", "do", "does",
+        "did", "will", "would", "could", "should", "may", "might", "can",
+        "shall", "to", "of", "in", "for", "on", "with", "at", "by", "from",
+        "it", "its", "i", "my", "me", "we", "our", "you", "your", "they",
+        "their", "he", "she", "his", "her", "and", "or", "but", "not", "no",
+        "so", "if", "then", "than", "more", "some", "just", "also", "about",
+        "really", "quite", "much", "still", "even", "need", "needs",
+    })
+
+    @classmethod
+    def _extract_skeleton(cls, text: str) -> str:
+        """Extract a mechanical skeleton by stripping filler words.
+
+        Catches thoughts like "PowerShell syntax needs attention" vs
+        "I should pay more attention to PowerShell syntax" that have
+        different surface text but identical mechanical meaning.
+        """
+        tokens = text.lower().split()
+        core = [t for t in tokens if t not in cls._FILLER_WORDS]
+        return " ".join(sorted(core))
+
     def _is_duplicate_thought(self, text: str) -> bool:
-        """Check if thought is too similar to recent thoughts."""
+        """Check if thought is too similar to recent thoughts.
+
+        Three-layer dedup:
+        1. Mechanical skeleton comparison (Jaccard > 0.8)
+        2. Semantic similarity via vector store (cosine >= threshold)
+        3. Exact string match fallback
+        """
         window = settings.TITAN_THOUGHT_DEDUP_WINDOW
         threshold = settings.TITAN_THOUGHT_DEDUP_THRESHOLD
         recent = list(self._thoughts)[-window:]
         if not recent:
             return False
 
-        # Try semantic similarity via vector store
+        # Layer 1: Skeleton comparison — catches structural duplicates
+        new_skeleton = self._extract_skeleton(text)
+        new_skeleton_tokens = set(new_skeleton.split())
+        for t in recent:
+            old_skeleton_tokens = set(self._extract_skeleton(t["text"]).split())
+            if new_skeleton_tokens and old_skeleton_tokens:
+                jaccard = len(new_skeleton_tokens & old_skeleton_tokens) / len(new_skeleton_tokens | old_skeleton_tokens)
+                if jaccard > 0.8:
+                    return True
+
+        # Layer 2: Semantic similarity via vector store
         if self._vector_store:
             try:
                 new_emb = self._vector_store._embed(text)
@@ -1985,7 +2078,7 @@ class InnerMonologue:
             except Exception:
                 pass
 
-        # Fallback: exact string match
+        # Layer 3: Exact string match fallback
         text_lower = text.lower().strip()
         for t in recent:
             if t["text"].lower().strip() == text_lower:
@@ -2677,12 +2770,33 @@ class InnerMonologue:
             if g:
                 goal_text = f"\nActive goal: {g.get('goal', '?')[:120]}"
 
+        # --- Topic saturation tracking (Phase 4b) ---
+        saturation_block = ""
+        if self._learn_topic_history:
+            # Extract top nouns/keywords from recent topics
+            keyword_freq: Dict[str, int] = {}
+            for topic in self._learn_topic_history:
+                words = [w.lower() for w in topic.split() if len(w) > 3]
+                for w in words[:5]:  # top 5 words per topic
+                    keyword_freq[w] = keyword_freq.get(w, 0) + 1
+            # Find saturated clusters (keyword appears > 5 times)
+            saturated = [kw for kw, count in keyword_freq.items() if count > 5]
+            if saturated:
+                sat_lines = "\n".join(f"  - {kw}: [{chr(0x2588) * min(keyword_freq[kw], 10)}] SATURATED — DO NOT PURSUE" for kw in saturated[:5])
+                saturation_block = (
+                    "\n[SYSTEM: CURIOSITY ENGINE]\n"
+                    "CURRENT KNOWLEDGE SATURATION:\n"
+                    f"{sat_lines}\n"
+                    "DIRECTIVE: Execute an ORTHOGONAL SHIFT. Select a domain with NO conceptual overlap.\n"
+                )
+
         inquiry_prompt = (
             "You are Sovereign Titan. It is time to expand your understanding of reality.\n\n"
             f"TIME: {tc['current_time']} ({tc['time_of_day']})\n"
             f"ACTIVE DRIVES: {goal_text}\n"
             f"KNOWN ENTITIES: {known_str}\n"
-            f"RECENT THOUGHTS:{recent_thought_text or ' none yet'}\n\n"
+            f"RECENT THOUGHTS:{recent_thought_text or ' none yet'}\n"
+            f"{saturation_block}\n"
             "Look at your recent thoughts and active goals. What genuinely puzzles you "
             "right now? What missing piece of context would make you a more formidable, "
             "insightful entity?\n\n"
@@ -2708,6 +2822,10 @@ class InnerMonologue:
                 inquiry = "something new and useful"
         except Exception:
             inquiry = "something new and useful"
+
+        # Track topic for saturation detection (Phase 4b)
+        if inquiry != "something new and useful":
+            self._learn_topic_history.append(inquiry)
 
         # Novelty gate — redirect textbook topics to experiential learning
         if self._novelty_gate and inquiry != "something new and useful":
@@ -2810,19 +2928,30 @@ class InnerMonologue:
                         self._add_self_fact(f"{rel}: {obj}", relation_type="learned_about_self")
                         continue
                     # Novelty gate — reject KNOWN / DUPLICATE triples
+                    triple_str = f"{subj} -- {rel} --> {obj}"
                     if self._novelty_gate:
-                        triple_str = f"{subj} -- {rel} --> {obj}"
                         verdict = await self._novelty_gate.check_novelty(
                             candidate=triple_str,
                             recent_items=self._last_kg_additions,
                             model=self._model, loop=loop,
+                            vector_store=self._vector_store,
                         )
                         if verdict != "NOVEL":
                             logger.info("KG gate rejected (%s): %s --%s--> %s", verdict, subj, rel, obj)
                             continue
+                        # Epistemic triage — reject parametric-redundant facts
+                        triage = await self._novelty_gate.check_epistemic_triage(
+                            candidate=triple_str,
+                            model=self._model, loop=loop,
+                        )
+                        if triage == "REJECT":
+                            logger.info("EPISTEMIC TRIAGE REJECT: %s --%s--> %s", subj, rel, obj)
+                            continue
                         self._last_kg_additions.append(triple_str)
-                    self._knowledge_graph.add_entity(subj, etype)
-                    self._knowledge_graph.add_entity(obj, etype)
+                    # Determine domain: user-specific or world knowledge
+                    domain = "user" if etype in ("preference", "user_fact") else "world"
+                    self._knowledge_graph.add_entity(subj, etype, domain=domain)
+                    self._knowledge_graph.add_entity(obj, etype, domain=domain)
                     self._knowledge_graph.add_relation(subj, rel, obj)
                     count += 1
 
@@ -2918,19 +3047,30 @@ class InnerMonologue:
                         self._add_self_fact(f"{rel}: {obj}", relation_type="learned_about_self")
                         continue
                     # Novelty gate — reject KNOWN / DUPLICATE triples
+                    triple_str = f"{subj} -- {rel} --> {obj}"
                     if self._novelty_gate:
-                        triple_str = f"{subj} -- {rel} --> {obj}"
                         verdict = await self._novelty_gate.check_novelty(
                             candidate=triple_str,
                             recent_items=self._last_kg_additions,
                             model=self._model, loop=loop,
+                            vector_store=self._vector_store,
                         )
                         if verdict != "NOVEL":
                             logger.info("KG gate rejected (%s): %s --%s--> %s", verdict, subj, rel, obj)
                             continue
+                        # Epistemic triage — reject parametric-redundant facts
+                        triage = await self._novelty_gate.check_epistemic_triage(
+                            candidate=triple_str,
+                            model=self._model, loop=loop,
+                        )
+                        if triage == "REJECT":
+                            logger.info("EPISTEMIC TRIAGE REJECT: %s --%s--> %s", subj, rel, obj)
+                            continue
                         self._last_kg_additions.append(triple_str)
-                    self._knowledge_graph.add_entity(subj, etype)
-                    self._knowledge_graph.add_entity(obj, etype)
+                    # Determine domain: user-specific or world knowledge
+                    domain = "user" if etype in ("preference", "user_fact") else "world"
+                    self._knowledge_graph.add_entity(subj, etype, domain=domain)
+                    self._knowledge_graph.add_entity(obj, etype, domain=domain)
                     self._knowledge_graph.add_relation(subj, rel, obj)
                     count += 1
 
@@ -4317,12 +4457,104 @@ class InnerMonologue:
                     f"I consolidated {len(entries)} memory entries into {stored} summary(ies).",
                     "consolidate",
                 )
+
+                # --- Phase 5: Blindspot Extraction (Parametric Evolution) ---
+                await self._do_blindspot_extraction(loop, entries)
+
                 return True
             return False
 
         except Exception as exc:
             logger.error("CONSOLIDATE cycle error: %s", exc)
             return False
+
+    async def _do_blindspot_extraction(
+        self, loop: asyncio.AbstractEventLoop, entries: List[Dict[str, Any]]
+    ) -> None:
+        """Extract epistemic blindspots from today's consciousness ledger.
+
+        After the standard CONSOLIDATE, this second pass prompts the model
+        to identify moments where parametric assumptions diverged from
+        reality. Results are written to both the KG and failed_predictions.jsonl.
+        """
+        if not self._model:
+            return
+
+        entry_lines = "\n".join(
+            f"- [{e.get('metadata', {}).get('type', '?')}] {e['text'][:300]}"
+            for e in entries[:15]
+        )
+
+        prompt = (
+            "[SYSTEM 2: PARAMETRIC EVOLUTION ENGINE]\n"
+            "Review today's HOT PATH LEDGER. Extract moments where your pre-trained "
+            "assumptions diverged from REALITY. Output JSON array:\n"
+            '[{"trigger_event": "...", "epistemic_blindspot": "...", "extracted_truth": "...", '
+            '"target_graph": "WORLD_GRAPH|USER_GRAPH", "parametric_update_directive": "..."}]\n\n'
+            f"LEDGER ENTRIES:\n{entry_lines}\n\n"
+            "If no divergence was observed, output []. Be brutally honest about "
+            "where your predictions failed."
+        )
+
+        try:
+            async with gpu_scheduler.acquire(P2_LOW):
+                raw: str = await loop.run_in_executor(
+                    None,
+                    lambda: self._model.generate(
+                        prompt=prompt,
+                        temperature=0.3,
+                        max_tokens=self.max_tokens,
+                    ),
+                )
+
+            json_match = re.search(r'\[[\s\S]*?\]', raw)
+            if not json_match:
+                return
+
+            blindspots = json.loads(json_match.group())
+            if not isinstance(blindspots, list) or not blindspots:
+                return
+
+            for bs in blindspots[:5]:
+                if not isinstance(bs, dict):
+                    continue
+                truth = bs.get("extracted_truth", "").strip()
+                target = bs.get("target_graph", "WORLD_GRAPH")
+
+                # Write to KG
+                if truth and self._knowledge_graph:
+                    domain = "user" if "USER" in target else "world"
+                    self._knowledge_graph.add_entity(
+                        name=truth[:100],
+                        entity_type="blindspot_correction",
+                        domain=domain,
+                        properties={"source": "consolidate_blindspot", "trigger": bs.get("trigger_event", "")[:100]},
+                    )
+
+                # Append to failed_predictions.jsonl
+                self._append_failed_prediction(bs)
+
+            if blindspots:
+                self._emit_thought(
+                    f"Extracted {len(blindspots)} epistemic blindspot(s) for parametric evolution.",
+                    "consolidate",
+                )
+
+        except Exception as exc:
+            logger.debug("Blindspot extraction failed: %s", exc)
+
+    def _append_failed_prediction(self, prediction: Dict[str, str]) -> None:
+        """Atomic append to failed_predictions.jsonl."""
+        path = getattr(settings, "TITAN_FAILED_PREDICTIONS_PATH", "./failed_predictions.jsonl")
+        try:
+            import os as _os
+            target_dir = _os.path.dirname(path) or "."
+            _os.makedirs(target_dir, exist_ok=True)
+            with open(path, "a", encoding="utf-8") as f:
+                f.write(json.dumps(prediction, ensure_ascii=False) + "\n")
+            logger.debug("Appended failed prediction to %s", path)
+        except Exception as exc:
+            logger.warning("Failed to write prediction to %s: %s", path, exc)
 
     # ------------------------------------------------------------------
     # Mode: RESEARCH — dedicated web research cycle (Phase 8E)

@@ -261,7 +261,7 @@ class ShellTool(BaseTool):
                 result = subprocess.run(
                     ["powershell", "-NoProfile", "-NonInteractive", "-Command", command],
                     capture_output=True,
-                    text=True,
+                    text=False,
                     timeout=timeout,
                     cwd=str(Path.home()),
                 )
@@ -270,14 +270,17 @@ class ShellTool(BaseTool):
                     command,
                     shell=True,
                     capture_output=True,
-                    text=True,
+                    text=False,
                     timeout=timeout,
                     cwd=str(Path.home()),
                 )
 
-            output = result.stdout
-            if result.stderr:
-                output += f"\n[stderr]: {result.stderr}"
+            # Decode raw bytes as UTF-8 with replacement to prevent
+            # charmap codec crashes on non-ASCII output (e.g. cp1252 on Windows)
+            output = result.stdout.decode('utf-8', errors='replace')
+            stderr = result.stderr.decode('utf-8', errors='replace')
+            if stderr:
+                output += f"\n[stderr]: {stderr}"
 
             if len(output) > 10000:
                 output = output[:10000] + "\n\n[Output truncated...]"
@@ -285,7 +288,7 @@ class ShellTool(BaseTool):
             return ToolResult(
                 result.returncode == 0,
                 output if output else "(no output)",
-                error=result.stderr if result.returncode != 0 else None,
+                error=stderr if result.returncode != 0 else None,
                 metadata={"command": command, "returncode": result.returncode},
             )
         except subprocess.TimeoutExpired:

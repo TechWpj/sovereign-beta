@@ -39,18 +39,29 @@ class KnowledgeGraph:
         self._relation_index: Dict[str, Dict[str, List[str]]] = defaultdict(lambda: defaultdict(list))
         self._reverse_relation_index: Dict[str, Dict[str, List[str]]] = defaultdict(lambda: defaultdict(list))
 
+        # Domain index: domain -> set of entity IDs (world/user graph tagging)
+        self._domain_index: Dict[str, Set[str]] = defaultdict(set)
+
         # Load if persist path exists
         if persist_path and os.path.exists(persist_path):
             self._load()
 
     def add_entity(self, name: str, entity_type: str,
                    properties: Optional[Dict[str, Any]] = None,
-                   entity_id: Optional[str] = None) -> KnowledgeEntity:
+                   entity_id: Optional[str] = None,
+                   domain: str = "world") -> KnowledgeEntity:
         """Add an entity to the graph with semantic dedup.
 
         Before adding, checks if a semantically similar entity already
         exists (cosine similarity > 0.90). If so, returns the existing
         entity instead of creating a duplicate.
+
+        Args:
+            domain: Graph domain — ``"world"`` for general knowledge,
+                    ``"user"`` for user-specific facts. Stored in
+                    ``properties["domain"]`` and indexed for fast lookup.
+                    World graph facts override user graph facts when both
+                    match (Graph Hierarchy Law).
         """
         # Semantic dedup: check for similar existing entities
         name_lower = name.lower().strip()
@@ -74,12 +85,14 @@ class KnowledgeGraph:
 
         properties = properties or {}
         properties['created_at'] = time.time()
+        properties['domain'] = domain
 
         entity = KnowledgeEntity(entity_id, name, entity_type, properties)
         self.entities[entity_id] = entity
         self._type_index[entity_type].add(entity_id)
+        self._domain_index[domain].add(entity_id)
 
-        self.logger.debug(f"Added entity: {name} ({entity_type})")
+        self.logger.debug(f"Added entity: {name} ({entity_type}) [domain={domain}]")
         if self.persist_path:
             self._save()
         return entity
@@ -125,6 +138,16 @@ class KnowledgeGraph:
         entity_ids = self._type_index.get(entity_type, set())
         return [self.entities[eid] for eid in entity_ids if eid in self.entities]
 
+    def get_entities_by_domain(self, domain: str) -> List[KnowledgeEntity]:
+        """Get all entities belonging to a domain (e.g. 'world' or 'user')."""
+        entity_ids = self._domain_index.get(domain, set())
+        return [self.entities[eid] for eid in entity_ids if eid in self.entities]
+
+    def count_by_domain(self, domain: str) -> int:
+        """Return the number of entities in a domain. Used by cold start gate."""
+        ids = self._domain_index.get(domain, set())
+        return sum(1 for eid in ids if eid in self.entities)
+
     def remove_entity(self, entity_id: str) -> bool:
         """Remove an entity and clean up all its relations from both indexes."""
         entity = self.entities.get(entity_id)
@@ -162,6 +185,10 @@ class KnowledgeGraph:
 
         # Remove from type index
         self._type_index.get(entity.entity_type, set()).discard(entity_id)
+
+        # Remove from domain index
+        entity_domain = entity.properties.get("domain", "world")
+        self._domain_index.get(entity_domain, set()).discard(entity_id)
 
         # Remove entity
         del self.entities[entity_id]
@@ -506,6 +533,9 @@ Be specific about relationship types (founded, works_at, located_in, part_of, et
                     )
                     self.entities[eid] = entity
                     self._type_index[entity.entity_type].add(eid)
+                    # Rebuild domain index from persisted properties
+                    entity_domain = entity.properties.get("domain", "world")
+                    self._domain_index[entity_domain].add(eid)
 
             if isinstance(relations_raw, dict):
                 for rid, rdata in relations_raw.items():
