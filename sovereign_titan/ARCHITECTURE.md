@@ -1637,3 +1637,14 @@ Migrated all 106 R5 training data files (2,120 examples) from old `THOUGHT: G:<g
 **Boot-Time KV Cache Warm-up** — New `ReActAgent.warmup_cache()` method pre-evaluates the static system prompt prefix with `max_tokens=1` at startup. Called via a daemon thread in `create_enhanced_titan()` so the first user request hits a warm GPU cache instead of paying the cold-start penalty.
 
 - Files: settings.py, agents/prompts.py, agents/react.py, cognitive/inner_monologue.py, cli/entry.py, ARCHITECTURE.md
+
+### [2026-03-10] Blueprint 11: Conversational Bypass Patch
+**Expanded Conversational Detection** — `_CONVERSATION_TEMP_RE` now catches opinion/philosophical markers (`do you believe`, `what is your opinion`, `what are your thoughts`, etc.) so they route through the conversational temperature path instead of general.
+
+**Opinion Search Blocklist** — `_NO_SEARCH_RE` expanded with the same opinion phrases to prevent wasting time searching the internet for the model's own opinions.
+
+**Planning Bypass** — `_generate_plan()` now short-circuits (returns None) for queries matching `_FACTUAL_TEMP_RE`, `_CREATIVE_TEMP_RE`, or `_CONVERSATION_TEMP_RE`. Conversational, factual, and creative queries skip the 400-token Pipeline Consolidation planner entirely.
+
+**Leaked Artifact Sanitization** — `_sanitize_answer()` now strips compressed thought format artifacts (`G:=goal|...`, `S:1/3=step...`) that can leak into user-facing output.
+
+- Files: agents/react.py, ARCHITECTURE.md

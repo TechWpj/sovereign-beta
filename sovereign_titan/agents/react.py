@@ -579,7 +579,8 @@ DYNAMIC CONTEXT:
     _CONVERSATION_TEMP_RE = re.compile(
         r'\b(?:hey|hello|hi|thanks|thank you|how are you|what.?s up|'
         r'good (?:morning|afternoon|evening|night)|bye|see you|'
-        r'how.?s it going|what do you think)\b',
+        r'how.?s it going|what do you think|do you believe|you believe|'
+        r'what is your opinion|what are your thoughts)\b',
         re.IGNORECASE,
     )
 
@@ -883,6 +884,13 @@ DYNAMIC CONTEXT:
         """
         action_type = self._classify_task(task)
         if action_type in self.SKIP_PLANNING_TYPES:
+            self._plan_graph = None
+            return None
+
+        # Bypass planning for direct knowledge, conversational, and creative queries
+        if (self._FACTUAL_TEMP_RE.search(task) or
+                self._CREATIVE_TEMP_RE.search(task) or
+                self._CONVERSATION_TEMP_RE.search(task)):
             self._plan_graph = None
             return None
 
@@ -2486,6 +2494,8 @@ DYNAMIC CONTEXT:
         r'|top.*(process|memory|cpu)|what.*(process|app).*(running|open)'
         r'|what apps?.*(installed|have)'
         r'|who are you|what are you|what.s your name'
+        r'|what do you think|do you believe|you believe'
+        r'|what is your opinion|what are your thoughts'
         r')',
         re.IGNORECASE,
     )
@@ -4846,6 +4856,10 @@ DYNAMIC CONTEXT:
             r'^\s*(THOUGHT|ACTION|ACTION_INPUT|OBSERVATION)\s*:.*$',
             '', text, flags=re.MULTILINE,
         )
+        # Strip compressed thought format artifacts that leak to user output
+        text = re.sub(r'^\s*G:[^|\n]*\|.*?(?=\n|$)', '', text, flags=re.MULTILINE)
+        text = re.sub(r'^\s*-\s*G:=goal.*?(?=\n|$)', '', text, flags=re.MULTILINE)
+        text = re.sub(r'^\s*S:\d+/\d+=step.*?(?=\n|$)', '', text, flags=re.MULTILINE)
         # Strip corrupted token gibberish (tΣnka and similar)
         text = ReActAgent._strip_gibberish(text)
         text = re.sub(r'\n{3,}', '\n\n', text)
