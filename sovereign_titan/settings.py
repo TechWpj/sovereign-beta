@@ -65,8 +65,8 @@ TITAN_MODEL_FILE: str = os.environ.get(
 TITAN_GPU_LAYERS: int = int(os.environ.get("TITAN_GPU_LAYERS", "-1"))
 """Number of layers to offload to GPU (-1 = all)."""
 
-TITAN_CONTEXT_LENGTH: int = int(os.environ.get("TITAN_CONTEXT_LENGTH", "16384"))
-"""Context window size for the model (default 16K — halved from 32K for 2x speed boost)."""
+TITAN_CONTEXT_LENGTH: int = int(os.environ.get("TITAN_CONTEXT_LENGTH", "32768"))
+"""Context window size for the model. Uses ~6GB VRAM on f16 KV cache, native training length."""
 
 TITAN_SESSION_CONTEXT_CHARS: int = int(os.environ.get("TITAN_SESSION_CONTEXT_CHARS", "6000"))
 """Hard cap in characters for the conversation session context block."""
@@ -115,7 +115,8 @@ TITAN_WORKER_MODEL_NAME: str = os.environ.get(
 TITAN_WORKER_MODEL_FILE: str = os.environ.get(
     "TITAN_WORKER_MODEL_FILE", "qwen2.5-0.5b-instruct-q8_0.gguf",
 )
-TITAN_WORKER_CONTEXT_LENGTH: int = int(os.environ.get("TITAN_WORKER_CONTEXT_LENGTH", "8192"))
+TITAN_WORKER_CONTEXT_LENGTH: int = int(os.environ.get("TITAN_WORKER_CONTEXT_LENGTH", "32768"))
+# Maximized for CPU draft/background tasks.
 TITAN_WORKER_GPU_LAYERS: int = int(os.environ.get("TITAN_WORKER_GPU_LAYERS", "0"))
 """Worker runs on CPU only (n_gpu_layers=0) to preserve VRAM for Prime."""
 

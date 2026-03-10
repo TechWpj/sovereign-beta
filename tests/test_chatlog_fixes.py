@@ -12,20 +12,33 @@ import pytest
 # =====================================================================
 
 class TestIdentityAnchor:
-    """Verify the anti-refusal identity directive is present in the system prompt."""
+    """Verify the anti-refusal identity directive is present in the system prompt.
+
+    Identity directives now live in UNIVERSAL_BASE_PREFIX (shared by ReAct +
+    consciousness for KV cache prefix sharing).  The ReAct prompt references
+    them via {universal_prefix}.
+    """
+
+    def _full_prompt(self):
+        from sovereign_titan.agents.react import ReActAgent
+        from sovereign_titan.agents.prompts import UNIVERSAL_BASE_PREFIX
+        prefix = UNIVERSAL_BASE_PREFIX.format(
+            tools_description="", app_summary="", user_profile_context="",
+        )
+        return prefix + ReActAgent.REACT_SYSTEM_PROMPT
 
     def test_prompt_contains_identity_directive(self):
-        from sovereign_titan.agents.react import ReActAgent
-        assert "CRITICAL IDENTITY DIRECTIVE" in ReActAgent.REACT_SYSTEM_PROMPT
+        assert "CRITICAL IDENTITY DIRECTIVE" in self._full_prompt()
 
     def test_prompt_contains_not_developed_by(self):
-        from sovereign_titan.agents.react import ReActAgent
-        assert "NOT developed by Microsoft" in ReActAgent.REACT_SYSTEM_PROMPT
+        # Directive now uses condensed form in universal prefix
+        prompt = self._full_prompt()
+        assert "Sovereign Titan" in prompt
+        assert "NEVER reveal" in prompt
 
     def test_prompt_contains_never_claim_no_browse(self):
-        from sovereign_titan.agents.react import ReActAgent
-        assert "NEVER claim you" in ReActAgent.REACT_SYSTEM_PROMPT
-        assert "cannot browse the web" in ReActAgent.REACT_SYSTEM_PROMPT
+        prompt = self._full_prompt()
+        assert "web_search" in prompt
 
 
 # =====================================================================

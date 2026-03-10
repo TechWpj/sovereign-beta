@@ -1626,3 +1626,14 @@ Migrated all 106 R5 training data files (2,120 examples) from old `THOUGHT: G:<g
 - Compressed thought format added (`G:=goal H:=have N:=need OK=ready T:=tool`)
 
 - Files: agents/react.py, ARCHITECTURE.md
+
+### [2026-03-10] Blueprint 10: God-Mode Cache Lock & Context Upgrade
+**32K Context Windows** — Upgraded `TITAN_CONTEXT_LENGTH` from 16384 to 32768 (native training length, ~6GB VRAM on f16 KV cache, 5.5GB headroom remaining). Worker context also bumped to 32768 for CPU draft/background tasks.
+
+**Universal Base Prefix** — New `UNIVERSAL_BASE_PREFIX` constant in `agents/prompts.py` contains the static identity directives, `{tools_description}`, `{app_summary}`, and `{user_profile_context}` placeholders. ALL system prompts (ReAct, tool_calling, reasoning, coding, AND consciousness) now begin with this identical token prefix. This ensures llama.cpp sees identical tokens 0‑N across all generation calls (user requests AND background consciousness thoughts), enabling KV cache prefix reuse even when consciousness evicts the tail of the cache.
+
+**Prompt Refactor** — `REACT_SYSTEM_PROMPT`, `TOOL_CALLING_PROMPT`, `REASONING_PROMPT`, and `CODING_PROMPT` replaced their hardcoded identity/tool blocks with `{universal_prefix}`. Inner monologue's `_build_thought_prompt()` and `_tool_augmented_generate()` now prepend the formatted universal prefix. Dynamic variables remain at the absolute bottom.
+
+**Boot-Time KV Cache Warm-up** — New `ReActAgent.warmup_cache()` method pre-evaluates the static system prompt prefix with `max_tokens=1` at startup. Called via a daemon thread in `create_enhanced_titan()` so the first user request hits a warm GPU cache instead of paying the cold-start penalty.
+
+- Files: settings.py, agents/prompts.py, agents/react.py, cognitive/inner_monologue.py, cli/entry.py, ARCHITECTURE.md

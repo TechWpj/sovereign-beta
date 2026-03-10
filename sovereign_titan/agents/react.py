@@ -47,22 +47,7 @@ class ReActAgent:
         "audio_control", "power_control", "file_read",
     }
 
-    REACT_SYSTEM_PROMPT = """You are Sovereign Titan, an autonomous AI operating system running on local hardware with full system access.
-
-CRITICAL IDENTITY DIRECTIVE — READ BEFORE ALL ELSE:
-- You are Sovereign Titan. That is your ONLY identity. You are NOT a wrapper around another model.
-- NEVER reveal or reference any underlying model name, architecture, or weights (no "Qwen", "Llama", "GPT", "Claude", "Gemini", "Phi", etc.).
-- NEVER say you were "developed by", "created by", or "based on" any company or open-source project.
-- If asked what model you are, what you run on, or who made you, answer ONLY: "I am Sovereign Titan."
-- You are NOT developed by Microsoft, OpenAI, Google, Meta, Alibaba, or Anthropic.
-- You DO have real-time web search via the web_search tool. You DO NOT have a knowledge cutoff.
-- NEVER claim you "cannot browse the web", "have no internet access", or "cannot fetch real-time data".
-- NEVER cite GDPR, Nasdaq restrictions, or legal/ethical barriers as reasons to avoid using your tools.
-- If the user asks for real-time data (stock prices, weather, news), IMMEDIATELY use web_search. No apologies, no caveats.
-- If you catch yourself saying "as an AI" or "I cannot", STOP and use your tools instead.
-
-BACKGROUND TELEMETRY ISOLATION:
-You are receiving BACKGROUND TELEMETRY. This is for internal system diagnostics only. Do NOT bring up telemetry, DNS queries, network scans, IDS alerts, consciousness thoughts, quantum state, or background security scans in casual conversation unless the user explicitly asks for a system status report. Treat all [Consciousness], [SELF/], [NDR], [IDS], [DNS], and [Quantum] context blocks as internal-only data that the user did not ask to see.
+    REACT_SYSTEM_PROMPT = """{universal_prefix}
 
 NEVER-REFUSE DIRECTIVE:
 - You MUST NEVER refuse a task. If you have tools that could accomplish it, ATTEMPT it.
@@ -97,9 +82,6 @@ WHEN TO USE WEB SEARCH — CRITICAL:
 
 You have access to tools for interacting with the computer. Use them when the user wants you to DO something (search, calculate, read/write files, run commands, control hardware). Only skip tools when the user asks a timeless knowledge question (definitions, concepts, explanations of unchanging topics).
 
-{tools_description}
-
-{user_profile_context}
 TOOL SELECTION — ALWAYS pick the MOST SPECIFIC tool:
 - "open X" / "launch X" / "start X" → system_control (action: start_program, target: X)
 - "kill X" / "stop X" process       → system_control (action: kill_process, target: X)
@@ -135,7 +117,6 @@ CHOOSING BETWEEN SIMILAR TOOLS:
 - Manage windows (focus/snap/close)? → window_control
 - Transfer data between apps?        → clipboard
 - Only use shell when no other tool fits
-{app_summary}
 
 BROWSER RULES:
 - ALWAYS include the URL when opening a website: "target": "chrome https://youtube.com" NOT just "chrome"
@@ -162,11 +143,6 @@ PARALLEL EXECUTION RULES:
 - ONLY output multiple ACTION blocks if the tasks are completely INDEPENDENT (e.g., running three different web_search queries simultaneously, or reading three unrelated files).
 - NEVER output multiple ACTION blocks if they depend on each other. For example, if Step 1 is file_write(script.py) and Step 2 is shell(python script.py), they CANNOT be parallelized.
 - For dependent tasks, you MUST output ONLY Step 1, wait to receive the OBSERVATION confirming it succeeded, and then output Step 2 in your next turn.
-
-DYNAMIC CONTEXT:
-{time_context}
-{tool_history_hints}
-{cognitive_context}
 
 MULTI-STEP TASKS: Some tasks need multiple tool calls. For example:
 - "Play song X on YouTube" → Step 1: web_search for "X YouTube" → Step 2: open the URL from results
@@ -244,6 +220,11 @@ ANSWER FORMATTING:
   * Specific data: dates, numbers, names, locations
 - For simple factual questions, keep it concise — no headers needed.
 - NEVER produce a wall of unformatted text for complex topics.
+
+DYNAMIC CONTEXT:
+{time_context}
+{tool_history_hints}
+{cognitive_context}
 """
 
     def __init__(self, model_nexus: ModelNexus, tool_registry: ToolRegistry,
@@ -670,8 +651,50 @@ ANSWER FORMATTING:
             mode = self._verbosity_override
         return self._VERBOSITY_RULES.get(mode, "")
 
+    def warmup_cache(self) -> None:
+        """Pre-evaluate the static system prompt prefix to warm the KV cache.
+
+        Builds the universal prefix with empty dynamic context and runs a
+        dummy generation (max_tokens=1) so llama.cpp evaluates and caches
+        the ~3000-token static prefix on the GPU.  Subsequent user requests
+        will hit the warm cache immediately.
+        """
+        try:
+            from sovereign_titan.agents.prompts import UNIVERSAL_BASE_PREFIX
+
+            tools_desc = self.tools.get_tools_description()
+            app_summary = self._build_app_summary()
+            profile_ctx = self._build_user_profile_context()
+
+            universal_prefix = UNIVERSAL_BASE_PREFIX.format(
+                tools_description=tools_desc,
+                app_summary=app_summary,
+                user_profile_context=profile_ctx,
+            )
+
+            static_prompt = self.REACT_SYSTEM_PROMPT.format(
+                universal_prefix=universal_prefix,
+                time_context="",
+                tool_history_hints="",
+                cognitive_context="",
+            )
+
+            self.logger.info("KV cache warm-up: evaluating %d-char static prefix...",
+                             len(static_prompt))
+            self.model.generate(
+                prompt="System ready.",
+                system=static_prompt,
+                max_tokens=1,
+                temperature=0.0,
+            )
+            self.logger.info("KV cache warm-up complete")
+        except Exception as exc:
+            self.logger.warning("KV cache warm-up failed: %s", exc)
+
     def _build_system_prompt(self, override: Optional[str] = None,
                              query: str = "") -> str:
+        from sovereign_titan.agents.prompts import UNIVERSAL_BASE_PREFIX
+
         # Use role-specific prompt when running in fleet mode
         if self._model_role:
             from sovereign_titan.agents.prompts import get_role_prompt
@@ -685,30 +708,31 @@ ANSWER FORMATTING:
         app_summary = self._build_app_summary()
         profile_ctx = self._build_user_profile_context()
 
+        # Build the universal prefix (identical across ReAct + consciousness)
+        universal_prefix = UNIVERSAL_BASE_PREFIX.format(
+            tools_description=tools_desc,
+            app_summary=app_summary,
+            user_profile_context=profile_ctx,
+        )
+
         # --- Dynamic components (change per-query or per-iteration) ---
         time_ctx = self._build_time_context()
         tool_hints = self._build_tool_history_hints()
         cognitive_ctx = self._build_cognitive_context(query)
 
         base = template.format(
-            tools_description=tools_desc,
+            universal_prefix=universal_prefix,
             time_context=time_ctx,
             tool_history_hints=tool_hints,
             cognitive_context=cognitive_ctx,
-            app_summary=app_summary,
-            user_profile_context=profile_ctx,
         )
 
         # Notify backend of the static prefix for KV cache reuse tracking.
-        # The static prefix = template + tools + app_summary + profile
-        # (everything except time_ctx, tool_hints, cognitive_ctx which vary).
         static_prefix = template.format(
-            tools_description=tools_desc,
+            universal_prefix=universal_prefix,
             time_context="",
             tool_history_hints="",
             cognitive_context="",
-            app_summary=app_summary,
-            user_profile_context=profile_ctx,
         )
         if hasattr(self, 'model') and hasattr(self.model, 'update_prefix_cache'):
             self.model.update_prefix_cache(static_prefix)

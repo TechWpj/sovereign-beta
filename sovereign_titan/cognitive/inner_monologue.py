@@ -4684,8 +4684,11 @@ class InnerMonologue:
 
         tools_section = "\n".join(tool_desc_parts) if tool_desc_parts else "No tools available"
 
+        # Prepend universal prefix for KV cache prefix sharing with ReAct
+        universal = self._build_universal_prefix()
         system_prompt = (
-            "You possess a suite of mechanical tools to interact with reality. "
+            universal
+            + "You possess a suite of mechanical tools to interact with reality. "
             "Channel your internal monologue through this strict operational sequence:\n\n"
             "THOUGHT: (Your genuine internal reasoning. Diagnose the environment and "
             "decide on the precise mechanical action required.)\n"
@@ -5109,6 +5112,37 @@ class InnerMonologue:
     # Prompt construction
     # ------------------------------------------------------------------
 
+    def _build_universal_prefix(self) -> str:
+        """Build the UNIVERSAL_BASE_PREFIX formatted with live tool/app data.
+
+        This ensures consciousness prompts share the same token prefix
+        (tokens 0‑N) as ReAct agent prompts, enabling KV cache reuse.
+        """
+        from sovereign_titan.agents.prompts import UNIVERSAL_BASE_PREFIX
+
+        tools_desc = ""
+        if self._tool_registry:
+            try:
+                tools_desc = self._tool_registry.get_tools_description()
+            except Exception:
+                tools_desc = ""
+
+        # App summary — use AppDiscovery if wired
+        app_summary = ""
+        try:
+            from sovereign_titan.system.app_discovery import AppDiscovery
+            disco = AppDiscovery._instance if hasattr(AppDiscovery, '_instance') else None
+            if disco:
+                app_summary = f"\nDiscovered {len(disco.apps)} installed applications.\n"
+        except Exception:
+            pass
+
+        return UNIVERSAL_BASE_PREFIX.format(
+            tools_description=tools_desc,
+            app_summary=app_summary,
+            user_profile_context="",
+        )
+
     def _build_thought_prompt(self, category: str) -> str:
         """Build the full system prompt for a thought generation."""
         tc = self.get_time_context()
@@ -5294,7 +5328,9 @@ class InnerMonologue:
             except Exception:
                 pass
 
-        return prompt
+        # Prepend universal prefix so KV cache tokens 0‑N match ReAct agent
+        universal = self._build_universal_prefix()
+        return universal + prompt
 
     def _build_hardware_summary(self) -> str:
         """Build a static hardware summary string from hardware map."""
