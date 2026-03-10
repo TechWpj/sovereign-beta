@@ -1510,3 +1510,12 @@ Migrated all 106 R5 training data files (2,120 examples) from old `THOUGHT: G:<g
 - Updated `.gitignore`: added runtime state exclusions (titan_*.json, path_outcomes.json, tool_outcomes.json, workspace/, audit_logs/, *.gguf at root, generated training JSONL)
 - Archived removed files to `sovereign-cleanup-backup/` repo
 - Files: sovereign_titan/prompts/skill_registry.py, sovereign_titan/prompts/skills/*, .gitignore, ARCHITECTURE.md
+
+### [2026-03-10] GPU utilization optimization — 4 new Llama constructor params + batch thread tuning
+- Added: `TITAN_N_UBATCH` (512) — micro-batch granularity for GPU compute unit saturation during prompt eval
+- Added: `TITAN_USE_MLOCK` (true) — lock model weights in RAM, prevent OS paging stalls
+- Added: `TITAN_OP_OFFLOAD` (true) — keep all eligible operations on GPU (HIP), prevent CPU↔GPU round-trips
+- Added: `TITAN_NO_PERF` (true) — disable internal llama.cpp perf timing overhead
+- Changed: `_resolve_n_threads_batch()` now uses full `cpu_count()` instead of `cpu_count() // 2` — batch prompt eval benefits from more CPU threads to feed the GPU faster
+- Changed: Startup log now includes `n_ubatch`, `use_mlock`, `op_offload` for debugging
+- Files: settings.py, cognitive/model_nexus.py, ARCHITECTURE.md

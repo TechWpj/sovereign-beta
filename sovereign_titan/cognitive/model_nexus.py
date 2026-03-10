@@ -75,6 +75,18 @@ class LlamaCppBackend(InferenceBackend):
         count = _os.cpu_count() or 8
         return max(count // 2, 4)
 
+    @staticmethod
+    def _resolve_n_threads_batch(configured: int) -> int:
+        """Return configured batch thread count, or auto-detect (full cpu_count).
+
+        Batch prompt evaluation benefits from more threads to feed the GPU faster.
+        """
+        if configured > 0:
+            return configured
+        import os as _os
+        count = _os.cpu_count() or 8
+        return max(count, 4)
+
     def load(self, config: Dict[str, Any]) -> bool:
         from llama_cpp import Llama
 
@@ -90,14 +102,17 @@ class LlamaCppBackend(InferenceBackend):
 
         # Thread configuration
         n_threads = self._resolve_n_threads(settings.TITAN_N_THREADS)
-        n_threads_batch = self._resolve_n_threads(settings.TITAN_N_THREADS_BATCH)
+        n_threads_batch = self._resolve_n_threads_batch(settings.TITAN_N_THREADS_BATCH)
 
         self.logger.info(f"Loading GGUF model: {model_path}")
         self.logger.info(
             f"GPU layers: {n_gpu_layers}, Context: {n_ctx}, "
             f"Threads: {n_threads}/{n_threads_batch}, "
             f"Flash attn: {settings.TITAN_FLASH_ATTN}, "
-            f"KV cache: {settings.TITAN_KV_CACHE_TYPE}"
+            f"KV cache: {settings.TITAN_KV_CACHE_TYPE}, "
+            f"n_ubatch: {settings.TITAN_N_UBATCH}, "
+            f"use_mlock: {settings.TITAN_USE_MLOCK}, "
+            f"op_offload: {settings.TITAN_OP_OFFLOAD}"
         )
 
         # KV cache quantization type mapping
@@ -118,10 +133,14 @@ class LlamaCppBackend(InferenceBackend):
             n_gpu_layers=n_gpu_layers,
             n_ctx=n_ctx,
             n_batch=n_batch,
+            n_ubatch=settings.TITAN_N_UBATCH,
             n_threads=n_threads,
             n_threads_batch=n_threads_batch,
             offload_kqv=settings.TITAN_OFFLOAD_KQV,
             flash_attn=settings.TITAN_FLASH_ATTN,
+            use_mlock=settings.TITAN_USE_MLOCK,
+            op_offload=settings.TITAN_OP_OFFLOAD,
+            no_perf=settings.TITAN_NO_PERF,
             verbose=False,
             **extra_kv_kwargs,
         )

@@ -147,7 +147,19 @@ TITAN_N_THREADS: int = int(os.environ.get("TITAN_N_THREADS", "0"))
 """Number of CPU threads for inference (0 = auto-detect)."""
 
 TITAN_N_THREADS_BATCH: int = int(os.environ.get("TITAN_N_THREADS_BATCH", "0"))
-"""Number of CPU threads for batch processing (0 = auto-detect)."""
+"""Number of CPU threads for batch processing (0 = auto-detect: full cpu_count)."""
+
+TITAN_N_UBATCH: int = int(os.environ.get("TITAN_N_UBATCH", "512"))
+"""Micro-batch size for token generation. Keeps GPU compute units saturated during prompt eval."""
+
+TITAN_USE_MLOCK: bool = _bool(os.environ.get("TITAN_USE_MLOCK", "true"))
+"""Lock model weights in RAM to prevent OS paging stalls."""
+
+TITAN_OP_OFFLOAD: bool = _bool(os.environ.get("TITAN_OP_OFFLOAD", "true"))
+"""Offload all eligible operations to GPU, preventing unnecessary CPU↔GPU round-trips."""
+
+TITAN_NO_PERF: bool = _bool(os.environ.get("TITAN_NO_PERF", "true"))
+"""Disable internal llama.cpp perf timing overhead (we track our own timing)."""
 
 TITAN_OFFLOAD_KQV: bool = _bool(os.environ.get("TITAN_OFFLOAD_KQV", "true"))
 """Offload KQV operations to GPU."""
