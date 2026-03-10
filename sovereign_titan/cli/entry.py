@@ -1016,13 +1016,10 @@ def create_enhanced_titan(config: Optional[Dict] = None):
 
     # Boot-time KV cache warm-up — pre-evaluate the static system prompt
     # prefix on the GPU so the first user request hits a warm cache.
+    # Runs synchronously BEFORE returning so the cache is warm before
+    # consciousness or the API server start competing for the GPU.
     if hasattr(titan, 'react_agent') and titan.react_agent:
-        import threading
-        threading.Thread(
-            target=titan.react_agent.warmup_cache,
-            name="kv-cache-warmup",
-            daemon=True,
-        ).start()
+        titan.react_agent.warmup_cache()
 
     return titan
 
