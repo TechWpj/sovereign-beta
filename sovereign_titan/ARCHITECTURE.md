@@ -1648,3 +1648,14 @@ Migrated all 106 R5 training data files (2,120 examples) from old `THOUGHT: G:<g
 **Leaked Artifact Sanitization** — `_sanitize_answer()` now strips compressed thought format artifacts (`G:=goal|...`, `S:1/3=step...`) that can leak into user-facing output.
 
 - Files: agents/react.py, ARCHITECTURE.md
+
+### [2026-03-10] Blueprint 14: Titan Capability Expansion Patch
+**Advanced Research Tool** (`tools/advanced_research.py`) — Uses `trafilatura` to fetch any URL and extract clean article text, stripping all HTML boilerplate, ads, and navigation. Action: `extract_article`.
+
+**Professional Document Tool** (`tools/pro_document.py`) — Generates professional-grade PDF documents from markdown or HTML content using `jinja2` templating + `weasyprint` rendering. CSS-styled A4 output with typography, tables, and code blocks.
+
+**Media Processing Tool** (`tools/media_processing.py`) — Extracts audio from YouTube and video URLs via `yt-dlp`, saving MP3 to `workspace/media/` for the STT pipeline to transcribe. Action: `download_audio`.
+
+**Dependencies** — Added 3 new optional dependency groups to `pyproject.toml`: `research` (trafilatura, pymupdf, playwright, easyocr), `documents` (weasyprint, jinja2, pandas, plotly, kaleido, markdown), `media` (yt-dlp).
+
+- Files: tools/advanced_research.py, tools/pro_document.py, tools/media_processing.py, tools/registry.py, tools/schemas.py, tools/preflight.py, pyproject.toml, ARCHITECTURE.md

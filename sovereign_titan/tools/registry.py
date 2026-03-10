@@ -32,6 +32,9 @@ from sovereign_titan.tools.ids_tool import IDSTool
 from sovereign_titan.tools.ui_inspect import UIInspectTool
 from sovereign_titan.tools.verify_screen import VerifyScreenTool
 from sovereign_titan.tools.workspace_chunk import WorkspaceFlushChunkTool, WorkspacePatchTool
+from sovereign_titan.tools.advanced_research import AdvancedResearchTool
+from sovereign_titan.tools.pro_document import ProDocumentTool
+from sovereign_titan.tools.media_processing import MediaProcessingTool
 
 
 class ToolRegistry:
@@ -81,6 +84,9 @@ class ToolRegistry:
             VerifyScreenTool(),
             WorkspaceFlushChunkTool(),
             WorkspacePatchTool(),
+            AdvancedResearchTool(),
+            ProDocumentTool(),
+            MediaProcessingTool(),
         ]
 
         for tool in default_tools:

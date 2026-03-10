@@ -75,6 +75,23 @@ verification = [
 plugins = [
     "watchdog>=3.0",
 ]
+research = [
+    "trafilatura>=1.6",
+    "pymupdf>=1.23",
+    "playwright>=1.40",
+    "easyocr>=1.7",
+]
+documents = [
+    "weasyprint>=60.0",
+    "jinja2>=3.1",
+    "pandas>=2.0",
+    "plotly>=5.18",
+    "kaleido>=0.2",
+    "markdown>=3.5",
+]
+media = [
+    "yt-dlp>=2024.1",
+]
 database = [
     "aiosqlite>=0.19",
     "asyncpg>=0.28",
@@ -93,7 +110,7 @@ test = [
     "pytest-cov>=4.0",
 ]
 all = [
-    "sovereign-titan[core,gpu,llm,api,memory,web,vision,desktop,voice,observability,verification,plugins,database,email,inference]",
+    "sovereign-titan[core,gpu,llm,api,memory,web,vision,desktop,voice,observability,verification,plugins,database,email,inference,research,documents,media]",
 ]
 
 [project.scripts]

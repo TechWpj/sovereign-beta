@@ -4735,6 +4735,17 @@ class InnerMonologue:
                     ),
                 )
 
+            # Circuit breaker: if we hit the token limit, the JSON is likely truncated/dangerous
+            # Estimate tokens from char length (~3.5 chars/token for English)
+            tokens_used = len(response) // 3 if response else 0
+            if tokens_used >= tag_budget - 5:
+                messages.append(response)
+                messages.append(
+                    "OBSERVATION: FAILED. Your generation was truncated because you hit the token limit. "
+                    "You must be more concise in your SYSTEM 2 reasoning so you can finish your ACTION_INPUT."
+                )
+                continue
+
             # Parse for ANSWER
             answer_match = re.search(r'ANSWER:\s*(.+)', response, _I)
             if answer_match:

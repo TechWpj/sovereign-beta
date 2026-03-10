@@ -263,6 +263,9 @@ RESOURCE_BOUNDS: Dict[str, Dict[str, Any]] = {
     "port_scanner": {"timeout": 60},
     "ids_scan": {"timeout": 30},
     "quantum_state": {"timeout": 10},
+    "advanced_research": {"timeout": 30, "max_output_chars": 50000},
+    "pro_document": {"timeout": 60},
+    "media_processing": {"timeout": 300},
 }
 
 # Rate limiting state

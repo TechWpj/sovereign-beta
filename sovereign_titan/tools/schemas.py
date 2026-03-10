@@ -499,6 +499,34 @@ class WorkspacePatchParams(BaseModel):
         extra = "forbid"
 
 
+class AdvancedResearchParams(BaseModel):
+    """Parameters for advanced_research tool."""
+    url: str = Field(..., min_length=1, max_length=2000)
+    action: str = Field(default="extract_article", max_length=50)
+
+    class Config:
+        extra = "forbid"
+
+
+class ProDocumentParams(BaseModel):
+    """Parameters for pro_document tool."""
+    content: str = Field(..., min_length=1, max_length=100000)
+    output_path: str = Field(..., min_length=1, max_length=500)
+    title: str = Field(default="", max_length=200)
+
+    class Config:
+        extra = "forbid"
+
+
+class MediaProcessingParams(BaseModel):
+    """Parameters for media_processing tool."""
+    url: str = Field(..., min_length=1, max_length=2000)
+    action: str = Field(default="download_audio", max_length=50)
+
+    class Config:
+        extra = "forbid"
+
+
 # ---------------------------------------------------------------------------
 # Registry mapping: tool_name -> schema class
 # ---------------------------------------------------------------------------
@@ -540,6 +568,9 @@ TOOL_SCHEMAS: Dict[str, type] = {
     "quantum_state": QuantumStateParams,
     "workspace_flush_chunk": WorkspaceFlushChunkParams,
     "workspace_patch": WorkspacePatchParams,
+    "advanced_research": AdvancedResearchParams,
+    "pro_document": ProDocumentParams,
+    "media_processing": MediaProcessingParams,
 }
 
 
