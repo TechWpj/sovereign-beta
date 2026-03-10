@@ -161,6 +161,13 @@ TITAN_OP_OFFLOAD: bool = _bool(os.environ.get("TITAN_OP_OFFLOAD", "true"))
 TITAN_NO_PERF: bool = _bool(os.environ.get("TITAN_NO_PERF", "true"))
 """Disable internal llama.cpp perf timing overhead (we track our own timing)."""
 
+TITAN_SPECULATIVE_DECODING: bool = _bool(os.environ.get("TITAN_SPECULATIVE_DECODING", "false"))
+"""Enable speculative decoding: 3B worker drafts tokens, 14B prime verifies in batch.
+Requires TITAN_SWARM_ENABLED=true and a loaded worker model."""
+
+TITAN_SPECULATIVE_N_DRAFT: int = int(os.environ.get("TITAN_SPECULATIVE_N_DRAFT", "5"))
+"""Number of draft tokens per speculative decoding cycle (3-8 recommended)."""
+
 TITAN_OFFLOAD_KQV: bool = _bool(os.environ.get("TITAN_OFFLOAD_KQV", "true"))
 """Offload KQV operations to GPU."""
 

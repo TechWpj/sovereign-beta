@@ -1406,7 +1406,7 @@ class ExecutionPathRouter:
     # ------------------------------------------------------------------
 
     # Patterns indicating conversational/analytical intent — never route
-    # these to system action paths (kill, install, open, etc.).
+    # these to system action paths OR search_only (force ReAct agent).
     _CONVERSATIONAL_RE = re.compile(
         r'^(?:what|who|why|how|when|where|do you|can you|should|would|could|is it|are there|will)\b'
         r'|'
@@ -1415,9 +1415,29 @@ class ExecutionPathRouter:
         re.IGNORECASE,
     )
 
+    # Personal / introspective / opinion patterns — queries directed at the
+    # agent's own state, beliefs, or capabilities.  These must ALWAYS go to
+    # the ReAct agent (never deterministic paths).
+    _INTROSPECTIVE_RE = re.compile(
+        r'^(?:what do you|how do you|do you|are you|have you|can you|tell me about yourself)\b'
+        r'|'
+        r'\b(?:your\s+(?:thoughts?|opinion|feelings?|experience|capabilities?|memory|status))\b'
+        r'|'
+        r'\b(?:how\s+much|how\s+many|how\s+often)\b.*\b(?:you|your|thinking|thought)\b'
+        r'|'
+        r'\b(?:what\s+have\s+you\s+been|what\s+are\s+you\s+doing|what\s+do\s+you\s+think)\b',
+        re.IGNORECASE,
+    )
+
     # System action paths that should never match conversational queries
     _SYSTEM_ACTION_PATHS = frozenset({
         "kill_process", "install_software", "open_app", "open_url",
+    })
+
+    # All deterministic paths that should never match introspective queries
+    _DETERMINISTIC_PATHS = frozenset({
+        "kill_process", "install_software", "open_app", "open_url",
+        "search_only", "search_and_open", "play_media", "open_website",
     })
 
     def match(self, task: str) -> Optional[Tuple[ExecutionPath, Dict[str, str]]]:
@@ -1437,6 +1457,13 @@ class ExecutionPathRouter:
         # Detect conversational/analytical intent — long queries or
         # questions should never be routed to system control actions.
         is_conversational = bool(self._CONVERSATIONAL_RE.search(task)) or len(task) > 300
+
+        # Detect introspective/personal queries directed at the agent itself —
+        # these must ALWAYS go to the ReAct agent, never deterministic paths.
+        is_introspective = bool(self._INTROSPECTIVE_RE.search(task))
+        if is_introspective:
+            logger.debug("Introspective query detected, forcing ReAct: %s", task[:80])
+            return None
 
         candidates: List[Tuple[float, ExecutionPath, Dict[str, str]]] = []
 

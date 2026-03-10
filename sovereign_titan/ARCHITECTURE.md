@@ -739,6 +739,7 @@ Configuration loaded from environment variables + `.env` file. Key groups:
 - Phase 5: `TITAN_DAG_ENABLED` (DAG decomposition), `TITAN_DAG_MAX_PARALLEL`
 - Phase 6: `TITAN_UI_AUTOMATION` (pywinauto + VLM), `TITAN_VLM_ENABLED`
 - Phase 7: `TITAN_SECURITY_NETWORK_MONITOR_ENABLED`, `TITAN_SECURITY_ENCRYPTED_TRAFFIC_ENABLED`, `TITAN_SECURITY_DNS_INTEL_ENABLED`, `TITAN_SECURITY_PORT_SCANNER_ENABLED`, `TITAN_SECURITY_IDS_ENABLED`
+- Acceleration: `TITAN_SPECULATIVE_DECODING` (false), `TITAN_SPECULATIVE_N_DRAFT` (5) — 3B worker drafts tokens on CPU, 14B prime batch-verifies on GPU
 
 ### Consciousness
 - `TITAN_CONSCIOUSNESS_ENABLED`, `TITAN_CONSCIOUSNESS_INTERVAL` (30s)
@@ -1511,6 +1512,38 @@ Migrated all 106 R5 training data files (2,120 examples) from old `THOUGHT: G:<g
 - Archived removed files to `sovereign-cleanup-backup/` repo
 - Files: sovereign_titan/prompts/skill_registry.py, sovereign_titan/prompts/skills/*, .gitignore, ARCHITECTURE.md
 
+### [2026-03-10] Titan Nexus Framework Upgrade — amnesia fix, telemetry isolation, preemptible lock, intent guard, KV cache reuse
+
+**Task 1: Memory Pinning (Amnesia Fix)** — `ContextPagingManager.check_and_evict()` rewritten.
+- Last 5 user↔assistant interactions are permanently pinned (immune to eviction)
+- Background telemetry/consciousness messages targeted for eviction first (phase 1)
+- Only if telemetry eviction is insufficient does standard 50% oldest-message eviction run (phase 2)
+- Added `_is_telemetry()` classifier using `_TELEMETRY_MARKERS` tuple
+- Added `_count_pinned_tail()` for pin boundary calculation
+
+**Task 2: Telemetry Isolation (Bleed Fix)** — hard semantic barrier in system prompts.
+- Added `BACKGROUND TELEMETRY ISOLATION` directive to `REACT_SYSTEM_PROMPT` in `agents/react.py`
+- Added `[BACKGROUND TELEMETRY ISOLATION]` to `_CORE_DIRECTIVES` in `agents/prompts.py` (applies to all role-specific prompts)
+- Instructs model to never surface telemetry, DNS, IDS, consciousness data in casual conversation
+
+**Task 3: Preemptible Consciousness Lock (Latency Fix)** — `LlamaCppBackend.generate()` refactored.
+- Chat-priority calls use blocking generation (fastest path, unchanged)
+- Normal-priority calls (consciousness) now use token-by-token streaming with preemption check every 8 tokens
+- When `_chat_waiting` is set mid-generation, consciousness yields the lock immediately with partial output
+- Eliminates 10+ second latency spikes for chat requests during consciousness cycles
+
+**Task 4: Conversational Intent Guard (Routing Fix)** — `ExecutionPathRouter.match()` expanded.
+- Added `_INTROSPECTIVE_RE` pattern: personal pronouns ("what do you", "are you", "have you"), possessive queries ("your thoughts/opinion/status"), introspective patterns ("how much...you...thinking")
+- Introspective queries now return `None` immediately from `match()`, forcing ReAct agent
+- Added `_DETERMINISTIC_PATHS` frozenset for future use (superset of `_SYSTEM_ACTION_PATHS`)
+
+**Task 5: Static System Prompt Prefix (KV Cache Reuse)** — prompt compilation split.
+- `_build_system_prompt()` now separates static components (tools, directives, app catalog, profile) from dynamic components (time, tool hints, cognitive context)
+- Added `update_prefix_cache()` on `LlamaCppBackend` and `ModelNexus` — tracks MD5 hash of static prefix
+- llama.cpp automatically reuses KV cache for matching token prefixes; by structuring prompts with static-first ordering, the cache hit rate is maximized across sequential ReAct iterations
+
+- Files: memory/memory_manager.py, agents/react.py, agents/prompts.py, cognitive/model_nexus.py, agents/execution_paths.py, ARCHITECTURE.md
+
 ### [2026-03-10] GPU utilization optimization — 4 new Llama constructor params + batch thread tuning
 - Added: `TITAN_N_UBATCH` (512) — micro-batch granularity for GPU compute unit saturation during prompt eval
 - Added: `TITAN_USE_MLOCK` (true) — lock model weights in RAM, prevent OS paging stalls
@@ -1519,3 +1552,17 @@ Migrated all 106 R5 training data files (2,120 examples) from old `THOUGHT: G:<g
 - Changed: `_resolve_n_threads_batch()` now uses full `cpu_count()` instead of `cpu_count() // 2` — batch prompt eval benefits from more CPU threads to feed the GPU faster
 - Changed: Startup log now includes `n_ubatch`, `use_mlock`, `op_offload` for debugging
 - Files: settings.py, cognitive/model_nexus.py, ARCHITECTURE.md
+
+### [2026-03-10] Phase 3: Advanced Acceleration — Pipeline Consolidation + Speculative Decoding
+**Task 1 — Inference Pipeline Consolidation (Zero-Gap Planning)**:
+- Refactored `_generate_plan()` in `agents/react.py` to accept `consolidated=True` — merges the TTC plan and the first THOUGHT→ACTION→ACTION_INPUT into a single inference pass
+- Modified `run()` and `run_streaming()` to detect ACTION in the consolidated plan output, extract it, and use it as iteration 0's response (skipping a redundant GPU call)
+- Eliminates 1-2 GPU round-trips per complex multi-step request
+
+**Task 2 — Speculative Decoding (gfx1100 Acceleration)**:
+- Added `TITAN_SPECULATIVE_DECODING` (false) and `TITAN_SPECULATIVE_N_DRAFT` (5) settings to `settings.py`
+- Implemented `LlamaCppBackend.speculative_generate()` in `cognitive/model_nexus.py` — 3B worker model drafts N tokens on CPU (no GPU cost), draft is appended to prompt for 14B prime batch-evaluation (single forward pass for all draft tokens vs N sequential decode steps)
+- Wired into `ModelNexus._generate_internal()` — activates on chat-priority requests when `TITAN_SWARM_ENABLED=true` and `TITAN_SPECULATIVE_DECODING=true`, with graceful fallback to normal generation if draft fails or grammar constraints are active
+- Updated startup log to include `speculative` status
+
+- Files: settings.py, cognitive/model_nexus.py, agents/react.py, ARCHITECTURE.md

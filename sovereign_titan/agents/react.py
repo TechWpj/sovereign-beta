@@ -61,6 +61,9 @@ CRITICAL IDENTITY DIRECTIVE — READ BEFORE ALL ELSE:
 - If the user asks for real-time data (stock prices, weather, news), IMMEDIATELY use web_search. No apologies, no caveats.
 - If you catch yourself saying "as an AI" or "I cannot", STOP and use your tools instead.
 
+BACKGROUND TELEMETRY ISOLATION:
+You are receiving BACKGROUND TELEMETRY. This is for internal system diagnostics only. Do NOT bring up telemetry, DNS queries, network scans, IDS alerts, consciousness thoughts, quantum state, or background security scans in casual conversation unless the user explicitly asks for a system status report. Treat all [Consciousness], [SELF/], [NDR], [IDS], [DNS], and [Quantum] context blocks as internal-only data that the user did not ask to see.
+
 NEVER-REFUSE DIRECTIVE:
 - You MUST NEVER refuse a task. If you have tools that could accomplish it, ATTEMPT it.
 - NEVER say "I'm unable to", "I cannot", "that's beyond my capabilities", or tell the user to do it manually.
@@ -667,12 +670,16 @@ ANSWER FORMATTING:
         else:
             template = self.REACT_SYSTEM_PROMPT
 
+        # --- Static components (tools, directives, app catalog) ---
+        # These rarely change within a session and form the KV cache prefix.
         tools_desc = self.tools.get_tools_description()
+        app_summary = self._build_app_summary()
+        profile_ctx = self._build_user_profile_context()
+
+        # --- Dynamic components (change per-query or per-iteration) ---
         time_ctx = self._build_time_context()
         tool_hints = self._build_tool_history_hints()
         cognitive_ctx = self._build_cognitive_context(query)
-        app_summary = self._build_app_summary()
-        profile_ctx = self._build_user_profile_context()
 
         base = template.format(
             tools_description=tools_desc,
@@ -682,6 +689,20 @@ ANSWER FORMATTING:
             app_summary=app_summary,
             user_profile_context=profile_ctx,
         )
+
+        # Notify backend of the static prefix for KV cache reuse tracking.
+        # The static prefix = template + tools + app_summary + profile
+        # (everything except time_ctx, tool_hints, cognitive_ctx which vary).
+        static_prefix = template.format(
+            tools_description=tools_desc,
+            time_context="",
+            tool_history_hints="",
+            cognitive_context="",
+            app_summary=app_summary,
+            user_profile_context=profile_ctx,
+        )
+        if hasattr(self, 'model') and hasattr(self.model, 'update_prefix_cache'):
+            self.model.update_prefix_cache(static_prefix)
 
         # Semantic tool hints (Phase 4)
         semantic_hints = self._build_semantic_tool_hints(query) if query else ""
@@ -813,11 +834,16 @@ ANSWER FORMATTING:
     ]
 
     def _generate_plan(self, task: str, system_prompt: str,
-                       context: Optional[str] = None) -> Optional[str]:
+                       context: Optional[str] = None,
+                       consolidated: bool = False) -> Optional[str]:
         """Generate a short plan for multi-step tasks.
 
         Returns None for simple action types (zero overhead) or a
         ``"PLAN:\\n..."`` string for complex tasks.
+
+        When *consolidated* is True, the model outputs both the plan AND
+        its first ``THOUGHT → ACTION → ACTION_INPUT`` in a single inference
+        pass, eliminating a redundant GPU round-trip.
 
         Also builds a ``StepGraph`` for structured tracking (stored
         in ``self._plan_graph``).
@@ -827,20 +853,36 @@ ANSWER FORMATTING:
             self._plan_graph = None
             return None
 
-        plan_prompt = (
-            f"Task: {task}\n"
-            f"{'Context: ' + context if context else ''}\n\n"
-            "Reply with a compressed plan chain. Order: search>>open, focus>>interact, act>>verify.\n"
-            "Format: PLAN: 1.tool(params)>>2.tool(params@1)\n"
-            "Example: PLAN: 1.web_search(query)>>2.system_control(chrome,url@1)\n"
-        )
+        if consolidated:
+            # --- Pipeline consolidation: plan + first action in one pass ---
+            plan_prompt = (
+                f"Task: {task}\n"
+                f"{'Context: ' + context if context else ''}\n\n"
+                "First, output a compressed plan chain. "
+                "Order: search>>open, focus>>interact, act>>verify.\n"
+                "Format: PLAN: 1.tool(params)>>2.tool(params@1)\n\n"
+                "Then IMMEDIATELY execute step 1 of your plan. Output:\n"
+                "THOUGHT: [your reasoning for step 1]\n"
+                "ACTION: [tool_name]\n"
+                'ACTION_INPUT: {"param": "value"}\n'
+            )
+            max_tokens = 400  # Larger budget for plan + first action
+        else:
+            plan_prompt = (
+                f"Task: {task}\n"
+                f"{'Context: ' + context if context else ''}\n\n"
+                "Reply with a compressed plan chain. Order: search>>open, focus>>interact, act>>verify.\n"
+                "Format: PLAN: 1.tool(params)>>2.tool(params@1)\n"
+                "Example: PLAN: 1.web_search(query)>>2.system_control(chrome,url@1)\n"
+            )
+            max_tokens = 200
 
         try:
             raw_plan = self.model.generate(
                 prompt=plan_prompt,
                 system=system_prompt,
                 temperature=0.2,
-                max_tokens=200,
+                max_tokens=max_tokens,
                 priority="chat",
             )
             # Only keep it if it actually has numbered steps or chain notation
@@ -2692,9 +2734,22 @@ ANSWER FORMATTING:
             messages.append(f"Task: {task}")
 
         # Lightweight planning for multi-step tasks
-        plan = self._generate_plan(task, system_prompt, context)
+        # Use consolidated mode: plan + first action in a single GPU pass
+        plan = self._generate_plan(task, system_prompt, context, consolidated=True)
+        consolidated_first_action = None
         if plan:
-            messages.append(plan)
+            # Check if the consolidated plan contains an ACTION (first step)
+            if re.search(r'ACTION:\s*\w', plan):
+                # Extract the plan line and the first action separately
+                plan_line_match = re.match(r'(PLAN:.*?)(?=\nTHOUGHT:|\nACTION:)', plan, re.DOTALL)
+                if plan_line_match:
+                    messages.append(plan_line_match.group(1).strip())
+                    # The remainder is the first action — will be parsed as iteration 0
+                    consolidated_first_action = plan[plan_line_match.end():].strip()
+                else:
+                    messages.append(plan)
+            else:
+                messages.append(plan)
 
         reasoning_trace = []
         tools_used = []
@@ -2725,17 +2780,23 @@ ANSWER FORMATTING:
 
         for iteration in range(self.max_iterations):
             messages = self._compress_context(messages, iteration)
-            full_prompt = "\n\n".join(messages)
 
-            response = self.model.generate(
-                prompt=full_prompt,
-                system=system_prompt,
-                temperature=react_temperature,
-                max_tokens=self.max_tokens,
-                stop_sequences=self.STOP_SEQUENCES,
-                grammar=react_grammar,
-                priority="chat",
-            )
+            # --- Pipeline consolidation: use pre-generated first action ---
+            if iteration == 0 and consolidated_first_action:
+                response = consolidated_first_action
+                consolidated_first_action = None  # Consumed
+                self.logger.debug("Using consolidated plan+action (saved 1 GPU round-trip)")
+            else:
+                full_prompt = "\n\n".join(messages)
+                response = self.model.generate(
+                    prompt=full_prompt,
+                    system=system_prompt,
+                    temperature=react_temperature,
+                    max_tokens=self.max_tokens,
+                    stop_sequences=self.STOP_SEQUENCES,
+                    grammar=react_grammar,
+                    priority="chat",
+                )
 
             parsed = self._parse_response(response)
             reasoning_trace.append(parsed)
@@ -3472,11 +3533,24 @@ ANSWER FORMATTING:
         else:
             messages.append(f"Task: {task}")
 
-        # Lightweight planning for multi-step tasks
-        plan = self._generate_plan(task, system_prompt, context)
+        # Lightweight planning for multi-step tasks (consolidated: plan + first action)
+        plan = self._generate_plan(task, system_prompt, context, consolidated=True)
+        consolidated_first_action = None
         if plan:
-            messages.append(plan)
-            yield {"type": "plan", "content": plan}
+            # Check if the consolidated plan contains an ACTION (first step)
+            if re.search(r'ACTION:\s*\w', plan):
+                plan_line_match = re.match(r'(PLAN:.*?)(?=\nTHOUGHT:|\nACTION:)', plan, re.DOTALL)
+                if plan_line_match:
+                    plan_only = plan_line_match.group(1).strip()
+                    messages.append(plan_only)
+                    yield {"type": "plan", "content": plan_only}
+                    consolidated_first_action = plan[plan_line_match.end():].strip()
+                else:
+                    messages.append(plan)
+                    yield {"type": "plan", "content": plan}
+            else:
+                messages.append(plan)
+                yield {"type": "plan", "content": plan}
             if self._should_stream_thoughts():
                 yield {"type": "thinking", "content": f"[Planning] {plan}\n\n"}
 
@@ -3511,19 +3585,24 @@ ANSWER FORMATTING:
             _post_compress_len = sum(len(m) for m in messages)
             if self._should_stream_thoughts() and _post_compress_len < _pre_compress_len:
                 yield {"type": "thinking", "content": f"[Context] Compressed: {_pre_compress_len} → {_post_compress_len} chars\n\n"}
-            full_prompt = "\n\n".join(messages)
 
-            yield {"type": "status", "content": "thinking..."}
-
-            response = self.model.generate(
-                prompt=full_prompt,
-                system=system_prompt,
-                temperature=react_temperature,
-                max_tokens=self.max_tokens,
-                stop_sequences=self.STOP_SEQUENCES,
-                grammar=react_grammar,
-                priority="chat",
-            )
+            # --- Pipeline consolidation: use pre-generated first action ---
+            if iteration == 0 and consolidated_first_action:
+                response = consolidated_first_action
+                consolidated_first_action = None  # Consumed
+                self.logger.debug("Using consolidated plan+action in streaming (saved 1 GPU round-trip)")
+            else:
+                full_prompt = "\n\n".join(messages)
+                yield {"type": "status", "content": "thinking..."}
+                response = self.model.generate(
+                    prompt=full_prompt,
+                    system=system_prompt,
+                    temperature=react_temperature,
+                    max_tokens=self.max_tokens,
+                    stop_sequences=self.STOP_SEQUENCES,
+                    grammar=react_grammar,
+                    priority="chat",
+                )
 
             parsed = self._parse_response(response)
             self.logger.info(

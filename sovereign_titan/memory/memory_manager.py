@@ -31,6 +31,14 @@ logger = logging.getLogger("ContextPagingManager")
 _MAX_CONTEXT_TOKENS = 8192
 _EVICTION_THRESHOLD = 7300  # Trigger eviction when context hits this
 _EVICTION_RATIO = 0.50      # Evict oldest 50% of messages
+_PINNED_INTERACTIONS = 5    # Last N user↔assistant exchanges immune to eviction
+
+# Background/telemetry message markers — evict these first
+_TELEMETRY_MARKERS = (
+    "[SYSTEM NOTE]", "[BACKGROUND", "[TELEMETRY", "[NDR", "[SECURITY SCAN",
+    "[Consciousness]", "[SELF/", "[Quantum", "[IDS", "[DNS",
+    "BACKGROUND TELEMETRY", "inner monologue", "consciousness cycle",
+)
 
 # Episodic compression prompt — injected as a system-2 TTC pass
 _COMPRESSION_PROMPT = """\
@@ -123,6 +131,33 @@ class ContextPagingManager:
     # Public API
     # ------------------------------------------------------------------
 
+    @staticmethod
+    def _is_telemetry(msg: str) -> bool:
+        """Return True if a message is background telemetry / consciousness."""
+        upper = msg[:200].upper()
+        return any(marker.upper() in upper for marker in _TELEMETRY_MARKERS)
+
+    @staticmethod
+    def _count_pinned_tail(messages: List[str], pin_count: int) -> int:
+        """Return the number of trailing messages to pin (last N user↔assistant pairs).
+
+        A "pair" is a user message followed by an assistant response.  We walk
+        backwards and count pairs; pinned region starts at the returned index.
+        """
+        pairs_found = 0
+        pinned = 0
+        i = len(messages) - 1
+        while i >= 1 and pairs_found < pin_count:
+            # Each pair is 2 messages (user + assistant); single messages count
+            # as half a pair for safety
+            pinned += 1
+            i -= 1
+            if i >= 1:
+                pinned += 1
+                i -= 1
+            pairs_found += 1
+        return pinned
+
     def check_and_evict(
         self,
         messages: List[str],
@@ -130,10 +165,18 @@ class ContextPagingManager:
     ) -> List[str]:
         """Check context size and evict if over threshold.
 
+        Eviction priority:
+          1. Background telemetry / consciousness messages (always evictable)
+          2. Oldest non-pinned messages (standard 50% eviction)
+
+        The last ``_PINNED_INTERACTIONS`` user↔assistant exchanges are
+        permanently pinned and never evicted, making the active conversation
+        immune to VRAM-induced amnesia.
+
         Args:
             messages: The current message list (mutated in place and returned).
             model_generate: Callable ``(prompt, system, max_tokens, temperature)``
-                            for LLM-based compression. If None, uses a
+                            for LLM-based compression.  If None, uses a
                             heuristic summary instead.
 
         Returns:
@@ -150,18 +193,47 @@ class ContextPagingManager:
             total_tokens, self._eviction_threshold,
         )
 
-        # Determine how many messages to evict (oldest 50%)
-        # Always keep messages[0] (the task/context) — evict from index 1
-        n_evictable = len(messages) - 1  # exclude first message
-        if n_evictable <= 2:
+        # Pin the last N user↔assistant interactions (immune to eviction)
+        n_pinned = self._count_pinned_tail(messages, _PINNED_INTERACTIONS)
+        pin_boundary = len(messages) - n_pinned  # messages[pin_boundary:] are pinned
+
+        # Always keep messages[0] (the task/context header)
+        evictable_region = messages[1:pin_boundary]
+        if len(evictable_region) <= 2:
             return messages  # Too few messages to evict
 
-        n_to_evict = max(2, int(n_evictable * self._eviction_ratio))
+        # --- Phase 1: Evict telemetry messages first ---
+        telemetry_indices = [
+            i for i, msg in enumerate(evictable_region)
+            if self._is_telemetry(msg)
+        ]
+        remaining_after_telemetry = [
+            msg for i, msg in enumerate(evictable_region)
+            if i not in set(telemetry_indices)
+        ]
+        telemetry_evicted = [evictable_region[i] for i in telemetry_indices]
 
-        # Slice: keep head (messages[0]), evict middle, keep tail
-        head = messages[:1]
-        evicted = messages[1:1 + n_to_evict]
-        tail = messages[1 + n_to_evict:]
+        # Check if telemetry removal alone is enough
+        candidate = messages[:1] + remaining_after_telemetry + messages[pin_boundary:]
+        tokens_after = self._estimate_tokens(candidate)
+
+        if tokens_after <= self._eviction_threshold and telemetry_evicted:
+            # Telemetry eviction alone is sufficient
+            evicted = telemetry_evicted
+        else:
+            # --- Phase 2: Also evict oldest non-pinned messages ---
+            n_to_evict = max(2, int(len(evictable_region) * self._eviction_ratio))
+            # Prioritize telemetry, then oldest
+            evict_order = telemetry_indices + [
+                i for i in range(len(evictable_region))
+                if i not in set(telemetry_indices)
+            ]
+            evict_set = set(evict_order[:n_to_evict])
+            evicted = [evictable_region[i] for i in sorted(evict_set)]
+            remaining_after_telemetry = [
+                msg for i, msg in enumerate(evictable_region)
+                if i not in evict_set
+            ]
 
         # Compress evicted messages
         segment_text = "\n---\n".join(evicted)
@@ -186,13 +258,14 @@ class ContextPagingManager:
             self._summaries.append(summary)
 
         logger.info(
-            "Evicted %d messages (eviction #%d, %d total evicted). "
-            "Domain: %s, Tags: %s",
-            len(evicted), self._eviction_count,
-            self._total_messages_evicted, domain, tags,
+            "Evicted %d messages (%d telemetry, eviction #%d, %d total). "
+            "Pinned last %d messages. Domain: %s, Tags: %s",
+            len(evicted), len(telemetry_evicted) if telemetry_evicted else 0,
+            self._eviction_count, self._total_messages_evicted,
+            n_pinned, domain, tags,
         )
 
-        return head + [note] + tail
+        return messages[:1] + [note] + remaining_after_telemetry + messages[pin_boundary:]
 
     def query_conversation_graph(
         self, query: str, n_results: int = 3,

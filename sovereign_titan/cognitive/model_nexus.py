@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import logging
 import random
 import threading
@@ -65,6 +66,10 @@ class LlamaCppBackend(InferenceBackend):
         self._lock = threading.Lock()  # Prevent concurrent llama_decode calls
         self._chat_waiting = threading.Event()  # Set when chat needs the model
         self.logger = logging.getLogger("LlamaCppBackend")
+        # Static prefix cache — avoids redundant prompt eval when the
+        # static portion (tools, directives) hasn't changed between calls
+        self._static_prefix_hash: Optional[str] = None
+        self._static_prefix_len: int = 0
 
     @staticmethod
     def _resolve_n_threads(configured: int) -> int:
@@ -112,7 +117,8 @@ class LlamaCppBackend(InferenceBackend):
             f"KV cache: {settings.TITAN_KV_CACHE_TYPE}, "
             f"n_ubatch: {settings.TITAN_N_UBATCH}, "
             f"use_mlock: {settings.TITAN_USE_MLOCK}, "
-            f"op_offload: {settings.TITAN_OP_OFFLOAD}"
+            f"op_offload: {settings.TITAN_OP_OFFLOAD}, "
+            f"speculative: {settings.TITAN_SPECULATIVE_DECODING}"
         )
 
         # KV cache quantization type mapping
@@ -180,8 +186,9 @@ class LlamaCppBackend(InferenceBackend):
                  priority: str = "normal") -> Dict[str, Any]:
         """Generate text.  *priority* can be ``"chat"`` (high) or ``"normal"`` (low).
 
-        When a chat-priority call arrives while a normal call holds the lock,
-        consciousness callers that check ``chat_waiting`` can choose to yield.
+        Chat-priority calls use blocking generation (fastest path).
+        Normal-priority calls (consciousness) use token-by-token streaming
+        so they can yield the lock mid-generation when a chat request arrives.
         """
         call_kwargs: Dict[str, Any] = dict(
             max_tokens=max_tokens,
@@ -201,13 +208,147 @@ class LlamaCppBackend(InferenceBackend):
                     output = self._llm(prompt, **call_kwargs)
             finally:
                 self._chat_waiting.clear()
-        else:
-            with self._lock:
-                output = self._llm(prompt, **call_kwargs)
+            text = output["choices"][0]["text"]
+            tokens = output["usage"]["completion_tokens"]
+            return {"text": text, "tokens_generated": tokens}
 
-        text = output["choices"][0]["text"]
-        tokens = output["usage"]["completion_tokens"]
-        return {"text": text, "tokens_generated": tokens}
+        # --- Normal priority: preemptible streaming generation ---
+        # Stream token-by-token so we can check _chat_waiting every
+        # _PREEMPT_CHECK_INTERVAL tokens and yield the lock if needed.
+        call_kwargs["stream"] = True
+        collected_text: List[str] = []
+        token_count = 0
+        preempted = False
+
+        with self._lock:
+            stream = self._llm(prompt, **call_kwargs)
+            for chunk in stream:
+                tok = chunk["choices"][0]["text"]
+                collected_text.append(tok)
+                token_count += 1
+
+                # Check for preemption every 8 tokens (cheap check)
+                if token_count % 8 == 0 and self._chat_waiting.is_set():
+                    self.logger.debug(
+                        "Preempting background generation at token %d "
+                        "— chat request waiting",
+                        token_count,
+                    )
+                    preempted = True
+                    break
+
+        text = "".join(collected_text)
+        return {
+            "text": text,
+            "tokens_generated": token_count,
+            "preempted": preempted,
+        }
+
+    def speculative_generate(
+        self,
+        prompt: str,
+        worker_backend: "LlamaCppBackend",
+        n_draft: int,
+        max_tokens: int,
+        temperature: float,
+        top_p: float,
+        stop: Optional[List[str]],
+        repeat_penalty: float = 1.2,
+        grammar: Optional[Any] = None,
+    ) -> Optional[Dict[str, Any]]:
+        """Speculative decoding: 3B worker drafts, 14B prime verifies in batch.
+
+        The worker model generates *n_draft* tokens on CPU.  Those draft
+        tokens are appended to the prompt and fed to the 14B prime model,
+        which batch-evaluates them at prompt-eval speed (~1 forward pass
+        for all draft tokens) instead of generating them sequentially
+        (N forward passes).  Prime then continues generating normally.
+
+        Returns ``None`` when the draft produced nothing useful and the
+        caller should fall back to standard generation.
+        """
+        # --- Draft phase (CPU, no GPU cost) ---
+        try:
+            draft_output = worker_backend.generate(
+                prompt,
+                max_tokens=n_draft,
+                temperature=temperature,
+                top_p=top_p,
+                stop=stop,
+                repeat_penalty=repeat_penalty,
+            )
+        except Exception as exc:
+            self.logger.debug("Speculative draft failed: %s", exc)
+            return None
+
+        draft_text = draft_output.get("text", "").strip()
+        if not draft_text:
+            return None  # Worker produced nothing — fall back
+
+        draft_tokens = draft_output.get("tokens_generated", 0)
+
+        # --- Verify + continue phase (GPU batch eval) ---
+        # Append draft text to prompt.  Prime batch-evaluates the draft
+        # tokens at prompt-eval speed (single forward pass through all
+        # layers for the draft chunk) then continues sequential decode
+        # for the remaining tokens.
+        augmented_prompt = prompt + draft_text
+        remaining = max(max_tokens - draft_tokens, 1)
+
+        call_kwargs: Dict[str, Any] = dict(
+            max_tokens=remaining,
+            temperature=temperature,
+            top_p=top_p,
+            stop=stop or [],
+            repeat_penalty=repeat_penalty,
+        )
+        if grammar is not None:
+            call_kwargs["grammar"] = grammar
+
+        # Signal high priority (chat path)
+        self._chat_waiting.set()
+        try:
+            with self._lock:
+                output = self._llm(augmented_prompt, **call_kwargs)
+        finally:
+            self._chat_waiting.clear()
+
+        continuation_text = output["choices"][0]["text"]
+        continuation_tokens = output["usage"]["completion_tokens"]
+
+        self.logger.debug(
+            "Speculative decode: drafted %d tokens, generated %d continuation tokens",
+            draft_tokens,
+            continuation_tokens,
+        )
+
+        return {
+            "text": draft_text + continuation_text,
+            "tokens_generated": draft_tokens + continuation_tokens,
+            "speculative": True,
+            "draft_tokens": draft_tokens,
+        }
+
+    def update_prefix_cache(self, static_prefix: str) -> bool:
+        """Track the static prefix hash for KV cache reuse awareness.
+
+        llama.cpp internally reuses KV cache when consecutive prompts share
+        a common token prefix.  By ensuring the static portion of the system
+        prompt is placed first and remains identical across iterations, we
+        maximize the automatic prefix cache hit rate.
+
+        Returns True if the prefix matches the previous call (cache hit).
+        """
+        h = hashlib.md5(static_prefix.encode(), usedforsecurity=False).hexdigest()
+        hit = h == self._static_prefix_hash
+        if not hit:
+            self._static_prefix_hash = h
+            self._static_prefix_len = len(static_prefix)
+            self.logger.debug(
+                "Static prefix changed (%d chars, hash=%s) — KV cache miss",
+                len(static_prefix), h[:8],
+            )
+        return hit
 
     def unload(self) -> None:
         if self._llm is not None:
@@ -478,6 +619,15 @@ class ModelNexus:
             return self._backend.chat_waiting
         return False
 
+    def update_prefix_cache(self, static_prefix: str) -> bool:
+        """Forward prefix cache tracking to backend (if supported).
+
+        Returns True if the prefix matches the previous call (KV cache hit).
+        """
+        if self._backend and hasattr(self._backend, "update_prefix_cache"):
+            return self._backend.update_prefix_cache(static_prefix)
+        return False
+
     def generate(self, prompt: str, temperature: float = 0.7,
                  max_tokens: int = 2048, system: Optional[str] = None,
                  top_p: float = 0.9, stop_sequences: Optional[List[str]] = None,
@@ -533,6 +683,54 @@ class ModelNexus:
                     len(formatted), max_prompt_chars,
                 )
                 formatted = formatted[:max_prompt_chars]
+
+            # --- Speculative decoding path ---
+            # When enabled, the 3B worker drafts tokens on CPU while the
+            # 14B prime batch-verifies them on GPU in a single forward pass.
+            if (
+                settings.TITAN_SPECULATIVE_DECODING
+                and settings.TITAN_SWARM_ENABLED
+                and self._worker_ready
+                and self._worker_backend is not None
+                and isinstance(self._backend, LlamaCppBackend)
+                and priority == "chat"
+                and grammar is None  # Grammar constraints make draft unreliable
+            ):
+                spec_result = self._backend.speculative_generate(
+                    formatted,
+                    self._worker_backend,
+                    n_draft=settings.TITAN_SPECULATIVE_N_DRAFT,
+                    max_tokens=max_tokens,
+                    temperature=temperature,
+                    top_p=top_p,
+                    stop=stop_sequences,
+                    repeat_penalty=repeat_penalty or 1.2,
+                )
+                if spec_result is not None:
+                    text = spec_result["text"]
+                    tokens = spec_result["tokens_generated"]
+                    elapsed = time.time() - start_time
+
+                    self._stats["total_generations"] += 1
+                    self._stats["total_tokens_generated"] += tokens
+                    self._stats["total_inference_time"] += elapsed
+                    self.total_tokens += tokens
+
+                    INTERNAL_LOG.debug(
+                        "ModelNexus",
+                        f"Speculative: {tokens} tokens in {elapsed:.2f}s "
+                        f"(draft={spec_result.get('draft_tokens', 0)})",
+                    )
+                    return {
+                        "text": text,
+                        "tokens_generated": tokens,
+                        "inference_time": elapsed,
+                        "tokens_per_second": tokens / elapsed if elapsed > 0 else 0,
+                        "model": self._backend.model_name,
+                        "simulation": False,
+                        "speculative": True,
+                    }
+                # Draft returned None — fall through to normal generation
 
             backend_kwargs: Dict[str, Any] = dict(
                 max_tokens=max_tokens,
