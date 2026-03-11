@@ -84,6 +84,7 @@ You have access to tools for interacting with the computer. Use them when the us
 
 TOOL SELECTION — ALWAYS pick the MOST SPECIFIC tool:
 - "open X" / "launch X" / "start X" → system_control (action: start_program, target: X)
+- "open folder X" / "show directory" → system_control (action: start_program, target: "explorer <absolute_path>")
 - "kill X" / "stop X" process       → system_control (action: kill_process, target: X)
 - Windows services                   → system_control (start_service/stop_service/restart_service)
 - "search for X" / find info online  → web_search (query: X)
@@ -2552,7 +2553,7 @@ DYNAMIC CONTEXT:
 
     _FILE_SEARCH_RE = re.compile(
         r'^(?:please\s+)?(?:open|launch|start|run|find|search for|where is)'
-        r'\s+(?:the\s+)?(?:file\s+)?(?:document\s+)?(?:app\s+)?(.+?)\.?\s*$',
+        r'\s+(?:the\s+)?(?:file\s+)?(?:folder\s+)?(?:directory\s+)?(?:document\s+)?(?:app\s+)?(.+?)\.?\s*$',
         re.IGNORECASE,
     )
 
@@ -2567,6 +2568,17 @@ DYNAMIC CONTEXT:
             return None
 
         target = m.group(1).strip()
+
+        # Strip trailing conversational noise
+        noise_phrases = [
+            " found on the desktop", " on the desktop", " on my desktop",
+            " in documents", " on my computer", " in my downloads",
+        ]
+        target_lower = target.lower()
+        for noise in noise_phrases:
+            if target_lower.endswith(noise):
+                target = target[:-len(noise)].strip()
+                break
 
         # Skip URLs and multi-step commands
         if re.search(r'https?://', target) or ' and ' in target.lower():

@@ -19,7 +19,7 @@ class FileSearchTool(BaseTool):
     name = "file_search"
     description = (
         "Search common directories (Desktop, Documents, Downloads, OneDrive, "
-        "Program Files) for files whose name contains the query string. "
+        "Program Files) for files and folders whose name contains the query string. "
         "Returns up to 20 absolute paths."
     )
     parameters: Dict[str, Any] = {
@@ -61,10 +61,19 @@ class FileSearchTool(BaseTool):
             if not root.exists():
                 continue
             try:
-                for dirpath, _dirnames, filenames in os.walk(root):
+                for dirpath, dirnames, filenames in os.walk(root):
+                    # Search files
                     for fname in filenames:
                         if query_lower in fname.lower():
                             results.append(os.path.join(dirpath, fname))
+                            if len(results) >= _MAX_RESULTS:
+                                break
+                    if len(results) >= _MAX_RESULTS:
+                        break
+                    # Search directories (folders)
+                    for dname in dirnames:
+                        if query_lower in dname.lower():
+                            results.append(os.path.join(dirpath, dname))
                             if len(results) >= _MAX_RESULTS:
                                 break
                     if len(results) >= _MAX_RESULTS:
@@ -76,4 +85,4 @@ class FileSearchTool(BaseTool):
 
         if results:
             return ToolResult(True, "\n".join(results))
-        return ToolResult(False, None, f"No files found matching '{query}'")
+        return ToolResult(False, None, f"No files or folders found matching '{query}'")
