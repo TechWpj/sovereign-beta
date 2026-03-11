@@ -4869,23 +4869,31 @@ DYNAMIC CONTEXT:
 
     @staticmethod
     def _deduplicate_answer(text: str) -> str:
-        """Remove duplicate sentences and repeated phrases from model output."""
+        """Remove duplicate sentences without destroying Markdown formatting."""
         if not text or len(text) < 40:
             return text
 
-        # Phase 1: Remove exact and near-duplicate sentences
-        # Split on sentence boundaries (. ! ? followed by space or newline)
-        raw_sentences = re.split(r'(?<=[.!?])\s+', text)
-        if len(raw_sentences) < 2:
-            return text
+        # Split keeping all whitespace and delimiters intact using capture groups
+        tokens = re.split(r'([.!?]+\s+|\n+)', text)
 
-        seen: list = []
-        kept: list = []
-        for sent in raw_sentences:
-            sent_stripped = sent.strip()
-            if not sent_stripped:
+        kept = []
+        seen = []
+
+        for i in range(0, len(tokens), 2):
+            chunk = tokens[i]
+            separator = tokens[i + 1] if i + 1 < len(tokens) else ""
+
+            if not chunk.strip():
+                kept.append(chunk + separator)
                 continue
-            words = set(sent_stripped.lower().split())
+
+            stripped = chunk.strip()
+            # Ignore headers, list markers, and short fragments to protect Markdown
+            if len(stripped) < 20 or stripped.startswith(('#', '-', '*')):
+                kept.append(chunk + separator)
+                continue
+
+            words = set(stripped.lower().split())
             is_dup = False
             for prev_words in seen:
                 if not words or not prev_words:
@@ -4893,39 +4901,15 @@ DYNAMIC CONTEXT:
                 intersection = words & prev_words
                 union = words | prev_words
                 jaccard = len(intersection) / len(union) if union else 0
-                if jaccard > 0.8:
+                if jaccard > 0.85:
                     is_dup = True
                     break
+
             if not is_dup:
                 seen.append(words)
-                kept.append(sent_stripped)
+                kept.append(chunk + separator)
 
-        result = " ".join(kept)
-
-        # Phase 2: Find 4+ word phrases repeated 3+ times — remove excess
-        words_list = result.split()
-        if len(words_list) > 20:
-            for n in range(6, 3, -1):
-                phrase_counts: dict = {}
-                for i in range(len(words_list) - n + 1):
-                    phrase = " ".join(words_list[i:i + n]).lower()
-                    phrase_counts[phrase] = phrase_counts.get(phrase, 0) + 1
-                for phrase, count in phrase_counts.items():
-                    if count >= 3:
-                        # Keep first two occurrences, remove extras
-                        occurrences = 0
-                        phrase_words = phrase.split()
-                        i = 0
-                        while i <= len(words_list) - n:
-                            if " ".join(words_list[i:i + n]).lower() == phrase:
-                                occurrences += 1
-                                if occurrences > 2:
-                                    words_list[i:i + n] = []
-                                    continue
-                            i += 1
-                        result = " ".join(words_list)
-
-        return result
+        return "".join(kept).strip()
 
     # ------------------------------------------------------------------
     # Response Quality Gate

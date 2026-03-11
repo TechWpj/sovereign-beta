@@ -188,29 +188,29 @@ class TestToneDetection:
 class TestAntiRepetition:
     def test_exact_duplicate_sentences(self):
         from sovereign_titan.agents.react import ReActAgent
+        # Sentences must be 20+ chars to trigger dedup (short fragments are preserved for markdown)
         text = (
-            "The sky is blue. The sky is blue. "
-            "Clouds are white. Clouds are white. "
+            "The sky is a beautiful shade of blue today. The sky is a beautiful shade of blue today. "
+            "The clouds are fluffy and completely white. The clouds are fluffy and completely white. "
             "The sun is bright."
         )
         result = ReActAgent._deduplicate_answer(text)
         # Should remove duplicates, keeping first occurrence
-        assert result.count("The sky is blue") == 1
-        assert result.count("Clouds are white") == 1
+        assert result.count("The sky is a beautiful shade of blue today") == 1
+        assert result.count("The clouds are fluffy and completely white") == 1
         assert "The sun is bright" in result
 
     def test_near_duplicate_sentences(self):
         from sovereign_titan.agents.react import ReActAgent
-        # These two sentences differ by only 1 word out of 10 → Jaccard ~0.9
+        # These two sentences differ by only 1 word out of 12 → Jaccard ~0.92 (above 0.85 threshold)
         text = (
-            "The quick brown fox jumps over the very lazy dog today. "
-            "The quick brown fox jumps over the very lazy dog now. "
-            "Something completely different here."
+            "The quick brown fox jumps gracefully over the very lazy dog today in sunshine. "
+            "The quick brown fox jumps gracefully over the very lazy dog now in sunshine. "
+            "Something completely different here that is unique."
         )
         result = ReActAgent._deduplicate_answer(text)
-        # Near-duplicates (Jaccard > 0.8) should be removed
-        sentences = [s.strip() for s in result.split(".") if s.strip()]
-        assert len(sentences) <= 2
+        # Near-duplicates (Jaccard > 0.85) should be removed
+        assert result.count("quick brown fox") == 1
 
     def test_short_text_unchanged(self):
         from sovereign_titan.agents.react import ReActAgent
@@ -224,9 +224,10 @@ class TestAntiRepetition:
     def test_sanitize_chains_dedup(self):
         """_sanitize_answer should call _deduplicate_answer internally."""
         from sovereign_titan.agents.react import ReActAgent
-        text = "Hello world. Hello world. Goodbye world."
+        # Use sentences long enough (20+ chars) to trigger dedup
+        text = "This is a longer sentence for testing purposes. This is a longer sentence for testing purposes. Goodbye world."
         result = ReActAgent._sanitize_answer(text)
-        assert result.count("Hello world") == 1
+        assert result.count("This is a longer sentence for testing purposes") == 1
 
 
 # ===================================================================

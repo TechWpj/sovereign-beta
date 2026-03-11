@@ -3820,7 +3820,7 @@ class InnerMonologue:
                                 "- HEADLESS environment — no GUIs, no interactive prompts.\n"
                                 "- ONLY utilize these tools: shell, file_write, file_read, memory_search, web_search, claude_code.\n"
                                 "- Do NOT hallucinate tool names. If a niche tool is missing, adapt and use 'shell'.\n"
-                                "- For code modifications, utilize 'claude_code' (safe worktree + tests) over raw shell file writes.\n"
+                                "- For code modifications, utilize 'claude_code' (safe worktree + tests). Provide ONLY the 'task' parameter (e.g. {\"task\": \"build path_resolver.py\"}). Do NOT invent 'model' or 'mode' parameters; the system handles them automatically.\n"
                                 "- Shell commands must gather real data or produce real side effects (No 'echo' or 'print').\n"
                                 '- ACTION_INPUT must be flawless, single-line JSON: {"command": "your full command"}\n'
                                 "- Once the environment responds, analyze the raw data deeply and construct your final ANSWER.\n"
@@ -4893,6 +4893,15 @@ class InnerMonologue:
                                     "or create artifacts (file_write)."
                                 )
                                 continue
+
+                        # Fix hallucinated parameters for claude_code before Pydantic validation
+                        if tool_name == "claude_code":
+                            clean_input = {"task": tool_input.get("task", str(tool_input))}
+                            if "mode" in tool_input and tool_input["mode"] in ("direct", "propose"):
+                                clean_input["mode"] = tool_input["mode"]
+                            if "model" in tool_input and tool_input["model"] in ("sonnet", "opus", "haiku"):
+                                clean_input["model"] = tool_input["model"]
+                            tool_input = clean_input
 
                         # Emit real-time: tool about to execute
                         input_summary = ", ".join(f"{k}={str(v)[:60]}" for k, v in tool_input.items())
