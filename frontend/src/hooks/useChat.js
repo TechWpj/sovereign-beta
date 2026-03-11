@@ -20,6 +20,7 @@ function buildSystemPrompt(tools) {
 
 export function useChat({ addMessage, updateLastMessage, addToolCallToLastMessage, addPhaseToLastMessage, addThinkingToLastMessage }) {
   const [isStreaming, setIsStreaming] = useState(false);
+  const isStreamingRef = useRef(false);
   const [deepMode, setDeepMode] = useState(false);
   const abortRef = useRef(null);
   const toolsRef = useRef([]);
@@ -30,7 +31,7 @@ export function useChat({ addMessage, updateLastMessage, addToolCallToLastMessag
 
   const sendMessage = useCallback(
     async (content, conversation) => {
-      if (!conversation || isStreaming) return;
+      if (!conversation || isStreamingRef.current) return;
 
       const convId = conversation.id;
 
@@ -65,6 +66,7 @@ export function useChat({ addMessage, updateLastMessage, addToolCallToLastMessag
       addMessage(convId, assistantMsg);
 
       setIsStreaming(true);
+      isStreamingRef.current = true;
       const controller = new AbortController();
       abortRef.current = controller;
 
@@ -101,11 +103,12 @@ export function useChat({ addMessage, updateLastMessage, addToolCallToLastMessag
           );
         }
       } finally {
+        isStreamingRef.current = false;
         setIsStreaming(false);
         abortRef.current = null;
       }
     },
-    [isStreaming, deepMode, addMessage, updateLastMessage, addToolCallToLastMessage, addPhaseToLastMessage, addThinkingToLastMessage],
+    [deepMode, addMessage, updateLastMessage, addToolCallToLastMessage, addPhaseToLastMessage, addThinkingToLastMessage],
   );
 
   const stopStreaming = useCallback(() => {

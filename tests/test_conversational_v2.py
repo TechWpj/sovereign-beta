@@ -177,7 +177,8 @@ class TestToneDetection:
     def test_tone_injected_in_system_prompt(self):
         agent = _make_agent()
         # Frustrated message should inject tone into the system prompt
-        prompt = agent._build_system_prompt(query="This doesn't work ugh")
+        static, dynamic = agent._build_system_prompt(query="This doesn't work ugh")
+        prompt = static + "\n" + dynamic
         assert "TONE ADAPTATION" in prompt
 
 

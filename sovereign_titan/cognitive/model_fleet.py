@@ -212,7 +212,6 @@ class ModelFleet:
         top_p: float = 0.9,
         stop_sequences: Optional[List[str]] = None,
         role: Optional[str] = None,
-        grammar: Optional[Any] = None,
     ) -> str:
         """Generate text, routing to the appropriate specialist.
 
@@ -224,7 +223,6 @@ class ModelFleet:
             top_p: Nucleus sampling threshold.
             stop_sequences: Stop sequences.
             role: Force a specific specialist role. If None, auto-routes.
-            grammar: Optional GBNF grammar constraint object.
 
         Returns:
             Generated text string.
@@ -271,9 +269,6 @@ class ModelFleet:
         extra_kwargs: Dict[str, Any] = {}
         if target_role == "coding":
             extra_kwargs["repeat_penalty"] = 1.5
-        if grammar is not None:
-            extra_kwargs["grammar"] = grammar
-
         try:
             raw = specialist.backend.generate(
                 formatted,
@@ -497,7 +492,6 @@ class FleetProxy:
         system: Optional[str] = None,
         top_p: float = 0.9,
         stop_sequences: Optional[List[str]] = None,
-        grammar: Optional[Any] = None,
     ) -> str:
         return self._fleet.generate(
             prompt,
@@ -507,7 +501,6 @@ class FleetProxy:
             top_p=top_p,
             stop_sequences=stop_sequences,
             role=self._role,
-            grammar=grammar,
         )
 
     # Forward compatibility attributes

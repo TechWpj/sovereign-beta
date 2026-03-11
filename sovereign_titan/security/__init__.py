@@ -22,6 +22,7 @@ from sovereign_titan.security.kernel import SecurityKernel
 from sovereign_titan.security.decorators import requires_clearance, pre_authorized
 from sovereign_titan.security.trade import TradeRequest, SecureTradeExecutor
 from sovereign_titan.security.bridge import SecuredLegacyBridge
+from sovereign_titan.security.warden import AutonomousWarden
 
 __all__ = [
     # Types / enums
@@ -51,4 +52,6 @@ __all__ = [
     "SecureTradeExecutor",
     # Bridge
     "SecuredLegacyBridge",
+    # Warden
+    "AutonomousWarden",
 ]

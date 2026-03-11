@@ -38,7 +38,7 @@ _ACTION_PATTERNS: List[tuple] = [
     ("play_media", re.compile(
         r"\b(play|stream)\b.*(song|video|music|spotify|media)\b", re.I)),
     ("web_search", re.compile(
-        r"\b(search|find|look\s*up|google|bing)\b(?!.*\bfile\b)", re.I)),
+        r"\b(search|find|look\s*up|google|bing)\b(?!.*\b(?:file|folder|directory|drive|hardrive|harddrive|disk)\b)", re.I)),
     ("file_read", re.compile(
         r"\b(read|show|display|cat|view)\b.*(file|document|log|config|txt|json|csv)\b", re.I)),
     ("file_write", re.compile(

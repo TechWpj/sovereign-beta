@@ -2227,35 +2227,54 @@ class TitanAPIServer:
                 step_queue.put({"type": "error", "content": str(exc)})
                 step_queue.put(None)
 
-        # Start agent in a background thread (no GPU scheduler lock needed —
-        # the synchronous generator manages its own blocking calls)
-        agent_future = loop.run_in_executor(None, _run_agent)
+        # Acquire GPU scheduler lock (P0_CRITICAL) so that:
+        # 1. Concurrent chat requests queue instead of deadlocking on the
+        #    LlamaCppBackend threading lock
+        # 2. Consciousness sees skip_if_busy()=True and skips GPU fallback
+        # 3. The non-streaming path already does this (line ~804)
+        async with gpu_scheduler.acquire(P0_CRITICAL):
+            agent_future = loop.run_in_executor(None, _run_agent)
 
-        answer_text = ""
+            answer_text = ""
 
-        try:
-            while True:
-                # Poll the queue without blocking the event loop
-                step = None
-                while step is None:
-                    try:
-                        step = step_queue.get_nowait()
-                    except _queue.Empty:
-                        await asyncio.sleep(0.05)
+            try:
+                while True:
+                    # Poll the queue without blocking the event loop
+                    step = None
+                    while step is None:
+                        try:
+                            step = step_queue.get_nowait()
+                        except _queue.Empty:
+                            await asyncio.sleep(0.05)
 
-                if step is None:
-                    break  # Sentinel — generator exhausted
+                    if step is None:
+                        break  # Sentinel — generator exhausted
 
-                if step["type"] == "error":
-                    answer_text = f"An error occurred during tool execution: {step['content']}"
-                    break
+                    if step["type"] == "error":
+                        answer_text = f"An error occurred during tool execution: {step['content']}"
+                        break
 
-                if step["type"] == "answer":
-                    answer_text = step["content"]
-                    break
+                    if step["type"] == "answer":
+                        answer_text = step["content"]
+                        break
 
-                # Emit status events with a dedicated "status" field
-                if step["type"] == "status":
+                    # Emit status events with a dedicated "status" field
+                    if step["type"] == "status":
+                        chunk = {
+                            "id": completion_id,
+                            "object": "chat.completion.chunk",
+                            "created": int(time.time()),
+                            "model": model,
+                            "choices": [{
+                                "index": 0,
+                                "delta": {"content": "", "status": step["content"]},
+                                "finish_reason": None,
+                            }],
+                        }
+                        yield f"data: {json.dumps(chunk)}\n\n"
+                        continue
+
+                    # Emit intermediate step as tool_meta SSE event
                     chunk = {
                         "id": completion_id,
                         "object": "chat.completion.chunk",
@@ -2263,32 +2282,17 @@ class TitanAPIServer:
                         "model": model,
                         "choices": [{
                             "index": 0,
-                            "delta": {"content": "", "status": step["content"]},
+                            "delta": {"content": "", "tool_meta": step},
                             "finish_reason": None,
                         }],
                     }
                     yield f"data: {json.dumps(chunk)}\n\n"
-                    continue
+            except Exception as exc:
+                self.logger.error(f"Agent streaming error: {exc}")
+                answer_text = f"An error occurred during tool execution: {exc}"
 
-                # Emit intermediate step as tool_meta SSE event
-                chunk = {
-                    "id": completion_id,
-                    "object": "chat.completion.chunk",
-                    "created": int(time.time()),
-                    "model": model,
-                    "choices": [{
-                        "index": 0,
-                        "delta": {"content": "", "tool_meta": step},
-                        "finish_reason": None,
-                    }],
-                }
-                yield f"data: {json.dumps(chunk)}\n\n"
-        except Exception as exc:
-            self.logger.error(f"Agent streaming error: {exc}")
-            answer_text = f"An error occurred during tool execution: {exc}"
-
-        # Ensure the thread finishes
-        await agent_future
+            # Ensure the thread finishes before releasing the GPU lock
+            await agent_future
 
         # Clean up answer text (strip <think> tags, ReAct markers, etc.)
         if answer_text:

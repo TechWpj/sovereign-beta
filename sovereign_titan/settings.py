@@ -179,12 +179,6 @@ TITAN_KV_CACHE_TYPE: str = os.environ.get("TITAN_KV_CACHE_TYPE", "f16")
 """KV cache quantization type: f16 | q8_0 | q4_0."""
 
 # ---------------------------------------------------------------------------
-# Grammar Constraints (Phase 2)
-# ---------------------------------------------------------------------------
-TITAN_GRAMMAR_ENABLED: bool = _bool(os.environ.get("TITAN_GRAMMAR_ENABLED", "true"))
-"""Enable GBNF grammar constraints on ReAct output format."""
-
-# ---------------------------------------------------------------------------
 # Semantic Routing (Phase 4)
 # ---------------------------------------------------------------------------
 TITAN_SEMANTIC_ROUTING: bool = _bool(os.environ.get("TITAN_SEMANTIC_ROUTING", "true"))
@@ -269,6 +263,20 @@ TITAN_CONSCIOUSNESS_REFLECT_COOLDOWN: int = int(os.environ.get("TITAN_CONSCIOUSN
 TITAN_CONSCIOUSNESS_ACT_COOLDOWN: int = int(os.environ.get("TITAN_CONSCIOUSNESS_ACT_COOLDOWN", "300"))
 """Minimum seconds between ACT consciousness cycles (default 5 min)."""
 
+# ---------------------------------------------------------------------------
+# Subconscious (3B CPU-bound model dedicated to the InnerMonologue)
+# ---------------------------------------------------------------------------
+TITAN_SUBCONSCIOUS_ENABLED: bool = _bool(os.environ.get("TITAN_SUBCONSCIOUS_ENABLED", "true"))
+TITAN_SUBCONSCIOUS_MODEL_NAME: str = os.environ.get("TITAN_SUBCONSCIOUS_MODEL_NAME", "bartowski/Qwen2.5-3B-Instruct-GGUF")
+TITAN_SUBCONSCIOUS_MODEL_FILE: str = os.environ.get("TITAN_SUBCONSCIOUS_MODEL_FILE", "Qwen2.5-3B-Instruct-Q4_K_M.gguf")
+
+# ---------------------------------------------------------------------------
+# Security Warden (dedicated 3B CPU-bound model for threat assessment)
+# ---------------------------------------------------------------------------
+TITAN_WARDEN_ENABLED: bool = _bool(os.environ.get("TITAN_WARDEN_ENABLED", "true"))
+TITAN_WARDEN_MODEL_NAME: str = os.environ.get("TITAN_WARDEN_MODEL_NAME", "bartowski/Qwen2.5-3B-Instruct-GGUF")
+TITAN_WARDEN_MODEL_FILE: str = os.environ.get("TITAN_WARDEN_MODEL_FILE", "Qwen2.5-3B-Instruct-Q4_K_M.gguf")
+
 TITAN_KNOWLEDGE_PERSIST_PATH: str = os.environ.get("TITAN_KNOWLEDGE_PERSIST_PATH", "./titan_knowledge.json")
 """File path for knowledge graph persistence."""
 
@@ -296,7 +304,7 @@ TITAN_CONSCIOUSNESS_RESEARCH_COOLDOWN: int = int(os.environ.get("TITAN_CONSCIOUS
 TITAN_THOUGHT_QUALITY_ENABLED: bool = _bool(os.environ.get("TITAN_THOUGHT_QUALITY_ENABLED", "true"))
 """Enable thought quality scoring and suppression gate."""
 
-TITAN_THOUGHT_QUALITY_THRESHOLD: float = float(os.environ.get("TITAN_THOUGHT_QUALITY_THRESHOLD", "0.4"))
+TITAN_THOUGHT_QUALITY_THRESHOLD: float = float(os.environ.get("TITAN_THOUGHT_QUALITY_THRESHOLD", "0.30"))
 """Minimum composite quality score to emit a thought (0.0-1.0)."""
 
 TITAN_THOUGHT_QUALITY_PERSIST_PATH: str = os.environ.get("TITAN_THOUGHT_QUALITY_PERSIST_PATH", "./titan_thought_quality.json")

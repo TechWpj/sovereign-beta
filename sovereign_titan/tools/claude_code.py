@@ -52,7 +52,6 @@ _PROPOSE_PROMPT_SUFFIX = (
     "- Inference runs on LlamaCppBackend via HIP/ROCm (AMD RX 7900 XT). Never Vulkan.\n"
     "- The ReAct agent has a 5-tier routing priority: fast_launch → execution_path "
     "→ dag_execution → fast_answer → normal ReAct loop.\n"
-    "- GBNF grammar constrains ReAct output format (Phase 2, feature-flagged).\n"
     "- 28+ tools registered in ToolRegistry, each inheriting BaseTool.\n"
     "\n"
     "## Change Constraints\n"

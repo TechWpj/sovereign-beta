@@ -40,11 +40,10 @@ Query → TaskClassifier → role prompt selection → LlamaCppBackend
                                                     offload_kqv=...)
                                                        ↓
                                                   create_chat_completion(
-                                                    messages, grammar=GBNF)
+                                                    messages)
 ```
 
 - `LlamaCppBackend` (`cognitive/model_nexus.py`) wraps `llama-cpp-python`
-- Grammar constraints via GBNF (`cognitive/grammar.py`) enforce ReAct output format
 - KV cache managed per-backend instance
 - All GPU offload via HIP (never Vulkan)
 
@@ -69,7 +68,7 @@ Query → TaskClassifier → role prompt selection → LlamaCppBackend
 | `automation/` | Deterministic browser automation engine | `engine.py` (~2900 lines) |
 | `autonomous/` | Autonomy + background task management | `runner.py`, `manager.py` |
 | `cli/` | CLI entry points, interactive shell | `entry.py` (create_enhanced_titan), `shell.py` |
-| `cognitive/` | Inference engines, consciousness, inner monologue | `model_fleet.py`, `model_nexus.py`, `inner_monologue.py`, `consciousness.py`, `grammar.py`, `thought_quality.py`, `cognitive_threading.py`, `ndr_baseline.py` |
+| `cognitive/` | Inference engines, consciousness, inner monologue | `model_fleet.py`, `model_nexus.py`, `inner_monologue.py`, `consciousness.py`, `thought_quality.py`, `cognitive_threading.py`, `ndr_baseline.py` |
 | `computer_use/` | Desktop + browser automation interfaces | `ui_automation.py`, `desktop.py`, `browser.py` |
 | `database/` | Database manager | `manager.py` |
 | `documents/` | Document ingestion pipeline | `ingest.py` |
@@ -89,7 +88,7 @@ Query → TaskClassifier → role prompt selection → LlamaCppBackend
 | `prompts/` | Prompt registry & skill definitions | `registry.py` |
 | `routing/` | Semantic routing, task classification, model routing | `embeddings.py`, `classifier.py`, `router.py` |
 | `safety/` | Adversarial defense, immune system | `immune.py`, `adversarial.py` |
-| `security/` | Security kernel, trade execution, policies | `kernel.py`, `trade.py` |
+| `security/` | Security kernel, trade execution, policies, autonomous warden | `kernel.py`, `trade.py`, `warden.py` |
 | `self_improvement/` | Self-improvement engine + proposal system | `engine.py`, `proposals.py` |
 | `sources/` | Data sources integration | `manager.py` |
 | `system/` | Hardware map, app discovery | `hardware.py`, `app_discovery.py` |
@@ -118,16 +117,6 @@ Wraps `llama-cpp-python` `Llama` class:
 - Loads GGUF model with full GPU offload (`n_gpu_layers=-1`)
 - KV cache management (type configurable: f16/q8_0/q4_0)
 - Thread count auto-detection
-- Grammar parameter threaded through to `create_chat_completion()`
-
-### 4.3 GBNF Grammar (`cognitive/grammar.py`)
-
-Phase 2 feature (feature-flagged via `TITAN_GRAMMAR_ENABLED`):
-
-- Constrains ReAct output to valid `THOUGHT:` / `ACTION:` / `OBSERVATION:` / `ANSWER:` format
-- Prevents malformed tool calls and hallucinated actions
-- Grammar string built dynamically from registered tool names
-
 ---
 
 ## 5. Agent Architecture
@@ -152,7 +141,7 @@ Key subsystems wired into the agent:
 
 #### 5.1.1 Prose Tool-Call Detection & Recovery
 
-The 3B GGUF models frequently output prose descriptions of tool usage ("I'll search for that", "Let me use web_search") instead of the required `ACTION:` / `ACTION_INPUT:` format. When GBNF grammar is active this is prevented at the C++ level, but grammar can silently fail to compile. Three-tier error recovery handles this:
+The model may occasionally output prose descriptions of tool usage ("I'll search for that", "Let me use web_search") instead of the required `ACTION:` / `ACTION_INPUT:` format. Three-tier error recovery handles this:
 
 1. **Prose-specific correction** (`_detect_prose_tool_call()` + `_build_prose_correction_prompt()`):
    - Regex patterns detect phrases like "I'll use X", "Let me search", "using the X tool"
@@ -169,8 +158,6 @@ The 3B GGUF models frequently output prose descriptions of tool usage ("I'll sea
 3. **Improved generic re-prompt**:
    - Echoes back the model's output (first 100 chars) so it can see what it wrote wrong
    - Includes the exact format template with THOUGHT/ACTION/ACTION_INPUT
-
-**Grammar engagement verification**: Both `run()` and `run_streaming()` log a WARNING if `TITAN_GRAMMAR_ENABLED=true` but the grammar object is None (compilation failure or missing llama_cpp).
 
 **Prompt hardening**: Both `TOOL_CALLING_PROMPT` (prompts.py) and `REACT_SYSTEM_PROMPT` (react.py) include "HOW YOUR OUTPUT IS PROCESSED" blocks and WRONG/RIGHT examples showing that prose descriptions do nothing.
 
@@ -734,7 +721,6 @@ Configuration loaded from environment variables + `.env` file. Key groups:
 - `TITAN_CODING_MODEL_NAME` / `TITAN_CODING_CONTEXT_LENGTH`
 
 ### Feature Flags (Phased)
-- Phase 2: `TITAN_GRAMMAR_ENABLED` (GBNF constraints)
 - Phase 4: `TITAN_SEMANTIC_ROUTING` (embedding-based tool matching)
 - Phase 5: `TITAN_DAG_ENABLED` (DAG decomposition), `TITAN_DAG_MAX_PARALLEL`
 - Phase 6: `TITAN_UI_AUTOMATION` (pywinauto + VLM), `TITAN_VLM_ENABLED`
@@ -884,11 +870,9 @@ ANSWER → ConversationMemory.add_turn() → return to user
 - Added: `_build_prose_correction_prompt()` — targeted re-prompt with tool-specific ACTION_INPUT examples
 - Added: `_auto_convert_prose_to_action()` — last-resort fallback that constructs and executes a tool call from context
 - Modified: `run()` and `run_streaming()` else branches — inserted prose detection after hallucinated-OBSERVATION check, improved generic re-prompt to echo model output
-- Added: Grammar engagement warning — logs WARNING when `TITAN_GRAMMAR_ENABLED=true` but grammar compilation failed
 - Added: "HOW YOUR OUTPUT IS PROCESSED" + WRONG/RIGHT examples to both TOOL_CALLING_PROMPT and REACT_SYSTEM_PROMPT
-- Improved: GBNF compilation failure log message in grammar.py
 - Added: Section 5.1.1 (Prose Tool-Call Detection & Recovery) to architecture doc
-- Files: agents/react.py, agents/prompts.py, cognitive/grammar.py, tests/test_prose_detection.py
+- Files: agents/react.py, agents/prompts.py, tests/test_prose_detection.py
 
 ### [2026-03-03] 10x Consciousness Quality Upgrade
 - Rewritten: THOUGHT_PROMPT with 4-step reasoning chain (OBSERVE→ANALYZE→SYNTHESIZE→CONCLUDE), 5-8 sentences
@@ -1562,7 +1546,7 @@ Migrated all 106 R5 training data files (2,120 examples) from old `THOUGHT: G:<g
 **Task 2 — Speculative Decoding (gfx1100 Acceleration)**:
 - Added `TITAN_SPECULATIVE_DECODING` (false) and `TITAN_SPECULATIVE_N_DRAFT` (5) settings to `settings.py`
 - Implemented `LlamaCppBackend.speculative_generate()` in `cognitive/model_nexus.py` — 3B worker model drafts N tokens on CPU (no GPU cost), draft is appended to prompt for 14B prime batch-evaluation (single forward pass for all draft tokens vs N sequential decode steps)
-- Wired into `ModelNexus._generate_internal()` — activates on chat-priority requests when `TITAN_SWARM_ENABLED=true` and `TITAN_SPECULATIVE_DECODING=true`, with graceful fallback to normal generation if draft fails or grammar constraints are active
+- Wired into `ModelNexus._generate_internal()` — activates on chat-priority requests when `TITAN_SWARM_ENABLED=true` and `TITAN_SPECULATIVE_DECODING=true`, with graceful fallback to normal generation if draft fails
 - Updated startup log to include `speculative` status
 
 - Files: settings.py, cognitive/model_nexus.py, agents/react.py, ARCHITECTURE.md
@@ -1659,3 +1643,59 @@ Migrated all 106 R5 training data files (2,120 examples) from old `THOUGHT: G:<g
 **Dependencies** — Added 3 new optional dependency groups to `pyproject.toml`: `research` (trafilatura, pymupdf, playwright, easyocr), `documents` (weasyprint, jinja2, pandas, plotly, kaleido, markdown), `media` (yt-dlp).
 
 - Files: tools/advanced_research.py, tools/pro_document.py, tools/media_processing.py, tools/registry.py, tools/schemas.py, tools/preflight.py, pyproject.toml, ARCHITECTURE.md
+
+### [2026-03-11] Blueprint 17: Omni-Search Auto-Fallback Patch
+**File Search Tool** (`tools/file_search.py`) — Native Python file search that scans common directories (Desktop, Documents, Downloads, OneDrive, Program Files, AppData/Local/Programs) for files whose name contains the query string. Returns up to 20 absolute paths. Replaces reliance on raw `shell` commands for file discovery.
+
+**Auto-File-Search Interceptor** (`agents/react.py: _auto_file_search_context()`) — Regex-based intent detector (`_FILE_SEARCH_RE`) matches open/launch/find/search queries. When AppDiscovery fast-path fails to resolve an application or document, this fallback automatically scans the local filesystem and injects matching file paths into the ReAct context. Wired into both `run()` and `run_streaming()` after the web auto-search block.
+
+- Files: tools/file_search.py, tools/registry.py, agents/react.py, ARCHITECTURE.md
+
+### [2026-03-11] Blueprint 20: Subconscious CPU Decoupling Patch
+**Quad-Core Local Cognitive Architecture** — The system now runs on 1x GPU Prime (14B Qwen2.5-Instruct for user chat) + 1x CPU Subconscious (3B Qwen2.5-Instruct-Q4_K_M for consciousness). The `InnerMonologue` is fully decoupled from the 14B GPU model.
+
+**Subconscious Model** (`cognitive/inner_monologue.py`) — A dedicated 3B parameter model (`bartowski/Qwen2.5-3B-Instruct-GGUF`) auto-downloaded from HuggingFace Hub and loaded with `n_gpu_layers=0` (strict CPU). All 17 consciousness generation calls now route through `_subconscious_generate()`, which formats ChatML prompts and runs inference on the CPU model. Falls back to GPU with `P2_LOW` scheduler lock if the subconscious model fails to load.
+
+**Settings** (`settings.py`) — `TITAN_SUBCONSCIOUS_ENABLED` (default true), `TITAN_SUBCONSCIOUS_MODEL_NAME`, `TITAN_SUBCONSCIOUS_MODEL_FILE`.
+
+**Impact**: GPU is now 100% dedicated to user chat — no KV cache trashing or context-switch latency from consciousness cycles.
+
+- Files: settings.py, cognitive/inner_monologue.py, ARCHITECTURE.md
+
+### [2026-03-11] Blueprint 21: Process-Isolated Cognitive Nodes
+**Segfault Fix** — Background CPU models (Subconscious 3B) now run in completely isolated OS processes via `multiprocessing` (`spawn` context) to eliminate GGML C-state segfaults during concurrent inference. The 14B GPU Prime and 3B CPU Subconscious no longer share a Python process address space.
+
+**Isolated Node Manager** (`cognitive/isolated_node.py`) — `IsolatedCognitiveNode` class wraps a llama-cpp model in a spawned child process communicating via `multiprocessing.Queue`. Request/response protocol: `(prompt, max_tokens, temperature)` → `{"success": bool, "text": str}`. Poison pill (`None`) for clean shutdown.
+
+**Inner Monologue Update** (`cognitive/inner_monologue.py`) — `start()` now creates an `IsolatedCognitiveNode` instead of a direct `Llama()` instance. `_subconscious_generate()` calls `node.generate()` which serializes across the process boundary.
+
+- Files: cognitive/isolated_node.py, cognitive/inner_monologue.py, ARCHITECTURE.md
+
+### [2026-03-11] Blueprint 21 Task 3: Autonomous Security Warden
+**Quad-Model Architecture** — The system now runs four models in three isolated processes:
+
+| Model | Size | Isolation | Purpose |
+|-------|------|-----------|---------|
+| 14B Qwen2.5-Instruct | GPU (HIP/ROCm) | Main process | User chat |
+| 3B Qwen2.5-Instruct #1 | CPU | Spawned process | Consciousness cycles |
+| 3B Qwen2.5-Instruct #2 | CPU | Spawned process | Security warden |
+| 0.5B Qwen2.5-Instruct | CPU | In-process worker | Speculative decoding |
+
+**Autonomous Warden** (`security/warden.py`) — `AutonomousWarden` class owns its own `IsolatedCognitiveNode` (3B CPU model) for dedicated security inference. ChatML formatting built-in, `async generate()` via `run_in_executor`, default temperature 0.3 for precision. Clean shutdown via poison pill.
+
+**Security Decoupling** (`cognitive/inner_monologue.py`) — New `_warden_generate()` method routes security calls to the dedicated warden process. `_generate_scan_summary()` and `_run_security_scan()` now use `_warden_generate()` instead of `_subconscious_generate()`, eliminating resource contention between consciousness and security. Falls back to Subconscious (never GPU) if warden fails to load.
+
+**Settings** (`settings.py`) — `TITAN_WARDEN_ENABLED` (default true), `TITAN_WARDEN_MODEL_NAME`, `TITAN_WARDEN_MODEL_FILE`. Same 3B model as Subconscious by default (shares HuggingFace cache), independently configurable for a future security-specialized fine-tune.
+
+- Files: settings.py, security/warden.py, security/__init__.py, cognitive/inner_monologue.py, ARCHITECTURE.md
+
+### [2026-03-11] KV Cache Prefix Alignment — Static/Dynamic Prompt Split
+**Problem**: `_build_system_prompt()` returned a single system prompt containing both static (tools, directives, app catalog) and dynamic (time, tool hints, cognitive context, ledger, consciousness, verbosity, task guidance) content. Since `warmup_cache()` pre-evaluated the static prefix with empty dynamic fields, the runtime prompt never matched — causing a full KV cache miss and ~5 min prompt re-evaluation on every user request.
+
+**Fix**: `_build_system_prompt()` now returns a `(static_prefix, dynamic_addendum)` tuple:
+- `static_prefix` is identical to what `warmup_cache()` evaluated (template with empty dynamic fields) — passed as `system=` to `model.generate()`, always hits the KV cache
+- `dynamic_addendum` contains all per-query dynamic content — prepended to the user message as `[Dynamic Context]` so it goes in the user turn, not the system turn
+
+This preserves the ChatML system token prefix across all requests, making the ~3K-token static prefix a one-time GPU cost at boot instead of being re-evaluated every turn.
+
+- Files: agents/react.py, tests/test_conversational_upgrades.py, tests/test_conversational_v2.py, ARCHITECTURE.md

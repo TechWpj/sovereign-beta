@@ -35,6 +35,7 @@ from sovereign_titan.tools.workspace_chunk import WorkspaceFlushChunkTool, Works
 from sovereign_titan.tools.advanced_research import AdvancedResearchTool
 from sovereign_titan.tools.pro_document import ProDocumentTool
 from sovereign_titan.tools.media_processing import MediaProcessingTool
+from sovereign_titan.tools.file_search import FileSearchTool
 
 
 class ToolRegistry:
@@ -87,6 +88,7 @@ class ToolRegistry:
             AdvancedResearchTool(),
             ProDocumentTool(),
             MediaProcessingTool(),
+            FileSearchTool(),
         ]
 
         for tool in default_tools:

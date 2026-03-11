@@ -75,7 +75,8 @@ class TestVerbosityToggles:
     def test_verbosity_injected_into_system_prompt(self, react_agent):
         """Terminal mode rules should appear in the built system prompt."""
         react_agent._verbosity_override = "terminal"
-        prompt = react_agent._build_system_prompt(query="hello")
+        static, dynamic = react_agent._build_system_prompt(query="hello")
+        prompt = static + "\n" + dynamic
         assert "VERBOSITY MODE" in prompt
 
     def test_setting_exists(self):

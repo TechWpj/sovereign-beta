@@ -274,10 +274,6 @@ DYNAMIC CONTEXT:
         # Structured plan graph for step tracking
         self._plan_graph = None  # Optional[StepGraph]
 
-        # Grammar constraints (Phase 2)
-        self._react_grammar = None
-        self._grammar_tool_set: Optional[frozenset] = None
-
         # Semantic tool routing (Phase 4) — wired in entry.py
         self._semantic_matcher = None  # SemanticToolMatcher
         self._semantic_classifier = None  # SemanticTaskClassifier
@@ -307,27 +303,8 @@ DYNAMIC CONTEXT:
         self.history: List[Dict[str, Any]] = []
 
     # ------------------------------------------------------------------
-    # Grammar, semantic routing, DAG helpers
+    # Semantic routing, DAG helpers
     # ------------------------------------------------------------------
-
-    def _get_react_grammar(self):
-        """Build/return cached GBNF grammar for ReAct output format."""
-        from sovereign_titan import settings
-        if not settings.TITAN_GRAMMAR_ENABLED:
-            return None
-        tool_names = list(self.tools.tools.keys())
-        current_set = frozenset(tool_names)
-        if self._react_grammar is not None and self._grammar_tool_set == current_set:
-            return self._react_grammar
-        try:
-            from sovereign_titan.cognitive.grammar import build_react_grammar
-            grammar = build_react_grammar(tool_names)
-            self._react_grammar = grammar
-            self._grammar_tool_set = current_set
-            return grammar
-        except Exception as exc:
-            self.logger.debug("Grammar build failed: %s", exc)
-            return None
 
     def _build_semantic_tool_hints(self, query: str) -> str:
         """Generate semantic tool suggestions to inject into the system prompt."""
@@ -693,7 +670,14 @@ DYNAMIC CONTEXT:
             self.logger.warning("KV cache warm-up failed: %s", exc)
 
     def _build_system_prompt(self, override: Optional[str] = None,
-                             query: str = "") -> str:
+                             query: str = "") -> tuple:
+        """Build system prompt split into static prefix + dynamic addendum.
+
+        Returns:
+            (static_prefix, dynamic_addendum) — callers pass static_prefix
+            as ``system=`` and prepend dynamic_addendum to the user prompt
+            so the KV cache prefix (warmed at boot) is always reused.
+        """
         from sovereign_titan.agents.prompts import UNIVERSAL_BASE_PREFIX
 
         # Use role-specific prompt when running in fleet mode
@@ -716,49 +700,57 @@ DYNAMIC CONTEXT:
             user_profile_context=profile_ctx,
         )
 
-        # --- Dynamic components (change per-query or per-iteration) ---
-        time_ctx = self._build_time_context()
-        tool_hints = self._build_tool_history_hints()
-        cognitive_ctx = self._build_cognitive_context(query)
-
-        base = template.format(
-            universal_prefix=universal_prefix,
-            time_context=time_ctx,
-            tool_history_hints=tool_hints,
-            cognitive_context=cognitive_ctx,
-        )
-
-        # Notify backend of the static prefix for KV cache reuse tracking.
+        # Static prefix — identical to warmup_cache(), enables KV cache reuse.
+        # The DYNAMIC CONTEXT section at the end of the template receives empty
+        # strings so the token sequence matches what was pre-evaluated at boot.
         static_prefix = template.format(
             universal_prefix=universal_prefix,
             time_context="",
             tool_history_hints="",
             cognitive_context="",
         )
+
+        # Notify backend of the static prefix for KV cache reuse tracking.
         if hasattr(self, 'model') and hasattr(self.model, 'update_prefix_cache'):
             self.model.update_prefix_cache(static_prefix)
+
+        # --- Dynamic addendum (changes per-query, goes in user message) ---
+        dynamic_parts: List[str] = []
+
+        # Override goes into dynamic addendum (NOT static prefix) so the
+        # KV cache warmup prefix is never invalidated by per-request content.
+        if override:
+            dynamic_parts.append(f"[System Override]:\n{override}")
+
+        time_ctx = self._build_time_context()
+        if time_ctx:
+            dynamic_parts.append(time_ctx)
+        tool_hints = self._build_tool_history_hints()
+        if tool_hints:
+            dynamic_parts.append(tool_hints)
+        cognitive_ctx = self._build_cognitive_context(query)
+        if cognitive_ctx:
+            dynamic_parts.append(cognitive_ctx)
 
         # Semantic tool hints (Phase 4)
         semantic_hints = self._build_semantic_tool_hints(query) if query else ""
         if semantic_hints:
-            base += semantic_hints
+            dynamic_parts.append(semantic_hints)
 
         # Context Ledger — inject TOC + recent sections so model sees working memory
         ledger = getattr(self, '_context_ledger', None)
         if ledger and ledger.sections:
-            base += f"\n[Ledger TOC]:\n{ledger.read_toc()}\n"
-            # Include last 2-3 sections' full content (within budget)
+            dynamic_parts.append(f"[Ledger TOC]:\n{ledger.read_toc()}")
             budget = 2000
             used = 0
             for heading in reversed(list(ledger.sections.keys())):
                 content = ledger.sections[heading]
                 if used + len(content) > budget:
                     break
-                base += f"\n[Ledger: {heading}]:\n{content}\n"
+                dynamic_parts.append(f"[Ledger: {heading}]:\n{content}")
                 used += len(content)
 
         # Inject consciousness context (if workspace available)
-        # Capped at 2000 chars to avoid blowing the context window
         workspace = getattr(self, '_workspace', None)
         if workspace:
             try:
@@ -768,7 +760,7 @@ DYNAMIC CONTEXT:
                     if cs_summary:
                         if len(cs_summary) > 2000:
                             cs_summary = cs_summary[:2000] + "\n... (truncated)"
-                        base += f"\n[Consciousness]:\n{cs_summary}\n"
+                        dynamic_parts.append(f"[Consciousness]:\n{cs_summary}")
             except Exception:
                 pass
 
@@ -788,7 +780,6 @@ DYNAMIC CONTEXT:
             except Exception as exc:
                 self.logger.debug("Prompt registry lookup failed: %s", exc)
 
-        # Inject learned behavior from self-improvement
         si_guidance = ""
         if self.self_improvement and query:
             try:
@@ -798,7 +789,6 @@ DYNAMIC CONTEXT:
             except Exception as exc:
                 self.logger.debug("Self-improvement guidance failed: %s", exc)
 
-        # Inject skill-specific guidance (matched from *skill*.txt files)
         skill_guidance = ""
         if hasattr(self, '_skill_registry') and self._skill_registry and query:
             try:
@@ -808,10 +798,9 @@ DYNAMIC CONTEXT:
             except Exception as exc:
                 self.logger.debug("Skill registry lookup failed: %s", exc)
 
-        # If PromptCompiler is available, use it for token budgeting
+        # If PromptCompiler is available, use it for token budgeting on dynamic parts
         if self._prompt_compiler:
             try:
-                # Combine task guidance with learned behavior
                 combined_guidance = task_guidance
                 if si_guidance:
                     combined_guidance = (
@@ -819,31 +808,27 @@ DYNAMIC CONTEXT:
                         if task_guidance else si_guidance
                     )
                 sections = self._prompt_compiler.build_sections(
-                    identity_and_format=base,
+                    identity_and_format="\n\n".join(dynamic_parts) if dynamic_parts else "",
                     task_guidance=combined_guidance,
                     skill_content=skill_guidance,
                     verbosity_rules=verbosity,
                 )
                 compiled = self._prompt_compiler.compile(sections)
-                if override:
-                    return override + "\n\n" + compiled
-                return compiled
+                return (static_prefix, compiled)
             except Exception as exc:
                 self.logger.debug("PromptCompiler failed, falling back: %s", exc)
 
         # Fallback: direct concatenation (pre-compiler behavior)
         if verbosity:
-            base += verbosity
+            dynamic_parts.append(verbosity)
         if task_guidance:
-            base += f"\n\n{task_guidance}"
+            dynamic_parts.append(task_guidance)
         if si_guidance:
-            base += f"\n\n{si_guidance}"
+            dynamic_parts.append(si_guidance)
         if skill_guidance:
-            base += f"\n\n{skill_guidance}"
+            dynamic_parts.append(skill_guidance)
 
-        if override:
-            return override + "\n\n" + base
-        return base
+        return (static_prefix, "\n\n".join(dynamic_parts))
 
     # ------------------------------------------------------------------
     # Lightweight planning
@@ -2515,6 +2500,14 @@ DYNAMIC CONTEXT:
         if self._NO_SEARCH_RE.search(task):
             return None
 
+        # Skip task types that don't benefit from web search (math, app launch, etc.)
+        _no_search_types = {"calculate", "open_url", "open_program", "screenshot",
+                            "audio_control", "power_control", "file_read",
+                            "file_write", "file_delete", "kill_process",
+                            "play_media"}
+        if self._classify_task(task) in _no_search_types:
+            return None
+
         # Already handled by _pre_search_current_info (tier 1 fast-path)
         if self._CURRENT_INFO_RE.search(task):
             return None
@@ -2555,6 +2548,45 @@ DYNAMIC CONTEXT:
 
         except Exception as exc:
             self.logger.debug("Auto-search context failed: %s", exc)
+            return None
+
+    _FILE_SEARCH_RE = re.compile(
+        r'^(?:please\s+)?(?:open|launch|start|run|find|search for|where is)'
+        r'\s+(?:the\s+)?(?:file\s+)?(?:document\s+)?(?:app\s+)?(.+?)\.?\s*$',
+        re.IGNORECASE,
+    )
+
+    def _auto_file_search_context(self, task: str) -> Optional[str]:
+        """Auto-scan local filesystem when the user asks to open/find a file or app.
+
+        Acts as a fallback when AppDiscovery fast-path fails to resolve.
+        Returns a context string with matching file paths, or None.
+        """
+        m = self._FILE_SEARCH_RE.match(task)
+        if not m:
+            return None
+
+        target = m.group(1).strip()
+
+        # Skip URLs and multi-step commands
+        if re.search(r'https?://', target) or ' and ' in target.lower():
+            return None
+
+        if "file_search" not in self.tools.tools:
+            return None
+
+        try:
+            result = self.tools.execute("file_search", query=target)
+            if not result.success or not result.output:
+                return None
+
+            return (
+                f"[LOCAL FILE SEARCH RESULTS — The system automatically scanned "
+                f"the drive for '{target}'. Use the absolute paths below if you "
+                f"need to open, read, or execute it:]\n{result.output}"
+            )
+        except Exception as exc:
+            self.logger.debug("Auto-file-search failed: %s", exc)
             return None
 
     def _try_fast_answer(self, task: str) -> Optional[str]:
@@ -2739,7 +2771,7 @@ DYNAMIC CONTEXT:
                 "iterations": 0,
             }
 
-        system_prompt = self._build_system_prompt(query=task)
+        system_prompt, dynamic_ctx = self._build_system_prompt(query=task)
         action_type = self._classify_task(task)
 
         # Start prediction capture for this interaction
@@ -2751,6 +2783,11 @@ DYNAMIC CONTEXT:
             )
 
         messages = []
+
+        # Dynamic context (time, tool hints, cognitive state) goes in the user
+        # message so the static system prefix matches the KV cache warmup.
+        if dynamic_ctx:
+            messages.append(f"[Dynamic Context]\n{dynamic_ctx}")
 
         # Inject conversation history from session (multi-turn memory)
         if self._session:
@@ -2768,6 +2805,11 @@ DYNAMIC CONTEXT:
         search_ctx = self._auto_search_context(task)
         if search_ctx:
             messages.append(search_ctx)
+
+        # Auto-file-search: inject local file paths for unmapped applications/documents
+        file_search_ctx = self._auto_file_search_context(task)
+        if file_search_ctx:
+            messages.append(file_search_ctx)
 
         # Prepend HUD header to task
         hud = self._build_hud_header()
@@ -2809,15 +2851,6 @@ DYNAMIC CONTEXT:
         last_dupe_sig: Optional[str] = None
         consecutive_dupes = 0
 
-        # Grammar constraint (Phase 2)
-        react_grammar = self._get_react_grammar()
-        from sovereign_titan import settings as _settings
-        if react_grammar is None and _settings.TITAN_GRAMMAR_ENABLED:
-            self.logger.warning(
-                "Grammar is ENABLED but failed to compile — model output "
-                "unconstrained. Prose hallucinations likely."
-            )
-
         # Adaptive temperature based on query type
         react_temperature = self._classify_temperature(task)
 
@@ -2837,7 +2870,6 @@ DYNAMIC CONTEXT:
                     temperature=react_temperature,
                     max_tokens=self.max_tokens,
                     stop_sequences=self.STOP_SEQUENCES,
-                    grammar=react_grammar,
                     priority="chat",
                 )
 
@@ -3565,7 +3597,7 @@ DYNAMIC CONTEXT:
             yield {"type": "answer", "content": fast_detail["answer"]}
             return
 
-        system_prompt = self._build_system_prompt(override=system_prompt_override, query=task)
+        system_prompt, dynamic_ctx = self._build_system_prompt(override=system_prompt_override, query=task)
         action_type = self._classify_task(task)
         if self._should_stream_thoughts():
             yield {"type": "thinking", "content": f"[Task Classification] type={action_type}\n\n"}
@@ -3579,6 +3611,11 @@ DYNAMIC CONTEXT:
             )
 
         messages: List[str] = []
+
+        # Dynamic context (time, tool hints, cognitive state) goes in the user
+        # message so the static system prefix matches the KV cache warmup.
+        if dynamic_ctx:
+            messages.append(f"[Dynamic Context]\n{dynamic_ctx}")
 
         # Inject conversation history from session (multi-turn memory)
         if self._session:
@@ -3602,6 +3639,15 @@ DYNAMIC CONTEXT:
                 yield {"type": "thinking", "content": "[Auto-Search] Triggered: knowledge-gap query detected, web results injected\n\n"}
         elif self._should_stream_thoughts():
             yield {"type": "thinking", "content": "[Auto-Search] Skipped: no knowledge gap detected\n\n"}
+
+        # Auto-file-search fallback
+        file_search_ctx = self._auto_file_search_context(task)
+        if file_search_ctx:
+            messages.append(file_search_ctx)
+            yield {"type": "tool_call", "tool": "file_search", "input": {"query": task}}
+            yield {"type": "tool_result", "tool": "file_search", "output": "Local files scanned and injected.", "success": True}
+            if self._should_stream_thoughts():
+                yield {"type": "thinking", "content": "[Auto-File-Search] Unmapped application/file detected, local paths injected\n\n"}
 
         # Prepend HUD header to task
         hud = self._build_hud_header()
@@ -3644,15 +3690,6 @@ DYNAMIC CONTEXT:
         last_dupe_sig: Optional[str] = None
         consecutive_dupes = 0
 
-        # Grammar constraint (Phase 2)
-        react_grammar = self._get_react_grammar()
-        from sovereign_titan import settings as _settings
-        if react_grammar is None and _settings.TITAN_GRAMMAR_ENABLED:
-            self.logger.warning(
-                "Grammar is ENABLED but failed to compile — model output "
-                "unconstrained. Prose hallucinations likely."
-            )
-
         # Adaptive temperature based on query type
         react_temperature = self._classify_temperature(task)
 
@@ -3677,7 +3714,6 @@ DYNAMIC CONTEXT:
                     temperature=react_temperature,
                     max_tokens=self.max_tokens,
                     stop_sequences=self.STOP_SEQUENCES,
-                    grammar=react_grammar,
                     priority="chat",
                 )
 
@@ -4502,6 +4538,15 @@ DYNAMIC CONTEXT:
         elif ttc_match:
             # Use TTC selection as thought equivalent for downstream compatibility
             result['thought'] = result.get('ttc_selection', result.get('system2_ttc', ''))
+
+        # Freestyle Parsing Fallback: If the model skipped the THOUGHT: marker
+        # but wrote markdown/prose before the ACTION block, capture it.
+        if not result.get('thought'):
+            fallback_match = re.search(r'^(.*?)(?=ACTION:|ANSWER:)', response, _I)
+            if fallback_match:
+                extracted = fallback_match.group(1).strip()
+                if extracted:
+                    result['thought'] = extracted
 
         # Check for ANSWER (case-insensitive)
         answer_match = re.search(r'ANSWER:\s*(.+)', response, _I)

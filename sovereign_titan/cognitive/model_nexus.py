@@ -287,7 +287,6 @@ class LlamaCppBackend(InferenceBackend):
     def generate(self, prompt: str, max_tokens: int, temperature: float,
                  top_p: float, stop: Optional[List[str]],
                  repeat_penalty: float = 1.2,
-                 grammar: Optional[Any] = None,
                  priority: str = "normal") -> Dict[str, Any]:
         """Generate text.  *priority* can be ``"chat"`` (high) or ``"normal"`` (low).
 
@@ -302,8 +301,6 @@ class LlamaCppBackend(InferenceBackend):
             stop=stop or [],
             repeat_penalty=repeat_penalty,
         )
-        if grammar is not None:
-            call_kwargs["grammar"] = grammar
 
         if priority == "chat":
             # Signal consciousness that chat is waiting
@@ -359,7 +356,6 @@ class LlamaCppBackend(InferenceBackend):
         top_p: float,
         stop: Optional[List[str]],
         repeat_penalty: float = 1.2,
-        grammar: Optional[Any] = None,
     ) -> Optional[Dict[str, Any]]:
         """Speculative decoding: 3B worker drafts, 14B prime verifies in batch.
 
@@ -407,8 +403,6 @@ class LlamaCppBackend(InferenceBackend):
             stop=stop or [],
             repeat_penalty=repeat_penalty,
         )
-        if grammar is not None:
-            call_kwargs["grammar"] = grammar
 
         # Signal high priority (chat path)
         self._chat_waiting.set()
@@ -739,7 +733,6 @@ class ModelNexus:
     def generate(self, prompt: str, temperature: float = 0.7,
                  max_tokens: int = 2048, system: Optional[str] = None,
                  top_p: float = 0.9, stop_sequences: Optional[List[str]] = None,
-                 grammar: Optional[Any] = None,
                  repeat_penalty: Optional[float] = None,
                  priority: str = "normal") -> str:
         """Generate text. Returns generated string.
@@ -753,7 +746,7 @@ class ModelNexus:
             if cached is not None:
                 return cached.get("text", "")
 
-        result = self._generate_internal(prompt, system, max_tokens, temperature, top_p, stop_sequences, grammar=grammar, repeat_penalty=repeat_penalty, priority=priority)
+        result = self._generate_internal(prompt, system, max_tokens, temperature, top_p, stop_sequences, repeat_penalty=repeat_penalty, priority=priority)
 
         # Store in cache
         if self._cache and self._cache.should_cache(system):
@@ -769,7 +762,6 @@ class ModelNexus:
                            temperature: float = 0.7,
                            top_p: float = 0.9,
                            stop_sequences: Optional[List[str]] = None,
-                           grammar: Optional[Any] = None,
                            repeat_penalty: Optional[float] = None,
                            priority: str = "normal") -> Dict[str, Any]:
         """Internal generation returning full result dict."""
@@ -790,6 +782,10 @@ class ModelNexus:
 
         try:
             formatted = self._format_prompt(prompt, system_prompt)
+            self.logger.info("Formatted prompt: %d chars (system=%d, user=%d)",
+                             len(formatted),
+                             len(system_prompt) if system_prompt else 0,
+                             len(prompt))
 
             # Safety: truncate prompt if it would exceed context window
             # Conservative estimate: 1 token ≈ 3 chars (accounts for special tokens)
@@ -802,8 +798,11 @@ class ModelNexus:
                 formatted = formatted[:max_prompt_chars]
 
             # --- Speculative decoding path ---
-            # When enabled, the 3B worker drafts tokens on CPU while the
+            # When enabled, the 0.5B worker drafts tokens on CPU while the
             # 14B prime batch-verifies them on GPU in a single forward pass.
+            # Skip for large prompts (>10K chars) — the worker's CPU prompt
+            # eval would be slower than direct GPU generation.
+            _SPEC_MAX_PROMPT = 10_000
             if (
                 settings.TITAN_SPECULATIVE_DECODING
                 and settings.TITAN_SWARM_ENABLED
@@ -811,7 +810,7 @@ class ModelNexus:
                 and self._worker_backend is not None
                 and isinstance(self._backend, LlamaCppBackend)
                 and priority == "chat"
-                and grammar is None  # Grammar constraints make draft unreliable
+                and len(formatted) <= _SPEC_MAX_PROMPT
             ):
                 spec_result = self._backend.speculative_generate(
                     formatted,
@@ -855,8 +854,6 @@ class ModelNexus:
                 top_p=top_p,
                 stop=stop_sequences,
             )
-            if grammar is not None:
-                backend_kwargs["grammar"] = grammar
             if repeat_penalty is not None:
                 backend_kwargs["repeat_penalty"] = repeat_penalty
             if priority != "normal":
